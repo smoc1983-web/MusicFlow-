@@ -289,8 +289,11 @@ private fun MusicScreen(
     var showDirectDownloadDialog by remember { mutableStateOf(false) }
     var showTrackQualityDialog by remember { mutableStateOf(false) }
     var trackSizes by remember { mutableStateOf<Map<String, Long?>>(emptyMap()) }
-    var directFileSize by remember { mutableStateOf<Long?>(null) }
+    var directTransferInfo by remember { mutableStateOf<DirectTransferInfo?>(null) }
+    var directTransferError by remember { mutableStateOf(false) }
     var inspectedDirectSizeUrl by remember { mutableStateOf("") }
+    var inspectedDirectHeaders by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var directWifiOnly by remember { mutableStateOf(false) }
     var directFileSizeChecking by remember { mutableStateOf(false) }
     var trackDownloadChoices by remember { mutableStateOf<List<MusicDownloadChoice>>(emptyList()) }
     var trackDownloadTitle by remember { mutableStateOf("") }
@@ -1399,28 +1402,52 @@ private fun MusicScreen(
                             onClick = {
                                 directFileSizeChecking = true
                                 val target = directDownloadUrl.trim()
+                                val targetHeaders = downloadReferer to downloadUserAgent
+                                directTransferError = false
                                 scope.launch {
-                                    val bytes = kotlinx.coroutines.withContext(
-                                        kotlinx.coroutines.Dispatchers.IO
-                                    ) {
-                                        runCatching {
-                                            DirectFileSizeInspector.contentLength(target,
-                                                DownloadHttpHeaders.validated(
-                                                    downloadReferer, downloadUserAgent))
-                                        }.getOrNull()
+                                    try {
+                                        directTransferInfo = kotlinx.coroutines.withContext(
+                                            kotlinx.coroutines.Dispatchers.IO
+                                        ) {
+                                            DirectFileSizeInspector.inspect(target,
+                                                DownloadHttpHeaders.validated(targetHeaders.first, targetHeaders.second))
+                                        }
+                                    } catch (cancel: kotlinx.coroutines.CancellationException) {
+                                        throw cancel
+                                    } catch (_: Exception) {
+                                        directTransferInfo = null
+                                        directTransferError = true
+                                    } finally {
+                                        inspectedDirectSizeUrl = target
+                                        inspectedDirectHeaders = targetHeaders
+                                        directFileSizeChecking = false
                                     }
-                                    inspectedDirectSizeUrl = target
-                                    directFileSize = bytes
-                                    directFileSizeChecking = false
                                 }
                             },
                             enabled = !directFileSizeChecking
-                        ) { Text(if (directFileSizeChecking) "Проверяем размер…" else
-                            "Узнать размер MP4/MP3") }
-                        if (inspectedDirectSizeUrl == directDownloadUrl.trim()) {
-                            Text("Размер файла по данным сервера: " +
-                                DownloadSizeEstimate.format(directFileSize, false),
+                        ) { Text(if (directFileSizeChecking) "Проверяем файл…" else
+                            "Проверить прямой файл") }
+                        if (!directFileSizeChecking && inspectedDirectSizeUrl == directDownloadUrl.trim() &&
+                            inspectedDirectHeaders == (downloadReferer to downloadUserAgent)) {
+                            val info = directTransferInfo
+                            if (directTransferError) Text("Не удалось получить метаданные файла.",
                                 style = MaterialTheme.typography.bodySmall)
+                            else if (info != null) {
+                                Text("HTTP ${info.status} · " + DownloadSizeEstimate.format(info.bytes, false),
+                                    style = MaterialTheme.typography.bodySmall)
+                                info.mimeType?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                Text(when (info.rangeSupport) {
+                                    DirectRangeSupport.ADVERTISED -> "Сервер заявляет поддержку диапазонов. Возобновление зависит от DownloadManager."
+                                    DirectRangeSupport.UNSUPPORTED -> "Сервер не заявляет поддержку возобновления."
+                                    DirectRangeSupport.UNKNOWN -> "Поддержка диапазонов не подтверждена."
+                                }, style = MaterialTheme.typography.bodySmall)
+                                if (info.hasValidator) Text("Есть валидатор версии файла.",
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Checkbox(checked = directWifiOnly, onCheckedChange = { directWifiOnly = it })
+                            Text("Загружать прямой файл только по Wi-Fi")
                         }
                     }
                     if (adaptive == OfflineTransfer.ADAPTIVE_HLS ||
@@ -1579,7 +1606,9 @@ private fun MusicScreen(
                         dashStreamKeys = chosenDashIndex?.let { index ->
                             if (inspectedDashUrl == directDownloadUrl.trim())
                                 dashQualities.getOrNull(index)?.streamKeys else null
-                        }
+                        },
+                        wifiOnly = directWifiOnly &&
+                            OfflineDownloadRoute.classify(directDownloadUrl) == OfflineTransfer.DIRECT_FILE
                     )
                     MediaDownloads.showResult(context, outcome)
                     if (outcome is DownloadPlanResult.Accepted) {

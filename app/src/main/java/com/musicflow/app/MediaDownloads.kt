@@ -54,9 +54,12 @@ internal object MediaDownloads {
         referer: String? = null,
         userAgent: String? = null,
         hlsVariantIndex: Int? = null,
-        dashStreamKeys: List<androidx.media3.common.StreamKey>? = null
+        dashStreamKeys: List<androidx.media3.common.StreamKey>? = null,
+        wifiOnly: Boolean = false
     ): DownloadPlanResult {
         val route = OfflineDownloadRoute.classify(url)
+        if (wifiOnly && route != OfflineTransfer.DIRECT_FILE)
+            return DownloadPlanResult.Rejected("Режим только Wi-Fi доступен для прямых файлов")
         if (route == OfflineTransfer.ADAPTIVE_HLS ||
             route == OfflineTransfer.ADAPTIVE_DASH) {
             return try {
@@ -103,6 +106,7 @@ internal object MediaDownloads {
                     Environment.DIRECTORY_DOWNLOADS,
                     plan.relativeDirectory + "/" + filename
                 )
+            if (wifiOnly) request.setAllowedNetworkTypes(DownloadManager.Request.NETWORK_WIFI)
             headers.forEach { (name, value) ->
                 request.addRequestHeader(name, value)
             }
