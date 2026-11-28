@@ -293,7 +293,6 @@ private fun MusicScreen(
     var directTransferError by remember { mutableStateOf(false) }
     var inspectedDirectSizeUrl by remember { mutableStateOf("") }
     var inspectedDirectHeaders by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var directWifiOnly by remember { mutableStateOf(false) }
     var directFileSizeChecking by remember { mutableStateOf(false) }
     var trackDownloadChoices by remember { mutableStateOf<List<MusicDownloadChoice>>(emptyList()) }
     var trackDownloadTitle by remember { mutableStateOf("") }
@@ -1445,10 +1444,6 @@ private fun MusicScreen(
                                     style = MaterialTheme.typography.bodySmall)
                             }
                         }
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Checkbox(checked = directWifiOnly, onCheckedChange = { directWifiOnly = it })
-                            Text("Загружать прямой файл только по Wi-Fi")
-                        }
                     }
                     if (adaptive == OfflineTransfer.ADAPTIVE_HLS ||
                         adaptive == OfflineTransfer.ADAPTIVE_DASH) {
@@ -1606,9 +1601,7 @@ private fun MusicScreen(
                         dashStreamKeys = chosenDashIndex?.let { index ->
                             if (inspectedDashUrl == directDownloadUrl.trim())
                                 dashQualities.getOrNull(index)?.streamKeys else null
-                        },
-                        wifiOnly = directWifiOnly &&
-                            OfflineDownloadRoute.classify(directDownloadUrl) == OfflineTransfer.DIRECT_FILE
+                        }
                     )
                     MediaDownloads.showResult(context, outcome)
                     if (outcome is DownloadPlanResult.Accepted) {
