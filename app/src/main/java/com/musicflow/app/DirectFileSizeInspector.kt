@@ -5,7 +5,10 @@ import javax.net.ssl.HttpsURLConnection
 
 /** HEAD only: never download media while calculating its declared file size. */
 internal object DirectFileSizeInspector {
-    fun contentLength(url: String, headers: Map<String, String> = emptyMap()): Long? {
+    fun contentLength(url: String, headers: Map<String, String> = emptyMap()): Long? =
+        inspect(url, headers).bytes
+
+    fun inspect(url: String, headers: Map<String, String> = emptyMap()): DirectTransferInfo {
         require(OfflineDownloadRoute.classify(url) == OfflineTransfer.DIRECT_FILE) {
             "Ожидается прямая HTTPS-ссылка на файл"
         }
@@ -18,8 +21,9 @@ internal object DirectFileSizeInspector {
             headers.forEach { (key, value) -> setRequestProperty(key, value) }
         }
         return try {
-            if (connection.responseCode !in 200..299) null
-            else connection.contentLengthLong.takeIf { it > 0L }
+            DirectTransferInfo.fromHeaders(connection.responseCode, connection.contentLengthLong,
+                connection.getHeaderField("Content-Type"), connection.getHeaderField("Accept-Ranges"),
+                connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
         } finally {
             connection.disconnect()
         }
