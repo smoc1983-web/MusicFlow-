@@ -17,18 +17,23 @@ internal fun MusicSourceDiagnosticsDialog(onClose: () -> Unit, onResult: () -> U
     val scope = rememberCoroutineScope()
     var query by remember { mutableStateOf("Queen") }
     val results = remember { mutableStateMapOf<String, String>() }
+    val cacheResults = remember { mutableStateMapOf<String, String>() }
     var running by remember { mutableStateOf(false) }
     var job by remember { mutableStateOf<Job?>(null) }
-    fun run(ids: List<String>) {
+    fun run(ids: List<String>, cacheOnly: Boolean = false) {
         if (running || query.isBlank()) return
         val requested = query.trim()
         running = true
         job = scope.launch {
             try {
                 for (id in ids) {
-                    val result = probeMusicSource(context, id, requested) { results[id] = it }
-                    results[id] = result
-                    AppDiagnostics.info("SourceCheck", "source=$id $result")
+                    val target = if (cacheOnly) cacheResults else results
+                    val result = if (cacheOnly) probeMusicCache(id, requested) { target[id] = it }
+                        else probeMusicSource(context, id, requested) { target[id] = it }
+                    target[id] = result
+                    if (cacheOnly) {
+                        result.lines().forEach { AppDiagnostics.info("CacheCheck", "source=$id $it") }
+                    } else AppDiagnostics.info("SourceCheck", "source=$id $result")
                     onResult()
                 }
             } finally { running = false }
@@ -46,12 +51,23 @@ internal fun MusicSourceDiagnosticsDialog(onClose: () -> Unit, onResult: () -> U
                     enabled = !running && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
                     Text("Проверить все источники")
                 }
+                OutlinedButton(onClick = { run(diagnosticMusicSources, cacheOnly = true) },
+                    enabled = !running && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {
+                    Text("Проверить кеширование всех")
+                }
+                Text("Проверка кеша читает только метаданные ответа и не скачивает песни.",
+                    style = MaterialTheme.typography.bodySmall)
                 for (id in diagnosticMusicSources) {
                     HorizontalDivider()
                     Text(diagnosticSourceLabel(id), style = MaterialTheme.typography.titleSmall)
                     Text(results[id] ?: "Не проверен", style = MaterialTheme.typography.bodySmall)
                     OutlinedButton(onClick = { run(listOf(id)) }, enabled = !running && query.isNotBlank()) {
                         Text("Проверить " + diagnosticSourceLabel(id))
+                    }
+                    Text(cacheResults[id] ?: "Кеширование не проверено", style = MaterialTheme.typography.bodySmall)
+                    OutlinedButton(onClick = { run(listOf(id), cacheOnly = true) },
+                        enabled = !running && query.isNotBlank()) {
+                        Text("Проверить кеширование")
                     }
                 }
                 if (running) LinearProgressIndicator(Modifier.fillMaxWidth())
@@ -63,8 +79,10 @@ internal fun MusicSourceDiagnosticsDialog(onClose: () -> Unit, onResult: () -> U
         dismissButton = {
             if (running) TextButton(onClick = {
                 job?.cancel()
-                results.keys.toList().forEach { id ->
-                    if (results[id]?.endsWith("…") == true) results[id] = "Проверка отменена"
+                for (target in listOf(results, cacheResults)) {
+                    target.keys.toList().forEach { id ->
+                        if (target[id]?.endsWith("…") == true) target[id] = "Проверка отменена"
+                    }
                 }
             }) { Text("Отменить") }
         }

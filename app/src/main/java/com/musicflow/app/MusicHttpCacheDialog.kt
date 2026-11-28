@@ -7,6 +7,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.util.Locale
@@ -20,11 +21,15 @@ internal fun MusicHttpCacheDialog(onDismiss: () -> Unit) {
     var bytes by remember { mutableLongStateOf(0L) }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) {
-        try {
-            bytes = withContext(Dispatchers.IO) { MusicHttpCache.usedBytes(context) }
-        } catch (failure: java.io.IOException) {
-            error = "Не удалось определить размер кеша"
+    LaunchedEffect(busy) {
+        if (busy) return@LaunchedEffect
+        while (true) {
+            try {
+                bytes = withContext(Dispatchers.IO) { MusicHttpCache.usedBytes(context) }
+            } catch (failure: java.io.IOException) {
+                error = "Не удалось определить размер кеша"
+            }
+            delay(2000L)
         }
     }
     AlertDialog(

@@ -21,7 +21,7 @@ internal fun diagnosticSourceLabel(source: String): String = when (source) {
     else -> source
 }
 
-private fun safeDiagnosticError(error: Throwable): String {
+internal fun safeDiagnosticError(error: Throwable): String {
     val chain = generateSequence(error) { it.cause }.take(8).toList()
     val http = chain.firstNotNullOfOrNull {
         when (it) {
