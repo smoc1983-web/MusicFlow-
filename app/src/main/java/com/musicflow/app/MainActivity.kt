@@ -298,6 +298,7 @@ private fun MusicScreen(
     var trackDownloadTitle by remember { mutableStateOf("") }
     var directDownloadUrl by remember { mutableStateOf("") }
     var directDownloadIsMovie by remember { mutableStateOf(false) }
+    var audioAttachmentPermission by remember { mutableStateOf(false) }
     var downloadReferer by remember { mutableStateOf("") }
     var downloadUserAgent by remember { mutableStateOf("") }
     var hlsQualities by remember { mutableStateOf<List<HlsQuality>>(emptyList()) }
@@ -696,8 +697,12 @@ private fun MusicScreen(
         if (trackDownloadChoices.isEmpty()) {
             MediaDownloads.showResult(context, DownloadPlanResult.Rejected(
                 "Нет прямой ссылки доступного файла для этой песни. " +
-                    "Попробуйте «Загрузить по ссылке»."
+                    "Вставьте предоставленную источником ссылку на скачивание."
             ))
+            directDownloadUrl = ""
+            directDownloadIsMovie = false
+            audioAttachmentPermission = false
+            showDirectDownloadDialog = true
             return
         }
         showTrackQualityDialog = true
@@ -778,6 +783,7 @@ private fun MusicScreen(
                     })
                     DropdownMenuItem(text = { Text("Загрузить по ссылке · TEST") }, onClick = {
                         showAppearanceMenu = false
+                        audioAttachmentPermission = false
                         showDirectDownloadDialog = true
                     })
                     DropdownMenuItem(text = { Text("Открыть загрузки") }, onClick = {
@@ -1382,6 +1388,7 @@ private fun MusicScreen(
                         val pasted = ClipboardDownloadUrl.extract(raw)
                         if (pasted != null) {
                             directDownloadUrl = pasted
+                            audioAttachmentPermission = false
                         } else {
                             android.widget.Toast.makeText(context,
                                 "В буфере нет HTTPS-ссылки на файл",
@@ -1390,13 +1397,22 @@ private fun MusicScreen(
                     }) { Text("Вставить из буфера") }
                     OutlinedTextField(
                         value = directDownloadUrl,
-                        onValueChange = { directDownloadUrl = it },
+                        onValueChange = { directDownloadUrl = it; audioAttachmentPermission = false },
                         label = { Text("Ссылка на MP4, MP3, HLS или DASH") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     val adaptive = OfflineDownloadRoute.classify(directDownloadUrl)
-                    if (adaptive == OfflineTransfer.DIRECT_FILE) {
+                    val attachmentCandidate = !directDownloadIsMovie &&
+                        VerifiedAudioAttachment.canProbe(directDownloadUrl) &&
+                        downloadReferer.isBlank() && downloadUserAgent.isBlank()
+                    if (attachmentCandidate) {
+                        Text("Ссылка без расширения: проверим, предлагает ли сервер конечный аудиофайл для скачивания.")
+                        FilterChip(selected = audioAttachmentPermission,
+                            onClick = { audioAttachmentPermission = !audioAttachmentPermission },
+                            label = { Text("Мне разрешено скачать этот файл") })
+                    }
+                    if (adaptive == OfflineTransfer.DIRECT_FILE || attachmentCandidate) {
                         OutlinedButton(
                             onClick = {
                                 directFileSizeChecking = true
@@ -1409,7 +1425,8 @@ private fun MusicScreen(
                                             kotlinx.coroutines.Dispatchers.IO
                                         ) {
                                             DirectFileSizeInspector.inspect(target,
-                                                DownloadHttpHeaders.validated(targetHeaders.first, targetHeaders.second))
+                                                DownloadHttpHeaders.validated(targetHeaders.first, targetHeaders.second),
+                                                allowAudioAttachmentProbe = attachmentCandidate)
                                         }
                                     } catch (cancel: kotlinx.coroutines.CancellationException) {
                                         throw cancel
@@ -1435,6 +1452,11 @@ private fun MusicScreen(
                                 Text("HTTP ${info.status} · " + DownloadSizeEstimate.format(info.bytes, false),
                                     style = MaterialTheme.typography.bodySmall)
                                 info.mimeType?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
+                                if (attachmentCandidate) Text(
+                                    if (VerifiedAudioAttachment.from(directDownloadUrl, info) != null)
+                                        "Сервер предлагает аудиофайл для скачивания."
+                                    else "Не подтверждён конечный аудиофайл; загрузка недоступна.",
+                                    style = MaterialTheme.typography.bodySmall)
                                 Text(when (info.rangeSupport) {
                                     DirectRangeSupport.ADVERTISED -> "Сервер заявляет поддержку диапазонов. Возобновление зависит от DownloadManager."
                                     DirectRangeSupport.UNSUPPORTED -> "Сервер не заявляет поддержку возобновления."
@@ -1590,6 +1612,12 @@ private fun MusicScreen(
                 TextButton(onClick = {
                     val kind = if (directDownloadIsMovie)
                         DownloadMediaKind.VIDEO else DownloadMediaKind.MUSIC
+                    val attachment = if (!directDownloadIsMovie && audioAttachmentPermission &&
+                        !directFileSizeChecking && inspectedDirectSizeUrl == directDownloadUrl.trim() &&
+                        inspectedDirectHeaders == (downloadReferer to downloadUserAgent) &&
+                        downloadReferer.isBlank() && downloadUserAgent.isBlank())
+                        directTransferInfo?.let { VerifiedAudioAttachment.from(directDownloadUrl, it) }
+                    else null
                     val outcome = MediaDownloads.enqueue(
                         context, directDownloadUrl,
                         if (directDownloadIsMovie) "Фильм" else "Музыка", kind,
@@ -1601,18 +1629,26 @@ private fun MusicScreen(
                         dashStreamKeys = chosenDashIndex?.let { index ->
                             if (inspectedDashUrl == directDownloadUrl.trim())
                                 dashQualities.getOrNull(index)?.streamKeys else null
-                        }
+                        },
+                        verifiedAudio = attachment
                     )
                     MediaDownloads.showResult(context, outcome)
                     if (outcome is DownloadPlanResult.Accepted) {
                         showDirectDownloadDialog = false
                         directDownloadUrl = ""
+                        audioAttachmentPermission = false
                         chosenHlsIndex = null
                         hlsQualities = emptyList()
                         chosenDashIndex = null
                         dashQualities = emptyList()
                     }
-                }) { Text("Скачать") }
+                }, enabled = !VerifiedAudioAttachment.canProbe(directDownloadUrl) ||
+                    (!directDownloadIsMovie && audioAttachmentPermission && !directFileSizeChecking &&
+                        downloadReferer.isBlank() && downloadUserAgent.isBlank() &&
+                        inspectedDirectSizeUrl == directDownloadUrl.trim() &&
+                        inspectedDirectHeaders == (downloadReferer to downloadUserAgent) &&
+                        directTransferInfo?.let { VerifiedAudioAttachment.from(directDownloadUrl, it) } != null)
+                ) { Text("Скачать") }
             },
             dismissButton = {
                 TextButton(onClick = { showDirectDownloadDialog = false }) {

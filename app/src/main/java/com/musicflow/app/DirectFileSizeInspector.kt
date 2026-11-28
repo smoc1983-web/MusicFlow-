@@ -8,8 +8,10 @@ internal object DirectFileSizeInspector {
     fun contentLength(url: String, headers: Map<String, String> = emptyMap()): Long? =
         inspect(url, headers).bytes
 
-    fun inspect(url: String, headers: Map<String, String> = emptyMap()): DirectTransferInfo {
-        require(OfflineDownloadRoute.classify(url) == OfflineTransfer.DIRECT_FILE) {
+    fun inspect(url: String, headers: Map<String, String> = emptyMap(),
+        allowAudioAttachmentProbe: Boolean = false): DirectTransferInfo {
+        require(OfflineDownloadRoute.classify(url) == OfflineTransfer.DIRECT_FILE ||
+            (allowAudioAttachmentProbe && headers.isEmpty() && VerifiedAudioAttachment.canProbe(url))) {
             "Ожидается прямая HTTPS-ссылка на файл"
         }
         val connection = (URL(url).openConnection() as HttpsURLConnection).apply {
@@ -23,7 +25,8 @@ internal object DirectFileSizeInspector {
         return try {
             DirectTransferInfo.fromHeaders(connection.responseCode, connection.contentLengthLong,
                 connection.getHeaderField("Content-Type"), connection.getHeaderField("Accept-Ranges"),
-                connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"))
+                connection.getHeaderField("ETag"), connection.getHeaderField("Last-Modified"),
+                connection.getHeaderField("Content-Disposition"))
         } finally {
             connection.disconnect()
         }
