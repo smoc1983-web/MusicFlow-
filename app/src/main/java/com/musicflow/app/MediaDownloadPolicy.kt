@@ -61,6 +61,16 @@ internal object MediaDownloadPolicy {
             else "Для этого фильма нужна прямая ссылка MP4, MKV, WEBM или MOV"
         )
 
+        return buildPlan(cleanUrl, title, kind, extension, mimeType)
+    }
+
+    fun planVerifiedAudio(url: String, title: String, attachment: VerifiedAudioAttachment): DownloadPlanResult {
+        if (url.trim() != attachment.url) return DownloadPlanResult.Rejected("Ссылка изменилась; проверьте файл заново")
+        return buildPlan(attachment.url, title, DownloadMediaKind.MUSIC, attachment.extension, attachment.mimeType)
+    }
+
+    private fun buildPlan(cleanUrl: String, title: String, kind: DownloadMediaKind,
+        extension: String, mimeType: String): DownloadPlanResult {
         val safeTitle = title.trim()
             .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
             .replace(Regex("\\s{2,}"), " ")
