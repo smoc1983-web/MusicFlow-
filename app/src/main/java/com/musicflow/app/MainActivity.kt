@@ -1385,7 +1385,7 @@ private fun MusicScreen(
                             as android.content.ClipboardManager
                         val raw = clipboard.primaryClip?.getItemAt(0)
                             ?.coerceToText(context)?.toString().orEmpty()
-                        val pasted = ClipboardDownloadUrl.extract(raw)
+                        val pasted = ClipboardDownloadUrl.extract(raw, allowAudioAttachment = !directDownloadIsMovie)
                         if (pasted != null) {
                             directDownloadUrl = pasted
                             audioAttachmentPermission = false
