@@ -302,6 +302,7 @@ private fun MusicScreen(
     var rowDownloadSearching by remember { mutableStateOf(false) }
     var rowDownloadOfferMode by remember { mutableStateOf(false) }
     var rowDownloadPermission by remember { mutableStateOf(false) }
+    var rowDownloadPage by remember { mutableStateOf<String?>(null) }
     var directDownloadTitle by remember { mutableStateOf("") }
     var directDownloadUrl by remember { mutableStateOf("") }
     var directDownloadIsMovie by remember { mutableStateOf(false) }
@@ -700,13 +701,14 @@ private fun MusicScreen(
         showDirectDownloadDialog = true
     }
 
-    fun downloadTrack(artist: String, title: String, durationSec: Long, known: List<Track> = emptyList()) {
+    fun downloadTrack(artist: String, title: String, durationSec: Long, known: List<Track> = emptyList(), sourcePage: String? = null) {
         val request = rowDownloadSequence.incrementAndGet()
         rowDownloadJob?.cancel()
         trackDownloadTitle = listOf(artist, title).filter(String::isNotBlank).joinToString(" — ")
         trackDownloadChoices = emptyList()
         trackSizes = emptyMap()
         rowDownloadOfferMode = true
+        rowDownloadPage = OfficialTrackPage.zaycev(sourcePage)
         rowDownloadPermission = false
         rowDownloadSearching = true
         showTrackQualityDialog = true
@@ -721,6 +723,7 @@ private fun MusicScreen(
                     known
                 }
                 val candidates = TrackDownloadOfferPolicy.candidates(artist, title, durationSec, recordings)
+                AppDiagnostics.info("Downloads", "row lookup recordings=" + recordings.size + "; direct candidates=" + candidates.size)
                 val offers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     kotlinx.coroutines.coroutineScope {
                         candidates.map { choice ->
@@ -732,6 +735,9 @@ private fun MusicScreen(
                                 } catch (_: Exception) {
                                     null
                                 }
+                                AppDiagnostics.info("Downloads", "candidate source=" + choice.source +
+                                    "; http=" + (info?.status ?: 0) + "; attachment=" + (info?.isAttachment ?: false) +
+                                    "; mime=" + (info?.mimeType ?: "unknown") + "; bytes=" + (info?.bytes ?: 0))
                                 if (info != null && TrackDownloadOfferPolicy.offered(choice, info))
                                     choice to info.bytes else null
                             }
@@ -929,7 +935,7 @@ private fun MusicScreen(
                 },
                 onPlay = { song, section -> playHomeSong(song, section) },
                 onPlayChart = { song, section -> playChartSong(song, section) },
-                onDownload = { song -> downloadTrack(song.artist, song.title, song.durationSec) },
+                onDownload = { song -> downloadTrack(song.artist, song.title, song.durationSec, sourcePage = song.id) },
                 onDownloadChart = { song -> downloadTrack(song.artist, song.title, 0) },
                 pendingSongId = pendingHomeSong,
                 playbackMessage = homePlaybackMessage,
@@ -1406,7 +1412,7 @@ private fun MusicScreen(
                     modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("MusicFlow предлагает только доступные исходные потоки. " +
+                    if (!rowDownloadOfferMode) Text("MusicFlow предлагает только доступные исходные потоки. " +
                         "Если сервер не сообщил битрейт, его качество неизвестно; " +
                         "приложение не создаёт искусственные 320 кбит/с.",
                         style = MaterialTheme.typography.bodySmall)
@@ -1416,7 +1422,12 @@ private fun MusicScreen(
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("Ищем доступные файлы в источниках…")
                         } else if (trackDownloadChoices.isEmpty()) {
-                            Text("Источники не предложили файл для скачивания. Можно указать разрешённую ссылку вручную.")
+                            Text("Не найден файл, доступный для прямого скачивания. Проверьте возможность загрузки на сайте источника.")
+                            TextButton(onClick = {
+                                val page = rowDownloadPage ?: "https://zaycev.net/"
+                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) }
+                                    .onFailure { AppDiagnostics.failure("Downloads", "open source page", it) }
+                            }) { Text(if (rowDownloadPage != null) "Открыть страницу трека" else "Открыть Zaycev.net") }
                         }
                         if (trackDownloadChoices.isNotEmpty()) {
                             FilterChip(selected = rowDownloadPermission,
