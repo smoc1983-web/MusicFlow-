@@ -302,7 +302,6 @@ private fun MusicScreen(
     var rowDownloadSearching by remember { mutableStateOf(false) }
     var rowDownloadOfferMode by remember { mutableStateOf(false) }
     var rowDownloadPermission by remember { mutableStateOf(false) }
-    var rowDownloadPage by remember { mutableStateOf<String?>(null) }
     var directDownloadTitle by remember { mutableStateOf("") }
     var directDownloadUrl by remember { mutableStateOf("") }
     var directDownloadIsMovie by remember { mutableStateOf(false) }
@@ -708,7 +707,6 @@ private fun MusicScreen(
         trackDownloadChoices = emptyList()
         trackSizes = emptyMap()
         rowDownloadOfferMode = true
-        rowDownloadPage = OfficialTrackPage.zaycev(sourcePage)
         rowDownloadPermission = false
         rowDownloadSearching = true
         showTrackQualityDialog = true
@@ -722,7 +720,16 @@ private fun MusicScreen(
                     AppDiagnostics.failure("Downloads", "recording lookup", error)
                     known
                 }
-                val candidates = TrackDownloadOfferPolicy.candidates(artist, title, durationSec, recordings)
+                val explicit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    try { OfficialTrackPage.findDownloads(sourcePage) }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (error: Exception) {
+                        AppDiagnostics.failure("Downloads", "official file lookup", error)
+                        emptyList()
+                    }
+                }
+                val explicitUrls = explicit.map { it.url }.toSet()
+                val candidates = (explicit + TrackDownloadOfferPolicy.candidates(artist, title, durationSec, recordings)).distinctBy { it.url }.take(12)
                 AppDiagnostics.info("Downloads", "row lookup recordings=" + recordings.size + "; direct candidates=" + candidates.size)
                 val offers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     kotlinx.coroutines.coroutineScope {
@@ -738,7 +745,7 @@ private fun MusicScreen(
                                 AppDiagnostics.info("Downloads", "candidate source=" + choice.source +
                                     "; http=" + (info?.status ?: 0) + "; attachment=" + (info?.isAttachment ?: false) +
                                     "; mime=" + (info?.mimeType ?: "unknown") + "; bytes=" + (info?.bytes ?: 0))
-                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info))
+                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info, choice.url in explicitUrls))
                                     choice to info.bytes else null
                             }
                         }.mapNotNull { it.await() }
@@ -1422,12 +1429,7 @@ private fun MusicScreen(
                             LinearProgressIndicator(Modifier.fillMaxWidth())
                             Text("Ищем доступные файлы в источниках…")
                         } else if (trackDownloadChoices.isEmpty()) {
-                            Text("Не найден файл, доступный для прямого скачивания. Проверьте возможность загрузки на сайте источника.")
-                            TextButton(onClick = {
-                                val page = rowDownloadPage ?: "https://zaycev.net/"
-                                runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(page))) }
-                                    .onFailure { AppDiagnostics.failure("Downloads", "open source page", it) }
-                            }) { Text(if (rowDownloadPage != null) "Открыть страницу трека" else "Открыть Zaycev.net") }
+                            Text("Нет доступного файла для скачивания. Композицию можно слушать онлайн.")
                         }
                         if (trackDownloadChoices.isNotEmpty()) {
                             FilterChip(selected = rowDownloadPermission,

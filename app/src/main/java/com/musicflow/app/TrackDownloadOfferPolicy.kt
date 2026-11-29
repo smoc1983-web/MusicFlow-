@@ -13,10 +13,10 @@ internal object TrackDownloadOfferPolicy {
             !choice.isAdaptive && uri != null && uri.rawQuery == null && uri.rawFragment == null
         }
 
-    fun offered(choice: MusicDownloadChoice, info: DirectTransferInfo): Boolean {
+    fun offered(choice: MusicDownloadChoice, info: DirectTransferInfo, explicitDownload: Boolean = false): Boolean {
         val plan = MediaDownloadPolicy.plan(choice.url, "Audio", DownloadMediaKind.MUSIC)
         return !choice.isAdaptive && plan is DownloadPlanResult.Accepted &&
-            info.status == 200 && info.isAttachment && (info.bytes ?: 0) > 0 &&
+            info.status == 200 && (info.isAttachment || explicitDownload) && (info.bytes ?: 0) > 0 &&
             info.mimeType.equals(plan.value.mimeType, ignoreCase = true)
     }
 }
