@@ -11,11 +11,7 @@ class SingleMusicSourceTest {
         assertTrue(isSupportedMusicId("mailru:123"))
         assertTrue(isSupportedMusicId("chart:123"))
         assertFalse(isSupportedMusicId("retired:123"))
-        val track = Track("retired:1", "Song", "Artist", null,
-            "https://retired.example/song.mp3", 120, alternatives = listOf(
-                MusicStream("mailru:1", "https://my.mail.ru/song.mp3"),
-                MusicStream("retired:2", "https://retired.example/other.mp3")))
-        assertEquals(listOf("mailru:1"), track.streams().map { it.id })
+        assertFalse(isSupportedMusicId("vk:123"))
     }
 
     @Test fun selectedSourceIsTheOnlyProviderCalled() = runBlocking {

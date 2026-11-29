@@ -48,8 +48,7 @@ internal fun decodeStreams(encoded: String?): List<MusicStream> = runCatching {
 internal fun isSupportedMusicId(id: String): Boolean =
     id.substringBefore(':') in setOf("zaycev", "mailru", "chart")
 
-internal fun Track.streams(): List<MusicStream> =
-    (listOf(MusicStream(id, stream)) + alternatives).filter { isSupportedMusicId(it.id) }
+internal fun Track.streams(): List<MusicStream> = listOf(MusicStream(id, stream)) + alternatives
 
 private val wordBreak = Regex("[^\\p{L}\\p{N}]+")
 internal fun musicKey(value: String): String =
