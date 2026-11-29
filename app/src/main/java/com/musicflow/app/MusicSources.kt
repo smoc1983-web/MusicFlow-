@@ -37,8 +37,6 @@ internal fun decodeStreams(encoded: String?): List<MusicStream> = runCatching {
             when (it.source) {
                 "chart" -> ChartPlaylistQueue.parse(it.uri) != null
                 "zaycev" -> Regex("zaycev://track/[0-9]{1,16}").matches(it.uri)
-                "muzofond" -> uri.scheme == "https" &&
-                    (host == "muzofond.fm" || host.endsWith(".muzofond.fm"))
                 "mailru" -> uri.scheme == "https" &&
                     (host == "my.mail.ru" || host.endsWith(".my.mail.ru"))
                 else -> false
@@ -46,6 +44,9 @@ internal fun decodeStreams(encoded: String?): List<MusicStream> = runCatching {
         }
     }
 }.getOrDefault(emptyList())
+
+internal fun isSupportedMusicId(id: String): Boolean =
+    id.substringBefore(':') in setOf("zaycev", "mailru", "chart")
 
 internal fun Track.streams(): List<MusicStream> = listOf(MusicStream(id, stream)) + alternatives
 
@@ -73,9 +74,15 @@ internal fun relevantMusic(track: Track, query: String): Boolean {
 
 private val providers = mapOf<String, suspend (String) -> List<Track>>(
     "zaycev" to ::zaycevTracks,
-    "muzofond" to ::muzofondTracks,
     "mailru" to ::mailRuTracks
 )
+
+internal val diagnosticMusicSources: List<String> get() = providers.keys.toList()
+
+internal suspend fun searchDiagnosticMusic(source: String, query: String): List<Track> =
+    searchOneProvider(source, query, providers).filter {
+        it.id.substringBefore(':') == source && relevantMusic(it, query)
+    }
 
 internal suspend fun searchMusic(
     query: String,

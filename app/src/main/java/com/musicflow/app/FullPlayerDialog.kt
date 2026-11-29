@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.MusicNote
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -102,6 +103,7 @@ internal fun FullPlayerDialog(
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }
+    var playerActionsMenu by remember { mutableStateOf(false) }
     var immersive by remember { mutableStateOf(false) }
     var albumInfo by remember { mutableStateOf<AlbumListing?>(null) }
     var albumLoading by remember { mutableStateOf(false) }
@@ -364,38 +366,41 @@ internal fun FullPlayerDialog(
                             tint = palette.accent
                         )
                         if (!isRadio) {
-                        IconButton(modifier = Modifier.size(38.dp),
-                            onClick = { page = if (page == PlayerPage.ALBUM)
-                                PlayerPage.NOW_PLAYING else PlayerPage.ALBUM }) {
-                            Icon(Icons.Filled.Album, "Альбом", tint = palette.accent)
-                        }
-                        IconButton(modifier = Modifier.size(38.dp),
-                            onClick = { page = if (page == PlayerPage.QUEUE)
-                                PlayerPage.NOW_PLAYING else PlayerPage.QUEUE }) {
-                            Icon(Icons.Filled.QueueMusic, "Очередь", tint = palette.accent)
-                        }
-                        if (!isRadio) {
-                            IconButton(modifier = Modifier.size(38.dp),
-                                onClick = { page = if (page == PlayerPage.LYRICS)
-                                    PlayerPage.NOW_PLAYING else PlayerPage.LYRICS }) {
-                                Icon(Icons.Filled.Subtitles, "Текст песни",
-                                    tint = palette.accent)
+                            Box {
+                                IconButton(modifier = Modifier.size(38.dp),
+                                    onClick = { playerActionsMenu = true }) {
+                                    Icon(Icons.Filled.MoreVert, "Другие функции плеера",
+                                        tint = palette.foreground)
+                                }
+                                DropdownMenu(
+                                    expanded = playerActionsMenu,
+                                    onDismissRequest = { playerActionsMenu = false }
+                                ) {
+                                    DropdownMenuItem(text = { Text("Альбом") }, onClick = {
+                                        playerActionsMenu = false
+                                        page = PlayerPage.ALBUM
+                                    })
+                                    DropdownMenuItem(text = { Text("Очередь") }, onClick = {
+                                        playerActionsMenu = false
+                                        page = PlayerPage.QUEUE
+                                    })
+                                    DropdownMenuItem(text = { Text("Текст песни") }, onClick = {
+                                        playerActionsMenu = false
+                                        page = PlayerPage.LYRICS
+                                    })
+                                    DropdownMenuItem(
+                                        text = { Text(if (immersive) "Обычный экран"
+                                            else "Полный экран") },
+                                        onClick = {
+                                            playerActionsMenu = false
+                                            immersive = !immersive
+                                        }
+                                    )
+                                }
                             }
-                        }
-                        IconButton(modifier = Modifier.size(38.dp),
-                            onClick = { immersive = !immersive }) {
-                            Icon(
-                                if (immersive) Icons.Filled.FullscreenExit
-                                else Icons.Filled.Fullscreen,
-                                if (immersive) "Выйти из полноэкранного режима"
-                                else "Развернуть на весь экран",
-                                tint = palette.foreground
-                            )
-                        }
-                        IconButton(modifier = Modifier.size(38.dp),
-                            onClick = onStop) {
-                            Icon(Icons.Filled.Close, "Выключить музыку", tint = palette.foreground)
-                        }
+                            IconButton(modifier = Modifier.size(38.dp), onClick = onStop) {
+                                Icon(Icons.Filled.Close, "Выключить музыку", tint = palette.foreground)
+                            }
                         } else {
                             IconButton(modifier = Modifier.size(42.dp), onClick = onStop) {
                                 Icon(Icons.Filled.Close, "Закрыть радио-плеер",

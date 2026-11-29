@@ -1,6 +1,7 @@
 package com.musicflow.app
 
 import android.content.ComponentName
+import android.content.Context
 import android.content.res.Configuration
 import android.content.Intent
 import android.net.Uri
@@ -13,6 +14,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
@@ -175,8 +179,8 @@ class MainActivity : ComponentActivity() {
                                     .putString("ui_theme", selected.name).apply()
                             }
                         )
-                        // Update manager stays off for this differently signed test package.
-                        if (packageName == "com.musicflow.preview") MusicFlowAutoUpdate()
+                        // Official and stable TEST packages have isolated, verified update feeds.
+                        if (MusicFlowUpdates.supportsUpdates(this@MainActivity)) MusicFlowAutoUpdate()
                         }
                     }
                 }
@@ -216,7 +220,7 @@ class MainActivity : ComponentActivity() {
             else {
                 // Keep a favorite only when a usable non-retired stream exists.
                 val alternatives = decodeStreams(obj.optString("alternatives"))
-                val retired = id.startsWith("vk:")
+                val retired = !isSupportedMusicId(id)
                 val fallback = if (retired) alternatives.firstOrNull() else null
                 if (retired && fallback == null) null
                 else Track(
@@ -277,7 +281,7 @@ private fun MusicScreen(
     var searchMode by remember { mutableStateOf(SearchMode.ALL) }
     var sortMode by remember { mutableStateOf(SortMode.RELEVANCE) }
     // Unified MusicFlow opens the usual music home. Cinema TEST v12 is available as "Кино".
-    var tab by remember { mutableIntStateOf(0) }
+    var tab by rememberSaveable { mutableIntStateOf(0) }
     var sectionMenu by remember { mutableStateOf(false) }
     var showAppearanceMenu by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
@@ -290,6 +294,7 @@ private fun MusicScreen(
     var playbackStatus by remember { mutableStateOf<String?>(null) }
     var playing by remember { mutableStateOf(false) }
     var currentArtwork by remember { mutableStateOf<String?>(null) }
+    var radioShuffleEnabled by remember { mutableStateOf(false) }
     var currentMediaId by remember { mutableStateOf("") }
     var trackTitle by remember { mutableStateOf("") }
     var trackArtist by remember { mutableStateOf("") }
@@ -466,6 +471,7 @@ private fun MusicScreen(
             }
             currentMediaId = player.currentMediaItem?.mediaId.orEmpty()
             currentArtwork = player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
+            radioShuffleEnabled = player.shuffleModeEnabled
             trackTitle = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: ""
             trackArtist = player.currentMediaItem?.mediaMetadata?.artist?.toString() ?: ""
             positionMs = player.currentPosition.coerceAtLeast(0)
@@ -474,7 +480,12 @@ private fun MusicScreen(
         }
     }
 
-    fun queueAndPlay(list: List<Track>, index: Int, homePlaylist: Boolean = false, chartPlaylist: Boolean = false) {
+    fun queueAndPlay(
+        list: List<Track>, index: Int,
+        homePlaylist: Boolean = false,
+        chartPlaylist: Boolean = false,
+        radioPlaylist: Boolean = false
+    ) {
         val p = player ?: run {
             problem = "Плеер подключается. Повторите попытку."
             AppDiagnostics.warning("Player", "play requested before connection")
@@ -484,6 +495,20 @@ private fun MusicScreen(
         pendingHomeSong = null
         homePlaybackMessage = null
         queueCatalog = list.toList()
+        if (radioPlaylist) {
+            // Switching to another station must NOT undo an explicitly selected
+            // shuffle mode. A fresh radio session starts in ordered mode.
+            val alreadyInRadio = p.currentMediaItem?.mediaId?.startsWith("radio:") == true
+            p.shuffleModeEnabled = RadioQueuePolicy.preserveShuffle(
+                alreadyInRadio, p.shuffleModeEnabled
+            )
+            p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_ALL
+            radioShuffleEnabled = p.shuffleModeEnabled
+        } else {
+            p.shuffleModeEnabled = false
+            radioShuffleEnabled = false
+            p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
+        }
         AppDiagnostics.info("Player", "queue size=" + list.size + "; index=" + index)
         p.setMediaItems(list.map { t ->
             MediaItem.Builder()
@@ -698,6 +723,10 @@ private fun MusicScreen(
                         showAppearanceMenu = false
                         tab = 5
                     })
+                    DropdownMenuItem(text = { Text("Открыть загрузки") }, onClick = {
+                        showAppearanceMenu = false
+                        MediaDownloads.openDownloads(context)
+                    })
                     DropdownMenuItem(text = { Text("Диагностика") }, onClick = {
                         showAppearanceMenu = false
                         tab = 4
@@ -718,6 +747,7 @@ private fun MusicScreen(
                         2 -> "Избранное"
                         3 -> "ТВ"
                         7 -> "Кино"
+                        8 -> "Загрузки"
                         6 -> "Радио"
                         5 -> "История"
                         else -> "Музыка"
@@ -732,7 +762,8 @@ private fun MusicScreen(
                     containerColor = palette.surface,
                     shadowElevation = 14.dp) {
                     listOf(0 to "Музыка", 2 to "Избранное", 6 to "Радио",
-                        5 to "История", 3 to "ТВ", 7 to "Кино")
+                        5 to "История", 3 to "ТВ", 7 to "Кино",
+                        8 to "Загрузки")
                         .forEach { (index, label) ->
                             DropdownMenuItem(text = { Text(label) },
                                 onClick = {
@@ -766,13 +797,23 @@ private fun MusicScreen(
             RuVideoHubTvScreen(player = player, modifier = Modifier.weight(1f))
         } else if (tab == 7) {
             CinemaLabScreen(modifier = Modifier.weight(1f))
+        } else if (tab == 8) {
+            VideoDownloadsScreen(
+                modifier = Modifier.weight(1f)
+            )
         } else if (tab == 4) {
             DiagnosticsScreen(modifier = Modifier.weight(1f))
         } else if (tab == 6) {
             RussianRadioScreen(
                 activeId = currentMediaId,
                 playing = playing,
-                onPlay = { station -> queueAndPlay(listOf(station.toTrack()), 0) },
+                onPlay = { station, shown ->
+                    val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
+                    val tracks = ordered.map {
+                        (if (it.uuid == station.uuid) station else it).toTrack()
+                    }
+                    queueAndPlay(tracks, index, radioPlaylist = true)
+                },
                 onStop = { stopMusic() },
                 modifier = Modifier.weight(1f)
             )
@@ -945,6 +986,19 @@ private fun MusicScreen(
         if (trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
             val miniCover by rememberCoverArt(trackArtist, trackTitle, currentArtwork)
             val isRadio = currentMediaId.startsWith("radio:")
+            val radioCover by produceState<String?>(currentArtwork, currentMediaId, currentArtwork) {
+                value = currentArtwork
+                if (isRadio) {
+                    val uri = player?.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                    if (RussianRadioDirectory.isPublicStream(uri)) {
+                        val station = RussianRadioStation(
+                            currentMediaId.removePrefix("radio:"), trackTitle, uri,
+                            currentArtwork, "", "", 0
+                        )
+                        value = RadioArtworkCatalog.resolve(context, station) ?: currentArtwork
+                    }
+                }
+            }
             Column(
                 modifier = Modifier.fillMaxWidth()
                     .musicFlowGlass(palette, radius = 18.dp)
@@ -966,7 +1020,7 @@ private fun MusicScreen(
                             if (isRadio) {
                                 RadioStationArtwork(
                                     name = trackTitle,
-                                    logo = miniCover,
+                                    logo = radioCover,
                                     modifier = Modifier.fillMaxSize(),
                                     radius = 12.dp
                                 )
@@ -1047,6 +1101,51 @@ private fun MusicScreen(
                             tint = palette.foreground
                         )
                     }
+                    }
+                }
+                if (isRadio && (player?.mediaItemCount ?: 0) > 1) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        IconButton(onClick = {
+                            val active = player ?: return@IconButton
+                            if (active.hasPreviousMediaItem()) active.seekToPreviousMediaItem()
+                            else active.seekTo(active.mediaItemCount - 1, 0L)
+                            active.play()
+                        }) {
+                            Icon(Icons.Filled.SkipPrevious, "Предыдущая радиостанция",
+                                tint = palette.foreground)
+                        }
+                        Text(
+                            if (radioShuffleEnabled) "Вразнобой" else "По списку",
+                            color = palette.muted,
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                        IconButton(onClick = {
+                            val active = player ?: return@IconButton
+                            radioShuffleEnabled = !active.shuffleModeEnabled
+                            active.shuffleModeEnabled = radioShuffleEnabled
+                        }) {
+                            Icon(
+                                if (radioShuffleEnabled) Icons.Filled.Shuffle
+                                else Icons.Filled.FormatListNumbered,
+                                if (radioShuffleEnabled) "Случайный порядок включён"
+                                else "Включить случайный порядок",
+                                tint = if (radioShuffleEnabled) palette.accent
+                                    else palette.foreground
+                            )
+                        }
+                        IconButton(onClick = {
+                            val active = player ?: return@IconButton
+                            if (active.hasNextMediaItem()) active.seekToNextMediaItem()
+                            else active.seekTo(0, 0L)
+                            active.play()
+                        }) {
+                            Icon(Icons.Filled.SkipNext, "Следующая радиостанция",
+                                tint = palette.foreground)
+                        }
                     }
                 }
                 if (!isRadio) LinearProgressIndicator(
