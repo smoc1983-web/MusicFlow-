@@ -755,6 +755,12 @@ private fun MusicScreen(
                 trackSizes = offers.associate { it.first.url to it.second }
                 trackDownloadChoices = offers.map { it.first }
                 AppDiagnostics.info("Downloads", "row lookup offers=" + offers.size)
+                if (offers.isEmpty() && OfficialTrackPage.zaycev(sourcePage) != null) {
+                    showTrackQualityDialog = false
+                    context.startActivity(Intent(context, OfficialDownloadActivity::class.java)
+                        .putExtra(OfficialDownloadActivity.TRACK_PATH, sourcePage)
+                        .putExtra(OfficialDownloadActivity.TRACK_TITLE, trackDownloadTitle))
+                }
             } finally {
                 if (request == rowDownloadSequence.get()) rowDownloadSearching = false
             }
