@@ -17,6 +17,9 @@ internal object TrackDownloadOfferPolicy {
         val plan = MediaDownloadPolicy.plan(choice.url, "Audio", DownloadMediaKind.MUSIC)
         return !choice.isAdaptive && plan is DownloadPlanResult.Accepted &&
             info.status == 200 && (info.isAttachment || explicitDownload) && (info.bytes ?: 0) > 0 &&
-            info.mimeType.equals(plan.value.mimeType, ignoreCase = true)
+            (info.mimeType.equals(plan.value.mimeType, ignoreCase = true) ||
+                (explicitDownload && choice.source.startsWith("Openverse · ") &&
+                    plan.value.mimeType == "audio/ogg" &&
+                    info.mimeType.equals("application/ogg", ignoreCase = true)))
     }
 }

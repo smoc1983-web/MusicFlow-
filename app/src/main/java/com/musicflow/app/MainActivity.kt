@@ -712,25 +712,23 @@ private fun MusicScreen(
         showTrackQualityDialog = true
         rowDownloadJob = scope.launch {
             try {
-                val recordings = try {
-                    known + findRecording(artist, title, durationSec)
-                } catch (cancel: CancellationException) {
-                    throw cancel
-                } catch (error: Exception) {
-                    AppDiagnostics.failure("Downloads", "recording lookup", error)
-                    known
-                }
-                val explicit = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    try { OfficialTrackPage.findDownloads(sourcePage) }
+                val expectedDuration = durationSec.takeIf { it > 0 } ?: known.firstOrNull()?.durationSec ?: 0L
+                val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val official = try { OfficialTrackPage.findDownloads(sourcePage) }
                     catch (cancel: CancellationException) { throw cancel }
                     catch (error: Exception) {
                         AppDiagnostics.failure("Downloads", "official file lookup", error)
                         emptyList()
                     }
+                    val open = try { LicensedAudioCatalog.search(artist, title, expectedDuration) }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (error: Exception) {
+                        AppDiagnostics.failure("Downloads", "open license lookup", error)
+                        emptyList()
+                    }
+                    (official + open).distinctBy { it.url }.take(12)
                 }
-                val explicitUrls = explicit.map { it.url }.toSet()
-                val candidates = (explicit + TrackDownloadOfferPolicy.candidates(artist, title, durationSec, recordings)).distinctBy { it.url }.take(12)
-                AppDiagnostics.info("Downloads", "row lookup recordings=" + recordings.size + "; direct candidates=" + candidates.size)
+                AppDiagnostics.info("Downloads", "authorized catalog candidates=" + candidates.size)
                 val offers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                     kotlinx.coroutines.coroutineScope {
                         candidates.map { choice ->
@@ -745,7 +743,7 @@ private fun MusicScreen(
                                 AppDiagnostics.info("Downloads", "candidate source=" + choice.source +
                                     "; http=" + (info?.status ?: 0) + "; attachment=" + (info?.isAttachment ?: false) +
                                     "; mime=" + (info?.mimeType ?: "unknown") + "; bytes=" + (info?.bytes ?: 0))
-                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info, choice.url in explicitUrls))
+                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info, explicitDownload = true))
                                     choice to info.bytes else null
                             }
                         }.mapNotNull { it.await() }
@@ -755,12 +753,6 @@ private fun MusicScreen(
                 trackSizes = offers.associate { it.first.url to it.second }
                 trackDownloadChoices = offers.map { it.first }
                 AppDiagnostics.info("Downloads", "row lookup offers=" + offers.size)
-                if (offers.isEmpty() && OfficialTrackPage.zaycev(sourcePage) != null) {
-                    showTrackQualityDialog = false
-                    context.startActivity(Intent(context, OfficialDownloadActivity::class.java)
-                        .putExtra(OfficialDownloadActivity.TRACK_PATH, sourcePage)
-                        .putExtra(OfficialDownloadActivity.TRACK_TITLE, trackDownloadTitle))
-                }
             } finally {
                 if (request == rowDownloadSequence.get()) rowDownloadSearching = false
             }
@@ -780,23 +772,7 @@ private fun MusicScreen(
         val source = queueCatalog.firstOrNull { it.id == current.mediaId }
             ?: tracks.firstOrNull { it.id == current.mediaId }
             ?: favorites.firstOrNull { it.id == current.mediaId }
-        val streams = (source?.streams().orEmpty() +
-            decodeStreams(current.mediaMetadata.extras?.getString(MUSIC_STREAMS)) +
-            listOfNotNull(current.localConfiguration?.uri?.toString()?.let {
-                MusicStream(current.mediaId, it)
-            })).distinctBy { it.uri }
-        trackDownloadTitle = listOf(trackArtist, trackTitle)
-            .filter(String::isNotBlank).joinToString(" — ")
-        trackDownloadChoices = MusicDownloadChoicePolicy.choices(streams)
-        if (trackDownloadChoices.isEmpty()) {
-            MediaDownloads.showResult(context, DownloadPlanResult.Rejected(
-                "Нет прямой ссылки доступного файла для этой песни. " +
-                    "Вставьте предоставленную источником ссылку на скачивание."
-            ))
-            openManualMusicDownload()
-            return
-        }
-        showTrackQualityDialog = true
+        downloadTrack(trackArtist, trackTitle, source?.durationSec ?: 0L, listOfNotNull(source))
     }
 
     val visible = when (tab) {
