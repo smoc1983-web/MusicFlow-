@@ -301,6 +301,7 @@ private fun MusicScreen(
     val rowDownloadSequence = remember { AtomicInteger(0) }
     var rowDownloadSearching by remember { mutableStateOf(false) }
     var rowDownloadOfferMode by remember { mutableStateOf(false) }
+    var rowDownloadPermission by remember { mutableStateOf(false) }
     var directDownloadTitle by remember { mutableStateOf("") }
     var directDownloadUrl by remember { mutableStateOf("") }
     var directDownloadIsMovie by remember { mutableStateOf(false) }
@@ -706,6 +707,7 @@ private fun MusicScreen(
         trackDownloadChoices = emptyList()
         trackSizes = emptyMap()
         rowDownloadOfferMode = true
+        rowDownloadPermission = false
         rowDownloadSearching = true
         showTrackQualityDialog = true
         rowDownloadJob = scope.launch {
@@ -1416,6 +1418,11 @@ private fun MusicScreen(
                         } else if (trackDownloadChoices.isEmpty()) {
                             Text("Источники не предложили файл для скачивания. Можно указать разрешённую ссылку вручную.")
                         }
+                        if (trackDownloadChoices.isNotEmpty()) {
+                            FilterChip(selected = rowDownloadPermission,
+                                onClick = { rowDownloadPermission = !rowDownloadPermission },
+                                label = { Text("Мне разрешено скачать этот файл") })
+                        }
                         TextButton(onClick = { openManualMusicDownload() }) { Text("Загрузить по ссылке") }
                     }
                     trackDownloadChoices.forEach { choice ->
@@ -1424,6 +1431,7 @@ private fun MusicScreen(
                                 showTrackQualityDialog = false
                                 if (choice.isAdaptive) {
                                     directDownloadUrl = choice.url
+                                    directDownloadTitle = trackDownloadTitle
                                     directDownloadIsMovie = false
                                     showDirectDownloadDialog = true
                                 } else {
@@ -1433,6 +1441,7 @@ private fun MusicScreen(
                                     ))
                                 }
                             },
+                            enabled = !rowDownloadOfferMode || rowDownloadPermission,
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             val size = if (choice.isAdaptive) "размер после выбора потока"
