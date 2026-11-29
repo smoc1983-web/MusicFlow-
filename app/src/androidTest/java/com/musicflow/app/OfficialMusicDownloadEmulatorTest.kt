@@ -2,6 +2,10 @@ package com.musicflow.app
 
 import android.app.DownloadManager
 import android.content.Context
+import android.content.Intent
+import androidx.test.uiautomator.By
+import androidx.test.uiautomator.UiDevice
+import androidx.test.uiautomator.Until
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -15,20 +19,32 @@ class OfficialMusicDownloadEmulatorTest {
     @Test fun publishedTrackDownloadMustActuallyComplete() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val title = "MusicFlow official download acceptance " + SystemClock.elapsedRealtime()
-        val choices = OfficialTrackPage.findDownloads("/pages/250896/25089636.shtml")
-        assertTrue("Selected track has no explicit public download link", choices.isNotEmpty())
-        val chosen = choices.firstOrNull { choice ->
-            runCatching {
-                TrackDownloadOfferPolicy.offered(choice, DirectFileSizeInspector.inspect(choice.url),
-                    explicitDownload = true)
-            }.getOrDefault(false)
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val device = UiDevice.getInstance(instrumentation)
+        val intent = Intent(context, OfficialDownloadActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            .putExtra(OfficialDownloadActivity.TRACK_PATH, "/pages/250896/25089636.shtml")
+            .putExtra(OfficialDownloadActivity.TRACK_TITLE, title)
+        context.startActivity(intent)
+        val deadlineUi = SystemClock.elapsedRealtime() + 50_000L
+        var control: androidx.test.uiautomator.UiObject2? = null
+        while (SystemClock.elapsedRealtime() < deadlineUi && control == null) {
+            control = device.findObject(By.text("Скачать").pkg(context.packageName))
+                ?: device.findObject(By.desc("Скачать").pkg(context.packageName))
+            if (control == null) Thread.sleep(500L)
         }
-        assertNotNull("No verified downloadable audio file for selected track", chosen)
+        assertNotNull("Official WebView did not expose a visible download action", control)
+        control!!.click()
+        assertTrue("Browser did not offer verified audio attachment",
+            device.wait(Until.hasObject(By.text("Скачать файл").pkg(context.packageName)), 40_000L))
+        val confirm = device.wait(Until.findObject(By.res(context.packageName, "button1")), 2000L)
+            ?: device.findObject(By.res("android", "button1"))
+            ?: device.findObject(By.text("Скачать").pkg(context.packageName))
+        assertNotNull("Native download confirmation missing", confirm)
+        confirm!!.click()
         val manager = context.getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         var id: Long? = null
         try {
-            assertTrue(MediaDownloads.enqueue(context, chosen!!.url, title, DownloadMediaKind.MUSIC)
-                is DownloadPlanResult.Accepted)
             val deadline = SystemClock.elapsedRealtime() + 90_000L
             while (SystemClock.elapsedRealtime() < deadline) {
                 manager.query(DownloadManager.Query()).use { cursor ->
