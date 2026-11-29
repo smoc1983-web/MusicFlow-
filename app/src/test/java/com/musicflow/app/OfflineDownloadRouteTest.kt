@@ -12,12 +12,16 @@ class OfflineDownloadRouteTest {
     }
 
     @Test fun progressiveFilesRemainPublicDownloads() {
-        for (ext in listOf("mp4", "mkv", "webm", "mov", "mp3", "flac", "m4a", "ts")) {
+        for (ext in listOf("mp4", "mkv", "webm", "mov", "ts")) {
             assertEquals(ext, OfflineTransfer.DIRECT_FILE,
                 OfflineDownloadRoute.classify("https://files.example.org/a.$ext"))
         }
     }
 
+    @Test fun musicIsNotAFileDownloadRoute() {
+        for (ext in listOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav"))
+            assertEquals(OfflineTransfer.UNSUPPORTED, OfflineDownloadRoute.classify("https://cdn.example.org/song.$ext"))
+    }
     @Test fun noPageOrNonHttpsLinkIsMistakenForDownloadedVideo() {
         for (uri in listOf("https://cdn.example.org/watch?id=1",
             "http://cdn.example.org/movie.mp4",

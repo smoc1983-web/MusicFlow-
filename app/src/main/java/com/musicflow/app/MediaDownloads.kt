@@ -54,8 +54,7 @@ internal object MediaDownloads {
         referer: String? = null,
         userAgent: String? = null,
         hlsVariantIndex: Int? = null,
-        dashStreamKeys: List<androidx.media3.common.StreamKey>? = null,
-        verifiedAudio: VerifiedAudioAttachment? = null
+        dashStreamKeys: List<androidx.media3.common.StreamKey>? = null
     ): DownloadPlanResult {
         val route = OfflineDownloadRoute.classify(url)
         if (route == OfflineTransfer.ADAPTIVE_HLS ||
@@ -71,12 +70,7 @@ internal object MediaDownloads {
                 DownloadPlanResult.Rejected("Не удалось добавить поток в офлайн-загрузки Media3")
             }
         }
-        val decision = if (verifiedAudio != null) {
-            if (kind != DownloadMediaKind.MUSIC || !referer.isNullOrBlank() || !userAgent.isNullOrBlank()) {
-                return DownloadPlanResult.Rejected("Проверенная аудиозагрузка требует исходную ссылку без дополнительных заголовков")
-            }
-            MediaDownloadPolicy.planVerifiedAudio(url, title, verifiedAudio)
-        } else MediaDownloadPolicy.plan(url, title, kind)
+        val decision = MediaDownloadPolicy.plan(url, title, kind)
         if (decision !is DownloadPlanResult.Accepted) return decision
 
         // Android 8/9 required storage permission for public Downloads.

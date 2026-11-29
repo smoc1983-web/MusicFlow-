@@ -8,7 +8,7 @@ import java.util.Locale
  * Streaming manifests (HLS/DASH), DRM, web pages and source-specific protocols
  * are deliberately NOT represented as downloadable movie/audio files.
  */
-internal enum class DownloadMediaKind { MUSIC, VIDEO }
+internal enum class DownloadMediaKind { VIDEO }
 
 internal data class MediaDownloadPlan(
     val url: String,
@@ -23,12 +23,6 @@ internal sealed interface DownloadPlanResult {
 }
 
 internal object MediaDownloadPolicy {
-    private val audioTypes = mapOf(
-        "mp3" to "audio/mpeg", "m4a" to "audio/mp4",
-        "aac" to "audio/aac", "flac" to "audio/flac",
-        "ogg" to "audio/ogg", "opus" to "audio/ogg",
-        "wav" to "audio/wav"
-    )
     private val movieTypes = mapOf(
         "mp4" to "video/mp4", "m4v" to "video/x-m4v",
         "mkv" to "video/x-matroska", "webm" to "video/webm",
@@ -51,38 +45,25 @@ internal object MediaDownloadPolicy {
             .lowercase(Locale.ROOT)
         if (extension in setOf("m3u8", "mpd")) {
             return DownloadPlanResult.Rejected(
-                "Поток HLS/DASH нельзя сохранить как единый файл. Нужна разрешённая прямая ссылка MP4 или аудиофайл"
+                "Поток HLS/DASH нельзя сохранить как единый файл. Нужна разрешённая прямая ссылка MP4"
             )
         }
-        val formats = if (kind == DownloadMediaKind.MUSIC) audioTypes else movieTypes
-        val mimeType = formats[extension] ?: return DownloadPlanResult.Rejected(
-            if (kind == DownloadMediaKind.MUSIC)
-                "Для этой записи нет прямой ссылки MP3, M4A, FLAC, OGG, OPUS, AAC или WAV"
-            else "Для этого фильма нужна прямая ссылка MP4, MKV, WEBM или MOV"
-        )
-
-        return buildPlan(cleanUrl, title, kind, extension, mimeType)
+        return buildPlan(cleanUrl, title, extension, movieTypes[extension] ?: return DownloadPlanResult.Rejected("Для фильма нужна прямая видеоссылка"))
     }
 
-    fun planVerifiedAudio(url: String, title: String, attachment: VerifiedAudioAttachment): DownloadPlanResult {
-        if (url.trim() != attachment.url) return DownloadPlanResult.Rejected("Ссылка изменилась; проверьте файл заново")
-        return buildPlan(attachment.url, title, DownloadMediaKind.MUSIC, attachment.extension, attachment.mimeType)
-    }
-
-    private fun buildPlan(cleanUrl: String, title: String, kind: DownloadMediaKind,
+    private fun buildPlan(cleanUrl: String, title: String,
         extension: String, mimeType: String): DownloadPlanResult {
         val safeTitle = title.trim()
             .replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_")
             .replace(Regex("\\s{2,}"), " ")
             .trim(' ', '.', '_')
             .take(90)
-            .ifBlank { if (kind == DownloadMediaKind.MUSIC) "MusicFlow-Audio" else "MusicFlow-Video" }
+            .ifBlank { "MusicFlow-Video" }
         return DownloadPlanResult.Accepted(MediaDownloadPlan(
             url = cleanUrl,
             fileName = "$safeTitle.$extension",
             mimeType = mimeType,
-            relativeDirectory = if (kind == DownloadMediaKind.MUSIC)
-                "MusicFlow/Music" else "MusicFlow/Movies"
+            relativeDirectory = "MusicFlow/Movies"
         ))
     }
 }

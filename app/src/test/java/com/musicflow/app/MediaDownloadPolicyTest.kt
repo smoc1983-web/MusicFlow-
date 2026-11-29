@@ -1,24 +1,10 @@
 package com.musicflow.app
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MediaDownloadPolicyTest {
-    @Test fun acceptsExplicitDirectMusicFiles() {
-        val result = MediaDownloadPolicy.plan(
-            "https://media.example.org/music/recording.MP3?token=abc",
-            "Исполнитель / Название",
-            DownloadMediaKind.MUSIC
-        )
-        assertTrue(result is DownloadPlanResult.Accepted)
-        val plan = (result as DownloadPlanResult.Accepted).value
-        assertEquals("audio/mpeg", plan.mimeType)
-        assertEquals("Исполнитель _ Название.mp3", plan.fileName)
-        assertEquals("MusicFlow/Music", plan.relativeDirectory)
-    }
-
     @Test fun acceptsDirectMovieAndUsesVideoDirectory() {
         val result = MediaDownloadPolicy.plan(
             "https://cdn.example.org/video/film.mp4?quality=1080",
@@ -49,29 +35,17 @@ class MediaDownloadPolicyTest {
         }
     }
 
-    @Test fun doesNotPermitCrossMediaOrUnsafePath() {
-        assertTrue(MediaDownloadPolicy.plan(
-            "https://media.example.org/film.mp4", "Test", DownloadMediaKind.MUSIC
-        ) is DownloadPlanResult.Rejected)
-        assertTrue(MediaDownloadPolicy.plan(
-            "https://media.example.org/song.mp3", "Test", DownloadMediaKind.VIDEO
-        ) is DownloadPlanResult.Rejected)
-        val valid = MediaDownloadPolicy.plan(
-            "https://media.example.org/song.mp3",
-            "../\\*?:<>|\"Song",
-            DownloadMediaKind.MUSIC
-        ) as DownloadPlanResult.Accepted
-        assertFalse(valid.value.fileName.contains('/'))
-        assertFalse(valid.value.fileName.contains('\\'))
-        assertTrue(valid.value.fileName.endsWith(".mp3"))
+    @Test fun audioFilesAreRejected() {
+        for (ext in listOf("mp3", "flac", "ogg", "m4a", "wav", "aac", "opus")) {
+            assertTrue(MediaDownloadPolicy.plan("https://example.org/song.$ext", "Song", DownloadMediaKind.VIDEO) is DownloadPlanResult.Rejected)
+        }
     }
-
     @Test fun noInsecureOrBlankRequestsAccepted() {
         assertTrue(MediaDownloadPolicy.plan(
-            "http://example.org/song.mp3", "Song", DownloadMediaKind.MUSIC
+            "http://example.org/song.mp3", "Song", DownloadMediaKind.VIDEO
         ) is DownloadPlanResult.Rejected)
         assertTrue(MediaDownloadPolicy.plan(
-            "", "Song", DownloadMediaKind.MUSIC
+            "", "Song", DownloadMediaKind.VIDEO
         ) is DownloadPlanResult.Rejected)
     }
 }

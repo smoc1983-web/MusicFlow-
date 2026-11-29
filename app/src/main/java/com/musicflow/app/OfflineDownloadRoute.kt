@@ -8,7 +8,7 @@ internal enum class OfflineTransfer { DIRECT_FILE, ADAPTIVE_HLS, ADAPTIVE_DASH, 
 
 internal object OfflineDownloadRoute {
     private val direct = setOf("mp4", "m4v", "mkv", "webm", "mov", "ts", "3gp",
-        "mp3", "m4a", "aac", "flac", "ogg", "opus", "wav", "avi", "mpg", "mpeg")
+        "avi", "mpg", "mpeg")
 
     fun classify(url: String): OfflineTransfer {
         val uri = runCatching { URI(url.trim()) }.getOrNull() ?: return OfflineTransfer.UNSUPPORTED
