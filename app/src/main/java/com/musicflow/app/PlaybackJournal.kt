@@ -60,7 +60,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
         (uri.startsWith("https://") || uri.startsWith("http://") ||
             (id.startsWith("chart:") && ChartPlaylistQueue.parse(uri) != null) ||
             (id.startsWith("zaycev:") && Regex("""zaycev://track/\d{1,16}""").matches(uri))) &&
-            !id.startsWith("vk:")
+            (isSupportedMusicId(id) || id.startsWith("radio:") || id.startsWith("ruvideo:") || id.startsWith("soak:"))
 
     internal fun resumePosition(id: String, durationMs: Long): Long {
         val key = id.take(160)
@@ -269,7 +269,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                 val item = arr.optJSONObject(index) ?: return@mapNotNull null
                 val id = item.optString("id")
                 val uri = item.optString("uri")
-                if (id.startsWith("vk:") || !(uri.startsWith("https://") ||
+                if ((!isSupportedMusicId(id) && !id.startsWith("radio:")) || !(uri.startsWith("https://") ||
                         uri.startsWith("http://") || uri.startsWith("zaycev://track/"))) return@mapNotNull null
                 Track(
                     id = id,

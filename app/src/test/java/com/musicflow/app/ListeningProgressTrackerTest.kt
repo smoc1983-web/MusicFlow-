@@ -41,8 +41,8 @@ class ListeningProgressTrackerTest {
     @Test fun switchingTracksNeverTransfersListeningTime() {
         val tracker = ListeningProgressTracker()
         tracker.sample("zaycev:42", 1_000L, 0L, true)
-        assertNull(tracker.sample("muzofond:12", 2_000L, 0L, true))
-        assertEquals(1_000L, tracker.sample("muzofond:12", 3_000L, 1_000L, true)!!.listenedMs)
+        assertNull(tracker.sample("mailru:12", 2_000L, 0L, true))
+        assertEquals(1_000L, tracker.sample("mailru:12", 3_000L, 1_000L, true)!!.listenedMs)
     }
 
     @Test fun radioCanAccrueTimeWithoutSeekPosition() {

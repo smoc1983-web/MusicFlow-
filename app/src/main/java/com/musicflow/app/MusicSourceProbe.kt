@@ -16,7 +16,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 internal fun diagnosticSourceLabel(source: String): String = when (source) {
     "zaycev" -> "Zaycev.net"
-    "muzofond" -> "Muzofond"
     "mailru" -> "Mail.ru"
     else -> source
 }

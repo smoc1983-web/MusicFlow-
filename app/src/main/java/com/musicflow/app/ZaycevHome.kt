@@ -100,6 +100,8 @@ internal fun MusicHomeScreen(
     onSearch: (String) -> Unit,
     onPlay: (HomeSong, List<HomeSong>) -> Unit,
     onPlayChart: (TopSong, List<TopSong>) -> Unit,
+    onDownload: (HomeSong) -> Unit,
+    onDownloadChart: (TopSong) -> Unit,
     pendingSongId: String?,
     playbackMessage: String?,
     modifier: Modifier = Modifier
@@ -287,7 +289,7 @@ internal fun MusicHomeScreen(
                     fontWeight = FontWeight.SemiBold)
             }
             items(collected, key = { "genre_" + it.id }) { song ->
-                HomeSongRow(song, { selected -> onPlay(selected, collected) }, pendingSongId)
+                HomeSongRow(song, { selected -> onPlay(selected, collected) }, pendingSongId, onDownload)
             }
         }
         if (chosenCollection.isBlank()) {
@@ -309,10 +311,10 @@ internal fun MusicHomeScreen(
             }
             when (feedSection) {
                 "Популярное" -> items(popularQueue, key = { "top_" + it.id }) { song ->
-                    HomeSongRow(song, { selected -> onPlay(selected, popularQueue) }, pendingSongId)
+                    HomeSongRow(song, { selected -> onPlay(selected, popularQueue) }, pendingSongId, onDownload)
                 }
                 "Новинки" -> items(freshQueue, key = { "fresh_" + it.id }) { song ->
-                    HomeSongRow(song, { selected -> onPlay(selected, freshQueue) }, pendingSongId)
+                    HomeSongRow(song, { selected -> onPlay(selected, freshQueue) }, pendingSongId, onDownload)
                 }
                 "ТОП песен" -> {
                     item {
@@ -378,7 +380,8 @@ internal fun MusicHomeScreen(
                             isPending = pendingSongId == playbackKey,
                             enabled = pendingSongId == null,
                             isRussia = chartRegion == TopSongsRegion.RUSSIA,
-                            onPlay = { onPlayChart(song, chartSongs.toList()) }
+                            onPlay = { onPlayChart(song, chartSongs.toList()) },
+                            onDownload = { onDownloadChart(song) }
                         )
                     }
                 }
@@ -420,7 +423,8 @@ internal fun MusicHomeScreen(
 private fun HomeSongRow(
     song: HomeSong,
     onPlay: (HomeSong) -> Unit,
-    pendingSongId: String?
+    pendingSongId: String?,
+    onDownload: (HomeSong) -> Unit
 ) {
     val palette = LocalMusicFlowPalette.current
     Row(
@@ -455,5 +459,6 @@ private fun HomeSongRow(
             Text(formatTrackDuration(song.durationSec),
                 color = palette.accent, style = MaterialTheme.typography.labelSmall)
         } else Text("▶", color = palette.accent)
+        TrackDownloadButton(song.title) { onDownload(song) }
     }
 }

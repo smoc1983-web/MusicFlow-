@@ -10,7 +10,7 @@ class MusicHttpCachePolicyTest {
 
     @Test fun onlyDirectHttpsAudioOrKnownMusicEndpointsCanUseCache() {
         assertTrue(MusicHttpCachePolicy.eligible(url))
-        assertTrue(MusicHttpCachePolicy.eligible("https://muzofond.fm/audio/song"))
+        assertTrue(MusicHttpCachePolicy.eligible("https://my.mail.ru/audio/song"))
         for (uri in listOf("http://example.org/a.mp3", "https://example.org/a.mp3?token=secret",
             "https://user:password@example.org/a.mp3", "https://example.org/a.m3u8",
             "https://example.org/a.mp4", "https://example.org/a.mpd", "zaycev://track/123",
