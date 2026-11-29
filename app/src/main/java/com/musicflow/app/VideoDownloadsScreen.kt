@@ -227,8 +227,7 @@ private fun LibraryFile.cleanupCandidate(): CleanupCandidate = when (this) {
 
 @OptIn(UnstableApi::class)
 @Composable
-internal fun MusicDownloadsScreen(
-    onAddLink: () -> Unit,
+internal fun VideoDownloadsScreen(
     modifier: Modifier = Modifier,
     onBeforePlayback: () -> Unit = {}
 ) {
@@ -246,15 +245,12 @@ internal fun MusicDownloadsScreen(
             openInOtherPlayer(context, Uri.parse(url), "application/vnd.apple.mpegurl")
         }
     }
-    var selectedFilter by remember { mutableStateOf("Все") }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
     var removing by remember { mutableStateOf(false) }
     val cleanupScope = rememberCoroutineScope()
     val candidates = files.map { it.cleanupCandidate() }
-    val shownFiles = files.filter { file ->
-        selectedFilter == "Все" || (selectedFilter == "Музыка") == file.isMusic
-    }
+    val shownFiles = files
     val validKeys = candidates.filter { it.removable }.map { it.key }.toSet()
     val visibleKeys = shownFiles.map { it.key }.toSet().intersect(validKeys)
     val markedKeys = selectedKeys.intersect(validKeys)
@@ -301,8 +297,7 @@ internal fun MusicDownloadsScreen(
                 DownloadUiAction.RETRY -> when (file) {
                     is LibraryFile.Cached -> OfflineDownloads.retry(context, file.value)
                     is LibraryFile.Direct -> {
-                        val kind = if (file.isMusic) DownloadMediaKind.MUSIC
-                            else DownloadMediaKind.VIDEO
+                        val kind = DownloadMediaKind.VIDEO
                         val result = MediaDownloads.enqueue(context, file.sourceUrl,
                             file.title, kind)
                         MediaDownloads.showResult(context, result)
@@ -331,7 +326,7 @@ internal fun MusicDownloadsScreen(
                 val nextFiles = withContext(Dispatchers.IO) {
                     OfflineDownloads.snapshot(context).map { LibraryFile.Cached(it) } +
                         loadDirectFiles(context)
-                }
+                }.filterNot { it.isMusic }
                 val now = android.os.SystemClock.elapsedRealtime()
                 transferRates = nextFiles.associate { file ->
                     file.key to DownloadSpeed.next(
@@ -350,30 +345,16 @@ internal fun MusicDownloadsScreen(
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text("Загрузки · ход скачивания", style = MaterialTheme.typography.titleLarge)
-        Text("Здесь видны текущие загрузки: процент выполнения, объём, скорость и оставшееся время (если сервер сообщил размер). Можно остановить, продолжить или открыть готовый файл. Обычные MP4/MP3 доступны другим плеерам. HLS можно открыть в совместимом стороннем плеере без перекодировки; DASH доступен во встроенном плеере.",
+        Text("Здесь видны текущие загрузки: процент выполнения, объём, скорость и оставшееся время (если сервер сообщил размер). Можно остановить, продолжить или открыть готовый файл. Обычные MP4 доступны другим плеерам. HLS можно открыть в совместимом стороннем плеере без перекодировки; DASH доступен во встроенном плеере.",
             style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onAddLink) {
-                Icon(Icons.Filled.Download, contentDescription = null)
-                Spacer(Modifier.width(5.dp))
-                Text("Скачать")
-            }
             OutlinedButton(onClick = { refresh++ }) {
                 Icon(Icons.Filled.Refresh, contentDescription = null)
                 Text("Обновить")
             }
             OutlinedButton(onClick = { MediaDownloads.openDownloads(context) }) {
                 Text("Файлы Android")
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Все", "Музыка", "Видео").forEach { option ->
-                FilterChip(
-                    selected = selectedFilter == option,
-                    onClick = { selectedFilter = option },
-                    label = { Text(option) }
-                )
             }
         }
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -670,7 +651,7 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
     }
     DisposableEffect(player) { onDispose { player.release() } }
     var fullScreen by remember(file.key) { mutableStateOf(false) }
-    val canExpand = !file.isMusic
+    val canExpand = true
     BackHandler(enabled = fullScreen) { fullScreen = false }
 
     // MainActivity declares configChanges for orientation/screenSize, allowing

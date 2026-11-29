@@ -22,7 +22,6 @@ import androidx.compose.ui.unit.dp
 internal fun MusicPlaybackHistoryScreen(
     activeId: String,
     onPlay: (Track) -> Unit,
-    onDownload: (Track) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -81,7 +80,6 @@ internal fun MusicPlaybackHistoryScreen(
                                     style = MaterialTheme.typography.bodySmall)
                             }
                             if (!track.id.startsWith("radio:")) {
-                                TrackDownloadButton(track.title) { onDownload(track) }
                             }
                         }
                     }

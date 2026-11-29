@@ -64,7 +64,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
@@ -286,37 +285,6 @@ private fun MusicScreen(
     var sectionMenu by remember { mutableStateOf(false) }
     var showAppearanceMenu by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
-    var showMusicCacheDialog by remember { mutableStateOf(false) }
-    var showDirectDownloadDialog by remember { mutableStateOf(false) }
-    var showTrackQualityDialog by remember { mutableStateOf(false) }
-    var trackSizes by remember { mutableStateOf<Map<String, Long?>>(emptyMap()) }
-    var directTransferInfo by remember { mutableStateOf<DirectTransferInfo?>(null) }
-    var directTransferError by remember { mutableStateOf(false) }
-    var inspectedDirectSizeUrl by remember { mutableStateOf("") }
-    var inspectedDirectHeaders by remember { mutableStateOf<Pair<String, String>?>(null) }
-    var directFileSizeChecking by remember { mutableStateOf(false) }
-    var trackDownloadChoices by remember { mutableStateOf<List<MusicDownloadChoice>>(emptyList()) }
-    var trackDownloadTitle by remember { mutableStateOf("") }
-    var rowDownloadJob by remember { mutableStateOf<Job?>(null) }
-    val rowDownloadSequence = remember { AtomicInteger(0) }
-    var rowDownloadSearching by remember { mutableStateOf(false) }
-    var rowDownloadOfferMode by remember { mutableStateOf(false) }
-    var rowDownloadPermission by remember { mutableStateOf(false) }
-    var directDownloadTitle by remember { mutableStateOf("") }
-    var directDownloadUrl by remember { mutableStateOf("") }
-    var directDownloadIsMovie by remember { mutableStateOf(false) }
-    var audioAttachmentPermission by remember { mutableStateOf(false) }
-    var downloadReferer by remember { mutableStateOf("") }
-    var downloadUserAgent by remember { mutableStateOf("") }
-    var hlsQualities by remember { mutableStateOf<List<HlsQuality>>(emptyList()) }
-    var inspectedHlsUrl by remember { mutableStateOf("") }
-    var chosenHlsIndex by remember { mutableStateOf<Int?>(null) }
-    var dashQualities by remember { mutableStateOf<List<DashVideoQuality>>(emptyList()) }
-    var inspectedDashUrl by remember { mutableStateOf("") }
-    var chosenDashIndex by remember { mutableStateOf<Int?>(null) }
-    var qualityChecking by remember { mutableStateOf(false) }
-    var qualityMessage by remember { mutableStateOf("") }
-    var headerEditorOpen by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
@@ -682,99 +650,6 @@ private fun MusicScreen(
         save(favorites.toList())
     }
 
-    fun closeTrackDownload() {
-        rowDownloadSequence.incrementAndGet()
-        rowDownloadJob?.cancel()
-        rowDownloadSearching = false
-        showTrackQualityDialog = false
-    }
-
-    fun openManualMusicDownload() {
-        closeTrackDownload()
-        directDownloadUrl = ""
-        directDownloadTitle = trackDownloadTitle
-        directDownloadIsMovie = false
-        downloadReferer = ""
-        downloadUserAgent = ""
-        audioAttachmentPermission = false
-        showDirectDownloadDialog = true
-    }
-
-    fun downloadTrack(artist: String, title: String, durationSec: Long, known: List<Track> = emptyList(), sourcePage: String? = null) {
-        val request = rowDownloadSequence.incrementAndGet()
-        rowDownloadJob?.cancel()
-        trackDownloadTitle = listOf(artist, title).filter(String::isNotBlank).joinToString(" — ")
-        trackDownloadChoices = emptyList()
-        trackSizes = emptyMap()
-        rowDownloadOfferMode = true
-        rowDownloadPermission = false
-        rowDownloadSearching = true
-        showTrackQualityDialog = true
-        rowDownloadJob = scope.launch {
-            try {
-                val expectedDuration = durationSec.takeIf { it > 0 } ?: known.firstOrNull()?.durationSec ?: 0L
-                val candidates = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    val official = try { OfficialTrackPage.findDownloads(sourcePage) }
-                    catch (cancel: CancellationException) { throw cancel }
-                    catch (error: Exception) {
-                        AppDiagnostics.failure("Downloads", "official file lookup", error)
-                        emptyList()
-                    }
-                    val open = try { LicensedAudioCatalog.search(artist, title, expectedDuration) }
-                    catch (cancel: CancellationException) { throw cancel }
-                    catch (error: Exception) {
-                        AppDiagnostics.failure("Downloads", "open license lookup", error)
-                        emptyList()
-                    }
-                    (official + open).distinctBy { it.url }.take(12)
-                }
-                AppDiagnostics.info("Downloads", "authorized catalog candidates=" + candidates.size)
-                val offers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    kotlinx.coroutines.coroutineScope {
-                        candidates.map { choice ->
-                            async {
-                                val info = try {
-                                    DirectFileSizeInspector.inspect(choice.url)
-                                } catch (cancel: CancellationException) {
-                                    throw cancel
-                                } catch (_: Exception) {
-                                    null
-                                }
-                                AppDiagnostics.info("Downloads", "candidate source=" + choice.source +
-                                    "; http=" + (info?.status ?: 0) + "; attachment=" + (info?.isAttachment ?: false) +
-                                    "; mime=" + (info?.mimeType ?: "unknown") + "; bytes=" + (info?.bytes ?: 0))
-                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info, explicitDownload = true))
-                                    choice to info.bytes else null
-                            }
-                        }.mapNotNull { it.await() }
-                    }
-                }
-                if (request != rowDownloadSequence.get()) return@launch
-                trackSizes = offers.associate { it.first.url to it.second }
-                trackDownloadChoices = offers.map { it.first }
-                AppDiagnostics.info("Downloads", "row lookup offers=" + offers.size)
-            } finally {
-                if (request == rowDownloadSequence.get()) rowDownloadSearching = false
-            }
-        }
-    }
-
-    fun downloadCurrentSong() {
-        closeTrackDownload()
-        rowDownloadOfferMode = false
-        val current = player?.currentMediaItem
-        if (current == null || current.mediaId.startsWith("radio:")) {
-            MediaDownloads.showResult(context, DownloadPlanResult.Rejected(
-                "Сначала запустите музыкальную композицию"
-            ))
-            return
-        }
-        val source = queueCatalog.firstOrNull { it.id == current.mediaId }
-            ?: tracks.firstOrNull { it.id == current.mediaId }
-            ?: favorites.firstOrNull { it.id == current.mediaId }
-        downloadTrack(trackArtist, trackTitle, source?.durationSec ?: 0L, listOfNotNull(source))
-    }
-
     val visible = when (tab) {
         2 -> favorites.toList()
         1 -> filterAndSortTracks(tracks, appliedSearch, searchMode, sortMode)
@@ -848,19 +723,9 @@ private fun MusicScreen(
                         showAppearanceMenu = false
                         tab = 5
                     })
-                    DropdownMenuItem(text = { Text("Загрузить по ссылке · TEST") }, onClick = {
-                        showAppearanceMenu = false
-                        audioAttachmentPermission = false
-                        directDownloadTitle = ""
-                        showDirectDownloadDialog = true
-                    })
                     DropdownMenuItem(text = { Text("Открыть загрузки") }, onClick = {
                         showAppearanceMenu = false
                         MediaDownloads.openDownloads(context)
-                    })
-                    DropdownMenuItem(text = { Text("Музыкальный кеш") }, onClick = {
-                        showAppearanceMenu = false
-                        showMusicCacheDialog = true
                     })
                     DropdownMenuItem(text = { Text("Диагностика") }, onClick = {
                         showAppearanceMenu = false
@@ -924,8 +789,6 @@ private fun MusicScreen(
                 },
                 onPlay = { song, section -> playHomeSong(song, section) },
                 onPlayChart = { song, section -> playChartSong(song, section) },
-                onDownload = { song -> downloadTrack(song.artist, song.title, song.durationSec, sourcePage = song.id) },
-                onDownloadChart = { song -> downloadTrack(song.artist, song.title, 0) },
                 pendingSongId = pendingHomeSong,
                 playbackMessage = homePlaybackMessage,
                 modifier = Modifier.weight(1f)
@@ -935,8 +798,7 @@ private fun MusicScreen(
         } else if (tab == 7) {
             CinemaLabScreen(modifier = Modifier.weight(1f))
         } else if (tab == 8) {
-            MusicDownloadsScreen(
-                onAddLink = { directDownloadTitle = ""; showDirectDownloadDialog = true },
+            VideoDownloadsScreen(
                 modifier = Modifier.weight(1f)
             )
         } else if (tab == 4) {
@@ -959,7 +821,6 @@ private fun MusicScreen(
             MusicPlaybackHistoryScreen(
                 activeId = currentMediaId,
                 onPlay = { track -> queueAndPlay(listOf(track), 0) },
-                onDownload = { track -> downloadTrack(track.artist, track.title, track.durationSec, listOf(track)) },
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -1100,9 +961,6 @@ private fun MusicScreen(
                                 color = palette.accent, style = MaterialTheme.typography.labelSmall
                             )
                         }
-                    }
-                    TrackDownloadButton(track.title) {
-                        downloadTrack(track.artist, track.title, track.durationSec, listOf(track))
                     }
                     TextButton(onClick = {
                         if (isFavorite) favorites.removeAll { it.id == track.id }
@@ -1317,9 +1175,6 @@ private fun MusicScreen(
         )
     }
     }
-    if (showMusicCacheDialog) {
-        MusicHttpCacheDialog(onDismiss = { showMusicCacheDialog = false })
-    }
     if (showAboutDialog) {
         MusicFlowAboutDialog(onDismiss = { showAboutDialog = false })
     }
@@ -1369,386 +1224,6 @@ private fun MusicScreen(
             }
         )
     }
-    LaunchedEffect(directDownloadUrl) {
-        if (directDownloadUrl.trim() != inspectedHlsUrl) {
-            hlsQualities = emptyList()
-            chosenHlsIndex = null
-        }
-        if (directDownloadUrl.trim() != inspectedDashUrl) {
-            dashQualities = emptyList()
-            chosenDashIndex = null
-        }
-        qualityMessage = ""
-    }
-    LaunchedEffect(showTrackQualityDialog, trackDownloadChoices, rowDownloadOfferMode) {
-        if (showTrackQualityDialog && !rowDownloadOfferMode) {
-            trackSizes = emptyMap()
-            for (choice in trackDownloadChoices.take(12)) {
-                if (choice.isAdaptive) continue
-                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-                    runCatching { DirectFileSizeInspector.contentLength(choice.url) }.getOrNull()
-                }
-                trackSizes = trackSizes + (choice.url to bytes)
-            }
-        }
-    }
-    if (showTrackQualityDialog) {
-        AlertDialog(
-            onDismissRequest = { closeTrackDownload() },
-            title = { Text(if (rowDownloadOfferMode) "Скачать композицию" else "Выбрать качество скачивания") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (!rowDownloadOfferMode) Text("MusicFlow предлагает только доступные исходные потоки. " +
-                        "Если сервер не сообщил битрейт, его качество неизвестно; " +
-                        "приложение не создаёт искусственные 320 кбит/с.",
-                        style = MaterialTheme.typography.bodySmall)
-                    if (rowDownloadOfferMode) {
-                        Text(trackDownloadTitle, fontWeight = FontWeight.SemiBold)
-                        if (rowDownloadSearching) {
-                            LinearProgressIndicator(Modifier.fillMaxWidth())
-                            Text("Ищем доступные файлы в источниках…")
-                        } else if (trackDownloadChoices.isEmpty()) {
-                            Text("Нет доступного файла для скачивания. Композицию можно слушать онлайн.")
-                        }
-                        if (trackDownloadChoices.isNotEmpty()) {
-                            FilterChip(selected = rowDownloadPermission,
-                                onClick = { rowDownloadPermission = !rowDownloadPermission },
-                                label = { Text("Мне разрешено скачать этот файл") })
-                        }
-                        TextButton(onClick = { openManualMusicDownload() }) { Text("Загрузить по ссылке") }
-                    }
-                    trackDownloadChoices.forEach { choice ->
-                        OutlinedButton(
-                            onClick = {
-                                showTrackQualityDialog = false
-                                if (choice.isAdaptive) {
-                                    directDownloadUrl = choice.url
-                                    directDownloadTitle = trackDownloadTitle
-                                    directDownloadIsMovie = false
-                                    showDirectDownloadDialog = true
-                                } else {
-                                    MediaDownloads.showResult(context, MediaDownloads.enqueue(
-                                        context, choice.url, trackDownloadTitle,
-                                        DownloadMediaKind.MUSIC
-                                    ))
-                                }
-                            },
-                            enabled = !rowDownloadOfferMode || rowDownloadPermission,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            val size = if (choice.isAdaptive) "размер после выбора потока"
-                                else if (choice.url in trackSizes)
-                                    DownloadSizeEstimate.format(trackSizes[choice.url], false)
-                                else "проверяем размер…"
-                            Text(choice.label + " · " + size)
-                        }
-                    }
-                    if (trackDownloadChoices.any { it.isAdaptive }) {
-                        Text("Для HLS после выбора откроется проверка плейлиста " +
-                            "с доступными вариантами битрейта.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { closeTrackDownload() }) { Text("Закрыть") }
-            }
-        )
-    }
-    if (showDirectDownloadDialog) {
-        AlertDialog(
-            onDismissRequest = { showDirectDownloadDialog = false },
-            title = { Text("Скачать медиафайл · TEST") },
-            text = {
-                Column(
-                    modifier = Modifier.heightIn(max = 480.dp)
-                        .verticalScroll(rememberScrollState()),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Text("Обычные MP4/MP3 сохраняются в папке Загрузки. " +
-                        "HLS/DASH загружаются для офлайн-просмотра в Media3. " +
-                        "DRM и ограничения источников не обходятся.")
-                    OutlinedButton(onClick = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE)
-                            as android.content.ClipboardManager
-                        val raw = clipboard.primaryClip?.getItemAt(0)
-                            ?.coerceToText(context)?.toString().orEmpty()
-                        val pasted = ClipboardDownloadUrl.extract(raw, allowAudioAttachment = !directDownloadIsMovie)
-                        if (pasted != null) {
-                            directDownloadUrl = pasted
-                            audioAttachmentPermission = false
-                        } else {
-                            android.widget.Toast.makeText(context,
-                                "В буфере нет HTTPS-ссылки на файл",
-                                android.widget.Toast.LENGTH_LONG).show()
-                        }
-                    }) { Text("Вставить из буфера") }
-                    OutlinedTextField(
-                        value = directDownloadUrl,
-                        onValueChange = { directDownloadUrl = it; audioAttachmentPermission = false },
-                        label = { Text("Ссылка на MP4, MP3, HLS или DASH") },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    val adaptive = OfflineDownloadRoute.classify(directDownloadUrl)
-                    val attachmentCandidate = !directDownloadIsMovie &&
-                        VerifiedAudioAttachment.canProbe(directDownloadUrl) &&
-                        downloadReferer.isBlank() && downloadUserAgent.isBlank()
-                    if (attachmentCandidate) {
-                        Text("Ссылка без расширения: проверим, предлагает ли сервер конечный аудиофайл для скачивания.")
-                        FilterChip(selected = audioAttachmentPermission,
-                            onClick = { audioAttachmentPermission = !audioAttachmentPermission },
-                            label = { Text("Мне разрешено скачать этот файл") })
-                    }
-                    if (adaptive == OfflineTransfer.DIRECT_FILE || attachmentCandidate) {
-                        OutlinedButton(
-                            onClick = {
-                                directFileSizeChecking = true
-                                val target = directDownloadUrl.trim()
-                                val targetHeaders = downloadReferer to downloadUserAgent
-                                directTransferError = false
-                                scope.launch {
-                                    try {
-                                        directTransferInfo = kotlinx.coroutines.withContext(
-                                            kotlinx.coroutines.Dispatchers.IO
-                                        ) {
-                                            DirectFileSizeInspector.inspect(target,
-                                                DownloadHttpHeaders.validated(targetHeaders.first, targetHeaders.second),
-                                                allowAudioAttachmentProbe = attachmentCandidate)
-                                        }
-                                    } catch (cancel: kotlinx.coroutines.CancellationException) {
-                                        throw cancel
-                                    } catch (_: Exception) {
-                                        directTransferInfo = null
-                                        directTransferError = true
-                                    } finally {
-                                        inspectedDirectSizeUrl = target
-                                        inspectedDirectHeaders = targetHeaders
-                                        directFileSizeChecking = false
-                                    }
-                                }
-                            },
-                            enabled = !directFileSizeChecking
-                        ) { Text(if (directFileSizeChecking) "Проверяем файл…" else
-                            "Проверить прямой файл") }
-                        if (!directFileSizeChecking && inspectedDirectSizeUrl == directDownloadUrl.trim() &&
-                            inspectedDirectHeaders == (downloadReferer to downloadUserAgent)) {
-                            val info = directTransferInfo
-                            if (directTransferError) Text("Не удалось получить метаданные файла.",
-                                style = MaterialTheme.typography.bodySmall)
-                            else if (info != null) {
-                                Text("HTTP ${info.status} · " + DownloadSizeEstimate.format(info.bytes, false),
-                                    style = MaterialTheme.typography.bodySmall)
-                                info.mimeType?.let { Text(it, style = MaterialTheme.typography.bodySmall) }
-                                if (attachmentCandidate) Text(
-                                    if (VerifiedAudioAttachment.from(directDownloadUrl, info) != null)
-                                        "Сервер предлагает аудиофайл для скачивания."
-                                    else "Не подтверждён конечный аудиофайл; загрузка недоступна.",
-                                    style = MaterialTheme.typography.bodySmall)
-                                Text(when (info.rangeSupport) {
-                                    DirectRangeSupport.ADVERTISED -> "Сервер заявляет поддержку диапазонов. Возобновление зависит от DownloadManager."
-                                    DirectRangeSupport.UNSUPPORTED -> "Сервер не заявляет поддержку возобновления."
-                                    DirectRangeSupport.UNKNOWN -> "Поддержка диапазонов не подтверждена."
-                                }, style = MaterialTheme.typography.bodySmall)
-                                if (info.hasValidator) Text("Есть валидатор версии файла.",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                    }
-                    if (adaptive == OfflineTransfer.ADAPTIVE_HLS ||
-                        adaptive == OfflineTransfer.ADAPTIVE_DASH) {
-                        OutlinedButton(
-                            onClick = {
-                                qualityChecking = true
-                                qualityMessage = ""
-                                val targetUrl = directDownloadUrl.trim()
-                                val targetMode = adaptive
-                                scope.launch {
-                                    try {
-                                        val headerMap = DownloadHttpHeaders.validated(
-                                            downloadReferer, downloadUserAgent
-                                        )
-                                        if (targetMode == OfflineTransfer.ADAPTIVE_HLS) {
-                                            val found = kotlinx.coroutines.withContext(
-                                                kotlinx.coroutines.Dispatchers.IO
-                                            ) {
-                                                HlsQualityInspector.inspect(targetUrl, headerMap)
-                                            }
-                                            if (targetUrl == directDownloadUrl.trim()) {
-                                                hlsQualities = found
-                                                inspectedHlsUrl = targetUrl
-                                                chosenHlsIndex = null
-                                                qualityMessage = if (found.isEmpty())
-                                                    "HLS без вариантов качества: загружается исходный поток."
-                                                else "Выберите качество (размер ≈) или оставьте «Авто»."
-                                            }
-                                        } else {
-                                            val found = kotlinx.coroutines.withContext(
-                                                kotlinx.coroutines.Dispatchers.IO
-                                            ) { DashVideoQualityInspector.inspect(targetUrl) }
-                                            if (targetUrl == directDownloadUrl.trim()) {
-                                                dashQualities = found
-                                                inspectedDashUrl = targetUrl
-                                                chosenDashIndex = null
-                                                qualityMessage = if (found.isEmpty())
-                                                    "DASH не содержит выбираемых вариантов видео."
-                                                else "Выберите качество DASH (размер ≈) или оставьте «Авто»."
-                                            }
-                                        }
-                                    } catch (error: Exception) {
-                                        qualityMessage = "Не удалось проверить качество: " +
-                                            (error.message ?: "неизвестная ошибка")
-                                    } finally {
-                                        qualityChecking = false
-                                    }
-                                }
-                            },
-                            enabled = !qualityChecking,
-                        ) {
-                            Text(if (qualityChecking) "Проверяем…" else
-                                if (adaptive == OfflineTransfer.ADAPTIVE_HLS)
-                                    "Выбрать качество HLS" else "Выбрать качество DASH")
-                        }
-                        if (qualityMessage.isNotBlank()) {
-                            Text(qualityMessage, style = MaterialTheme.typography.bodySmall)
-                        }
-                        if (adaptive == OfflineTransfer.ADAPTIVE_HLS &&
-                            hlsQualities.isNotEmpty() &&
-                            inspectedHlsUrl == directDownloadUrl.trim()) {
-                            Text("Качество видео HLS", style = MaterialTheme.typography.titleSmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(
-                                    selected = chosenHlsIndex == null,
-                                    onClick = { chosenHlsIndex = null },
-                                    label = { Text("Авто") }
-                                )
-                                hlsQualities.forEach { variant ->
-                                    FilterChip(
-                                        selected = chosenHlsIndex == variant.index,
-                                        onClick = { chosenHlsIndex = variant.index },
-                                        enabled = !variant.externalAudio,
-                                        label = { Text(DownloadSizeEstimate.choice(
-                                            variant.label, variant.estimatedBytes)) }
-                                    )
-                                }
-                            }
-                            if (hlsQualities.any { it.externalAudio }) {
-                                Text("Варианты с отдельным аудио доступны в «Авто», " +
-                                    "чтобы не потерять звуковую дорожку.",
-                                    style = MaterialTheme.typography.bodySmall)
-                            }
-                        }
-                        if (adaptive == OfflineTransfer.ADAPTIVE_DASH &&
-                            dashQualities.isNotEmpty() &&
-                            inspectedDashUrl == directDownloadUrl.trim()) {
-                            Text("Качество видео DASH", style = MaterialTheme.typography.titleSmall)
-                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                FilterChip(
-                                    selected = chosenDashIndex == null,
-                                    onClick = { chosenDashIndex = null },
-                                    label = { Text("Авто") }
-                                )
-                                dashQualities.forEachIndexed { index, variant ->
-                                    FilterChip(
-                                        selected = chosenDashIndex == index,
-                                        onClick = { chosenDashIndex = index },
-                                        label = { Text(DownloadSizeEstimate.choice(
-                                            variant.label, variant.estimatedBytes)) }
-                                    )
-                                }
-                            }
-                            Text("Размер ≈ рассчитан по длительности и битрейту; " +
-                                "фактический объём может отличаться. " +
-                                "При выборе DASH сохраняется и подходящая аудиодорожка. " +
-                                "Оригинальный поток остаётся в офлайн-кеше.",
-                                style = MaterialTheme.typography.bodySmall)
-                        }
-                    } else if (adaptive == OfflineTransfer.DIRECT_FILE &&
-                        directDownloadIsMovie) {
-                        Text("Прямой MP4 имеет одно исходное качество. " +
-                            "Для выбора 360p/720p/1080p источник должен предоставить " +
-                            "несколько файлов или HLS/DASH.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    TextButton(onClick = { headerEditorOpen = !headerEditorOpen }) {
-                        Text(if (headerEditorOpen) "Скрыть заголовки" else "Дополнительные HTTP-заголовки")
-                    }
-                    if (headerEditorOpen) {
-                        OutlinedTextField(value = downloadReferer,
-                            onValueChange = { downloadReferer = it },
-                            label = { Text("Referer (HTTPS)") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
-                        OutlinedTextField(value = downloadUserAgent,
-                            onValueChange = { downloadUserAgent = it },
-                            label = { Text("User-Agent") },
-                            singleLine = true, modifier = Modifier.fillMaxWidth())
-                        Text("Заголовки применяются при скачивании MP3/MP4 и при проверке HLS-плейлиста. " +
-                            "Media3 пока не передаёт их сегментам HLS/DASH. Пароли и токены не вводите.",
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(selected = !directDownloadIsMovie,
-                            onClick = { directDownloadIsMovie = false },
-                            label = { Text("Музыка") })
-                        FilterChip(selected = directDownloadIsMovie,
-                            onClick = { directDownloadIsMovie = true },
-                            label = { Text("Фильм") })
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    val kind = if (directDownloadIsMovie)
-                        DownloadMediaKind.VIDEO else DownloadMediaKind.MUSIC
-                    val attachment = if (!directDownloadIsMovie && audioAttachmentPermission &&
-                        !directFileSizeChecking && inspectedDirectSizeUrl == directDownloadUrl.trim() &&
-                        inspectedDirectHeaders == (downloadReferer to downloadUserAgent) &&
-                        downloadReferer.isBlank() && downloadUserAgent.isBlank())
-                        directTransferInfo?.let { VerifiedAudioAttachment.from(directDownloadUrl, it) }
-                    else null
-                    val outcome = MediaDownloads.enqueue(
-                        context, directDownloadUrl,
-                        if (directDownloadIsMovie) "Фильм" else directDownloadTitle.ifBlank { "Музыка" }, kind,
-                        referer = downloadReferer.ifBlank { null },
-                        userAgent = downloadUserAgent.ifBlank { null },
-                        hlsVariantIndex = chosenHlsIndex.takeIf {
-                            inspectedHlsUrl == directDownloadUrl.trim()
-                        },
-                        dashStreamKeys = chosenDashIndex?.let { index ->
-                            if (inspectedDashUrl == directDownloadUrl.trim())
-                                dashQualities.getOrNull(index)?.streamKeys else null
-                        },
-                        verifiedAudio = attachment
-                    )
-                    MediaDownloads.showResult(context, outcome)
-                    if (outcome is DownloadPlanResult.Accepted) {
-                        showDirectDownloadDialog = false
-                        directDownloadUrl = ""
-                        directDownloadTitle = ""
-                        audioAttachmentPermission = false
-                        chosenHlsIndex = null
-                        hlsQualities = emptyList()
-                        chosenDashIndex = null
-                        dashQualities = emptyList()
-                    }
-                }, enabled = !VerifiedAudioAttachment.canProbe(directDownloadUrl) ||
-                    (!directDownloadIsMovie && audioAttachmentPermission && !directFileSizeChecking &&
-                        downloadReferer.isBlank() && downloadUserAgent.isBlank() &&
-                        inspectedDirectSizeUrl == directDownloadUrl.trim() &&
-                        inspectedDirectHeaders == (downloadReferer to downloadUserAgent) &&
-                        directTransferInfo?.let { VerifiedAudioAttachment.from(directDownloadUrl, it) } != null)
-                ) { Text("Скачать") }
-            },
-            dismissButton = {
-                TextButton(onClick = { showDirectDownloadDialog = false }) {
-                    Text("Отмена")
-                }
-            }
-        )
-    }
     if (expandedPlayer && player != null && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
         FullPlayerDialog(
             player = player,
@@ -1762,7 +1237,6 @@ private fun MusicScreen(
             favorite = if (currentMediaId.startsWith("radio:"))
                 isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId },
             onFavorite = { toggleCurrentFavorite() },
-            onDownload = { downloadCurrentSong() },
             onStop = { stopMusic() },
             availableTracks = combineMusicTracks(queueCatalog, tracks + favorites.toList()),
             onPlayAlbumTrack = { track ->

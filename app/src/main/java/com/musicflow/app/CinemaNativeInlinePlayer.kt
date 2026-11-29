@@ -715,11 +715,7 @@ internal fun CinemaNativeInlinePlayer(
                             Icon(Icons.Filled.Close, "Вернуться к фильму")
                         }
                     }
-                    MusicDownloadsScreen(
-                        onAddLink = {
-                            showDownloadsLibrary = false
-                            downloadCurrentMovie()
-                        },
+                    VideoDownloadsScreen(
                         modifier = Modifier.fillMaxWidth().weight(1f),
                         onBeforePlayback = { player.pause() }
                     )

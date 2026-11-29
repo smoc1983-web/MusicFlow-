@@ -30,8 +30,6 @@ import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.MusicNote
-import androidx.compose.material.icons.filled.Download
-import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -67,7 +65,7 @@ private val PlayerBackground = Color(0xFF10131E)
 private val PlayerPanel = Color(0xFF1D2333)
 private val PlayerAccent = Color(0xFFB99CFF)
 
-private enum class PlayerPage { NOW_PLAYING, QUEUE, ALBUM, LYRICS, DOWNLOADS }
+private enum class PlayerPage { NOW_PLAYING, QUEUE, ALBUM, LYRICS }
 
 @Composable
 internal fun FullPlayerDialog(
@@ -81,7 +79,6 @@ internal fun FullPlayerDialog(
     durationMs: Long,
     favorite: Boolean,
     onFavorite: () -> Unit,
-    onDownload: () -> Unit,
     onStop: () -> Unit,
     availableTracks: List<Track>,
     onPlayAlbumTrack: (Track) -> Unit,
@@ -358,7 +355,6 @@ internal fun FullPlayerDialog(
                                 PlayerPage.QUEUE -> "Очередь"
                                 PlayerPage.ALBUM -> "Треки альбома"
                                 PlayerPage.LYRICS -> "Текст песни"
-                                PlayerPage.DOWNLOADS -> "Загрузки"
                             },
                             modifier = Modifier.weight(1f),
                             style = MaterialTheme.typography.titleMedium,
@@ -370,17 +366,6 @@ internal fun FullPlayerDialog(
                             tint = palette.accent
                         )
                         if (!isRadio) {
-                            IconButton(modifier = Modifier.size(38.dp), onClick = onDownload) {
-                                Icon(Icons.Filled.Download, "Скачать песню", tint = palette.accent)
-                            }
-                            // Next to the download arrow: open the actual library
-                            // as another page of this player, preserving the music footer.
-                            IconButton(modifier = Modifier.size(38.dp), onClick = {
-                                page = if (page == PlayerPage.DOWNLOADS)
-                                    PlayerPage.NOW_PLAYING else PlayerPage.DOWNLOADS
-                            }) {
-                                Icon(Icons.Filled.FolderOpen, "Мои загрузки", tint = palette.accent)
-                            }
                             Box {
                                 IconButton(modifier = Modifier.size(38.dp),
                                     onClick = { playerActionsMenu = true }) {
@@ -427,13 +412,6 @@ internal fun FullPlayerDialog(
                         Text(it, color = palette.muted, style = MaterialTheme.typography.labelSmall)
                     }
                     when (page) {
-                        PlayerPage.DOWNLOADS -> {
-                            MusicDownloadsScreen(
-                                onAddLink = onDownload,
-                                onBeforePlayback = { player.pause() },
-                                modifier = Modifier.fillMaxWidth().weight(1f)
-                            )
-                        }
                         PlayerPage.LYRICS -> {
                             SyncedLyricsScreen(
                                 artist = artist,
