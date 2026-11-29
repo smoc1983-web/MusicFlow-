@@ -18,7 +18,7 @@ import android.widget.TextView
 import kotlinx.coroutines.*
 
 /** In-app first-party download view. No interception of player requests,
- * JS injection, cookie export, DRM handling or external browser launch. */
+ * cookie export, DRM handling or external browser launch. Read-only scan of explicit file links. */
 class OfficialDownloadActivity : Activity() {
     companion object {
         const val TRACK_PATH = "track_path"
@@ -27,6 +27,8 @@ class OfficialDownloadActivity : Activity() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var browser: WebView? = null
     private var pending = false
+    private var scanJob: Job? = null
+    private val checkedLinks = mutableSetOf<String>()
 
     private fun report(message: String) {
         Log.i("MusicFlowDownload", message)
@@ -66,6 +68,46 @@ class OfficialDownloadActivity : Activity() {
             mediaPlaybackRequiresUserGesture = true
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
+        fun verifyOffer(url: String, explicit: Boolean) {
+            if (pending || !OfficialWebDownloadPolicy.sameTrackPage(page, view.url)) return
+            pending = true
+            status.text = "Проверяем предлагаемый файл…"
+            scope.launch {
+                val info = withContext(Dispatchers.IO) {
+                    try { DirectFileSizeInspector.inspect(url, allowAudioAttachmentProbe = true) }
+                    catch (cancel: CancellationException) { throw cancel }
+                    catch (error: Exception) {
+                        report("download HEAD error=" + error.javaClass.simpleName)
+                        null
+                    }
+                }
+                report("download HEAD status=" + (info?.status ?: 0) + "; audio=" +
+                    (info?.mimeType?.startsWith("audio/", true) == true) +
+                    "; attachment=" + (info?.isAttachment == true) + "; bytes=" + (info?.bytes ?: 0))
+                val attachment = info?.let { VerifiedAudioAttachment.from(url, it) }
+                val choice = MusicDownloadChoicePolicy.eligible(url, "Zaycev.net")
+                val accepted = attachment != null ||
+                    (choice != null && info != null && TrackDownloadOfferPolicy.offered(choice, info, explicit))
+                if (!accepted || isFinishing || isDestroyed ||
+                    !OfficialWebDownloadPolicy.sameTrackPage(page, view.url)) {
+                    pending = false
+                    status.text = "Не удалось подтвердить доступность файла."
+                    return@launch
+                }
+                report("download verified; confirmation visible")
+                AlertDialog.Builder(this@OfficialDownloadActivity)
+                    .setTitle("Скачать файл")
+                    .setMessage(title + "\n" + DownloadSizeEstimate.format(info?.bytes, false))
+                    .setNegativeButton("Отмена") { _, _ -> pending = false }
+                    .setPositiveButton("Скачать") { _, _ ->
+                        pending = false
+                        val result = MediaDownloads.enqueue(this@OfficialDownloadActivity, url, title,
+                            DownloadMediaKind.MUSIC, verifiedAudio = attachment)
+                        MediaDownloads.showResult(this@OfficialDownloadActivity, result)
+                        if (result is DownloadPlanResult.Accepted) finish()
+                    }.setOnCancelListener { pending = false }.show()
+            }
+        }
         view.webViewClient = object : WebViewClient() {
             override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return false
@@ -78,7 +120,27 @@ class OfficialDownloadActivity : Activity() {
             }
 
             override fun onPageFinished(v: WebView, url: String) {
-                report("page finished; sameTrack=" + OfficialWebDownloadPolicy.sameTrackPage(page, url))
+                val sameTrack = OfficialWebDownloadPolicy.sameTrackPage(page, url)
+                report("page finished; sameTrack=" + sameTrack)
+                scanJob?.cancel()
+                if (sameTrack) scanJob = scope.launch {
+                    repeat(30) {
+                        delay(1000)
+                        if (!pending && OfficialWebDownloadPolicy.sameTrackPage(page, v.url)) {
+                            v.evaluateJavascript(RenderedDownloadDiscovery.script) { json ->
+                                if (isDestroyed || isFinishing || pending ||
+                                    !OfficialWebDownloadPolicy.sameTrackPage(page, v.url)) return@evaluateJavascript
+                                val links = RenderedDownloadDiscovery.parse(json)
+                                val next = links.firstOrNull { it !in checkedLinks && checkedLinks.size < 24 }
+                                if (next != null) {
+                                    checkedLinks.add(next)
+                                    report("rendered explicit download candidate; count=" + links.size)
+                                    verifyOffer(next, true)
+                                }
+                            }
+                        }
+                    }
+                }
             }
 
             override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
@@ -98,42 +160,7 @@ class OfficialDownloadActivity : Activity() {
                 status.text = "Источник не предложил поддерживаемый аудиофайл."
                 return@setDownloadListener
             }
-            pending = true
-            status.text = "Проверяем предлагаемый файл…"
-            scope.launch {
-                val info = withContext(Dispatchers.IO) {
-                    try { DirectFileSizeInspector.inspect(url, allowAudioAttachmentProbe = true) }
-                    catch (cancel: CancellationException) { throw cancel }
-                    catch (error: Exception) {
-                        report("download HEAD error=" + error.javaClass.simpleName)
-                        null
-                    }
-                }
-                report("download HEAD status=" + (info?.status ?: 0) + "; audio=" +
-                    (info?.mimeType?.startsWith("audio/", true) == true) +
-                    "; attachment=" + (info?.isAttachment == true) + "; bytes=" + (info?.bytes ?: 0))
-                val attachment = info?.let { VerifiedAudioAttachment.from(url, it) }
-                val choice = MusicDownloadChoicePolicy.eligible(url, "Zaycev.net")
-                val accepted = attachment != null ||
-                    (choice != null && info != null && TrackDownloadOfferPolicy.offered(choice, info))
-                if (!accepted || isFinishing || isDestroyed) {
-                    pending = false
-                    status.text = "Не удалось подтвердить доступность файла."
-                    return@launch
-                }
-                report("download verified; confirmation visible")
-                AlertDialog.Builder(this@OfficialDownloadActivity)
-                    .setTitle("Скачать файл")
-                    .setMessage(title + "\n" + DownloadSizeEstimate.format(info?.bytes, false))
-                    .setNegativeButton("Отмена") { _, _ -> pending = false }
-                    .setPositiveButton("Скачать") { _, _ ->
-                        pending = false
-                        val result = MediaDownloads.enqueue(this@OfficialDownloadActivity, url, title,
-                            DownloadMediaKind.MUSIC, verifiedAudio = attachment)
-                        MediaDownloads.showResult(this@OfficialDownloadActivity, result)
-                        if (result is DownloadPlanResult.Accepted) finish()
-                    }.setOnCancelListener { pending = false }.show()
-            }
+            verifyOffer(url, false)
         }
         view.loadUrl(page)
     }

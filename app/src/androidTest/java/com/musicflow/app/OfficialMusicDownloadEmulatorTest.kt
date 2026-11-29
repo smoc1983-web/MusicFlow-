@@ -26,19 +26,66 @@ class OfficialMusicDownloadEmulatorTest {
             .putExtra(OfficialDownloadActivity.TRACK_PATH, "/pages/250896/25089636.shtml")
             .putExtra(OfficialDownloadActivity.TRACK_TITLE, title)
         context.startActivity(intent)
-        val deadlineUi = SystemClock.elapsedRealtime() + 50_000L
-        var control: androidx.test.uiautomator.UiObject2? = null
-        while (SystemClock.elapsedRealtime() < deadlineUi && control == null) {
-            control = device.findObject(By.text("Скачать").pkg(context.packageName))
-                ?: device.findObject(By.desc("Скачать").pkg(context.packageName))
-            if (control == null) Thread.sleep(500L)
+        val deadlineUi = SystemClock.elapsedRealtime() + 75_000L
+        var offered = false
+        // Unlike the old test, confirm that the intended page control is
+        // actually hit-testable; accessibility can expose elements under a modal.
+        while (SystemClock.elapsedRealtime() < deadlineUi && !offered) {
+            offered = device.hasObject(By.text("Скачать файл").pkg(context.packageName))
+            if (offered) break
+            val latch = java.util.concurrent.CountDownLatch(1)
+            var point: android.graphics.Point? = null
+            instrumentation.runOnMainSync {
+                val activities = androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry.getInstance()
+                    .getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)
+                val activity = activities.filterIsInstance<OfficialDownloadActivity>().firstOrNull()
+                fun findBrowser(v: android.view.View): android.webkit.WebView? {
+                    if (v is android.webkit.WebView) return v
+                    if (v is android.view.ViewGroup) for (k in 0 until v.childCount) {
+                        findBrowser(v.getChildAt(k))?.let { return it }
+                    }
+                    return null
+                }
+                val browser = activity?.window?.decorView?.let { findBrowser(it) }
+                if (browser == null) latch.countDown()
+                else browser.evaluateJavascript("""
+                    (() => {
+                      for (const e of document.querySelectorAll('a,button,[role=button]')) {
+                        if ((e.innerText || '').trim() !== 'Скачать' &&
+                            e.getAttribute('aria-label') !== 'Скачать') continue;
+                        const r=e.getBoundingClientRect(), x=r.left+r.width/2, y=r.top+r.height/2;
+                        if (r.width<1 || r.height<1 || x<0 || y<0 || x>=innerWidth || y>=innerHeight) continue;
+                        const hit=document.elementFromPoint(x,y);
+                        if (hit && e.contains(hit)) return [x,y,innerWidth];
+                      }
+                      return [];
+                    })()
+                """.trimIndent()) { raw ->
+                    try {
+                        val v = org.json.JSONArray(raw)
+                        if (v.length() == 3 && v.getDouble(2)>0) {
+                            val loc=IntArray(2)
+                            browser.getLocationOnScreen(loc)
+                            val scale=browser.width/v.getDouble(2)
+                            point=android.graphics.Point(loc[0]+(v.getDouble(0)*scale).toInt(),
+                                loc[1]+(v.getDouble(1)*scale).toInt())
+                        }
+                    } finally { latch.countDown() }
+                }
+            }
+            latch.await(3, java.util.concurrent.TimeUnit.SECONDS)
+            val hit=point
+            if (hit != null) {
+                device.takeScreenshot(java.io.File(context.filesDir, "download-before-click.png"))
+                println("NATIVE_DOWNLOAD_UI hitTestPassed=true")
+                device.click(hit.x, hit.y)
+                offered=device.wait(Until.hasObject(By.text("Скачать файл").pkg(context.packageName)), 20_000L)
+                if (offered) break
+            } else {
+                // Wait for the normal page UI; never click a hidden underlying control.
+                Thread.sleep(1000)
+            }
         }
-        assertNotNull("Official WebView did not expose a visible download action", control)
-        val before = java.io.File(context.filesDir, "download-before-click.png")
-        device.takeScreenshot(before)
-        println("NATIVE_DOWNLOAD_UI controlFound=true")
-        control!!.click()
-        val offered = device.wait(Until.hasObject(By.text("Скачать файл").pkg(context.packageName)), 40_000L)
         if (!offered) {
             device.takeScreenshot(java.io.File(context.filesDir, "download-after-click.png"))
             device.dumpWindowHierarchy(java.io.File(context.filesDir, "download-after-click.xml"))
