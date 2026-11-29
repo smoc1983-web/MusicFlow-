@@ -14,9 +14,25 @@ internal object OfficialWebDownloadPolicy {
             uri.rawUserInfo == null && uri.rawQuery == null && uri.rawFragment == null
     }
 
-    fun attachmentEvent(url: String, disposition: String?, mime: String?): Boolean =
-        publicAddress(url) && disposition?.substringBefore(';')?.trim().equals("attachment", true) &&
-            mime?.substringBefore(';')?.trim()?.startsWith("audio/", true) == true &&
+    /** Compare track identity, not an exact serialized browser URL.
+     * A query or fragment on the PAGE is not reused as a download address. */
+    fun sameTrackPage(expected: String, actual: String?): Boolean {
+        val original = runCatching { URI(expected) }.getOrNull() ?: return false
+        val page = runCatching { URI(actual ?: return false) }.getOrNull() ?: return false
+        return publicAddress(expected) && page.scheme.equals("https", true) &&
+            page.host?.lowercase(Locale.ROOT) in setOf("zaycev.net", "www.zaycev.net") &&
+            page.rawUserInfo == null && (page.port == -1 || page.port == 443) &&
+            page.rawPath == original.rawPath
+    }
+
+    fun attachmentEvent(url: String, disposition: String?, mime: String?): Boolean {
+        val type = mime?.substringBefore(';')?.trim()?.lowercase(Locale.ROOT).orEmpty()
+        // Some explicit file downloads have a generic browser MIME. This is
+        // provisional only; the independent HEAD must still confirm audio.
+        return publicAddress(url) &&
+            disposition?.substringBefore(';')?.trim().equals("attachment", true) &&
+            (type.startsWith("audio/") || type == "application/octet-stream" || type.isBlank()) &&
             (MediaDownloadPolicy.plan(url, "Audio", DownloadMediaKind.MUSIC) is DownloadPlanResult.Accepted ||
                 VerifiedAudioAttachment.canProbe(url))
+    }
 }

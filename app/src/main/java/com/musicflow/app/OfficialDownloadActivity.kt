@@ -6,6 +6,9 @@ import android.os.Bundle
 import android.view.ViewGroup
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
+import android.util.Log
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.webkit.WebSettings
@@ -25,8 +28,15 @@ class OfficialDownloadActivity : Activity() {
     private var browser: WebView? = null
     private var pending = false
 
+    private fun report(message: String) {
+        Log.i("MusicFlowDownload", message)
+        AppDiagnostics.info("Downloads", message)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        AppDiagnostics.initialize(this)
+        report("official browser start; WebView=" + WebView.getCurrentWebViewPackage()?.versionName.orEmpty())
         val page = OfficialTrackPage.zaycev(intent.getStringExtra(TRACK_PATH))
             ?: run { finish(); return }
         val title = intent.getStringExtra(TRACK_TITLE).orEmpty().take(180).ifBlank { "Музыка" }
@@ -57,13 +67,34 @@ class OfficialDownloadActivity : Activity() {
         }
         CookieManager.getInstance().setAcceptThirdPartyCookies(view, false)
         view.webViewClient = object : WebViewClient() {
-            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !OfficialWebDownloadPolicy.publicAddress(request.url.toString())
+            override fun shouldOverrideUrlLoading(v: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val address = request.url.toString()
+                val allowed = OfficialWebDownloadPolicy.publicAddress(address) ||
+                    OfficialWebDownloadPolicy.sameTrackPage(page, address)
+                report("main navigation allowed=" + allowed + "; sameTrack=" +
+                    OfficialWebDownloadPolicy.sameTrackPage(page, address))
+                return !allowed
+            }
+
+            override fun onPageFinished(v: WebView, url: String) {
+                report("page finished; sameTrack=" + OfficialWebDownloadPolicy.sameTrackPage(page, url))
+            }
+
+            override fun onReceivedError(v: WebView, request: WebResourceRequest, error: WebResourceError) {
+                if (request.isForMainFrame) report("main page network error=" + error.errorCode)
+            }
+
+            override fun onReceivedHttpError(v: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                if (request.isForMainFrame) report("main page http=" + response.statusCode)
+            }
         }
-        view.setDownloadListener { url, _, disposition, mime, _ ->
-            if (pending || view.url != page ||
-                !OfficialWebDownloadPolicy.attachmentEvent(url, disposition, mime)) {
-                AppDiagnostics.info("Downloads", "browser event rejected: not an explicit public audio attachment")
+        view.setDownloadListener { url, _, disposition, mime, length ->
+            val sameTrack = OfficialWebDownloadPolicy.sameTrackPage(page, view.url)
+            val eligible = OfficialWebDownloadPolicy.attachmentEvent(url, disposition, mime)
+            report("browser download event; sameTrack=$sameTrack; eligible=$eligible; bytes=$length; pending=$pending")
+            if (pending || !sameTrack || !eligible) {
+                report("browser event rejected before HEAD")
                 status.text = "Источник не предложил поддерживаемый аудиофайл."
                 return@setDownloadListener
             }
@@ -73,8 +104,14 @@ class OfficialDownloadActivity : Activity() {
                 val info = withContext(Dispatchers.IO) {
                     try { DirectFileSizeInspector.inspect(url, allowAudioAttachmentProbe = true) }
                     catch (cancel: CancellationException) { throw cancel }
-                    catch (_: Exception) { null }
+                    catch (error: Exception) {
+                        report("download HEAD error=" + error.javaClass.simpleName)
+                        null
+                    }
                 }
+                report("download HEAD status=" + (info?.status ?: 0) + "; audio=" +
+                    (info?.mimeType?.startsWith("audio/", true) == true) +
+                    "; attachment=" + (info?.isAttachment == true) + "; bytes=" + (info?.bytes ?: 0))
                 val attachment = info?.let { VerifiedAudioAttachment.from(url, it) }
                 val choice = MusicDownloadChoicePolicy.eligible(url, "Zaycev.net")
                 val accepted = attachment != null ||
@@ -84,6 +121,7 @@ class OfficialDownloadActivity : Activity() {
                     status.text = "Не удалось подтвердить доступность файла."
                     return@launch
                 }
+                report("download verified; confirmation visible")
                 AlertDialog.Builder(this@OfficialDownloadActivity)
                     .setTitle("Скачать файл")
                     .setMessage(title + "\n" + DownloadSizeEstimate.format(info?.bytes, false))

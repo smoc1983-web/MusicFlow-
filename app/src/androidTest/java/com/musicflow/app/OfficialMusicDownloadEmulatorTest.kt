@@ -34,9 +34,17 @@ class OfficialMusicDownloadEmulatorTest {
             if (control == null) Thread.sleep(500L)
         }
         assertNotNull("Official WebView did not expose a visible download action", control)
+        val before = java.io.File(context.filesDir, "download-before-click.png")
+        device.takeScreenshot(before)
+        println("NATIVE_DOWNLOAD_UI controlFound=true")
         control!!.click()
-        assertTrue("Browser did not offer verified audio attachment",
-            device.wait(Until.hasObject(By.text("Скачать файл").pkg(context.packageName)), 40_000L))
+        val offered = device.wait(Until.hasObject(By.text("Скачать файл").pkg(context.packageName)), 40_000L)
+        if (!offered) {
+            device.takeScreenshot(java.io.File(context.filesDir, "download-after-click.png"))
+            device.dumpWindowHierarchy(java.io.File(context.filesDir, "download-after-click.xml"))
+            println("NATIVE_DOWNLOAD_UI confirmationMissing; see MusicFlowDownload logcat")
+        }
+        assertTrue("Browser did not offer verified audio attachment", offered)
         val confirm = device.wait(Until.findObject(By.res(context.packageName, "button1")), 2000L)
             ?: device.findObject(By.res("android", "button1"))
             ?: device.findObject(By.text("Скачать").pkg(context.packageName))
