@@ -23,13 +23,13 @@ class MusicDownloadChoicePolicyTest {
     @Test fun separateHlsAndDirectOptionsAndKeepSources() {
         val choices = MusicDownloadChoicePolicy.choices(listOf(
             MusicStream("mailru:1", "https://my.mail.ru/song.mp3"),
-            MusicStream("muzofond:1", "https://muzofond.fm/music.mp3"),
+            MusicStream("custom:2", "https://example.org/music.mp3"),
             MusicStream("custom:1", "https://media.example.org/master.m3u8"),
             MusicStream("mailru:2", "https://my.mail.ru/song.mp3")
         ))
         assertEquals(3, choices.size)
         assertEquals("Mail.ru", choices.first().source)
-        assertEquals("Muzofond", choices[1].source)
+        assertEquals("custom", choices[1].source)
         assertTrue(choices[2].isAdaptive)
     }
 

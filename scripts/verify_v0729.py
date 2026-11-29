@@ -21,7 +21,7 @@ assert not re.search(r"vkSourceError|vkConfigured|showVkConfiguration|vkTokenInp
 assert "VK Музыка" not in main and "Найти во VK" not in main
 assert '"vk" to ::vkTracks' not in sources
 assert '"vk" -> VkAudioSource' not in sources
-assert all(f'"{source}" to ::' in sources for source in ("zaycev", "muzofond", "mailru"))
+assert all(f'"{source}" to ::' in sources for source in ("zaycev", "mailru"))
 assert 'deleteSharedPreferences("musicflow_vk_private")' in main
 assert "com.musicflow.app.vk.audio.credentials.v1" in main
 assert 'id.startsWith("vk:")' in main  # legacy favorites can use non-VK fallback

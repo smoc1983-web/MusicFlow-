@@ -74,9 +74,6 @@ class MusicSourcesEmulatorTest {
                 spec.uri.scheme == "zaycev" -> spec.withUri(ZaycevStreamResolver.resolve(spec.uri))
                     .withAdditionalHeaders(mapOf("Referer" to "https://zaycev.net/", "User-Agent" to agent))
                 matches("zaycev.net") -> spec.withAdditionalHeaders(mapOf("Referer" to "https://zaycev.net/"))
-                matches("muzofond.fm") -> spec.withAdditionalHeaders(mapOf(
-                    "Referer" to "https://muzofond.fm/", "User-Agent" to agent,
-                    "Accept-Language" to "ru-RU,ru;q=0.9"))
                 matches("moosic.my.mail.ru") -> spec.withAdditionalHeaders(mapOf(
                     "Referer" to "https://my.mail.ru/music/", "User-Agent" to agent,
                     "Accept-Language" to "ru-RU,ru;q=0.9"))
@@ -125,10 +122,9 @@ class MusicSourcesEmulatorTest {
         }
     }
 
-    @Test fun searchAndPlaybackOfAllThreeRegisteredSources() {
+    @Test fun searchAndPlaybackOfAllRegisteredSources() {
         val providers = listOf(
             "zaycev" to suspend { zaycevTracks("Queen") },
-            "muzofond" to suspend { muzofondTracks("Queen") },
             "mailru" to suspend { mailRuTracks("Queen") }
         )
         // Search first: record every provider before initializing any playback engine.
@@ -152,7 +148,7 @@ class MusicSourcesEmulatorTest {
             status[name] = output
             record("source=" + name + " search=" + output)
         }
-        assertEquals("All three registered sources must be probed", 3, status.size)
+        assertEquals("All registered sources must be probed", diagnosticMusicSources.toSet(), status.keys)
         if (playable.isEmpty()) {
             record("playback=SKIPPED: no playable candidates returned")
             fail("No provider returned a candidate: " + status)
@@ -173,7 +169,7 @@ class MusicSourcesEmulatorTest {
         } finally {
             main { player.release() }
         }
-        assertTrue("All available audio streams failed Media3 READY: see source-probe", ready >= 1)
+        assertEquals("Each registered source must reach Media3 READY", providers.size, ready)
     }
 
     private fun activateAccessibilityControl(text: String?, description: String?): Boolean {
