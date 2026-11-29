@@ -759,18 +759,23 @@ private fun OfflineMediaPlayerView(
     player: ExoPlayer,
     modifier: Modifier
 ) {
+    val gestureWindow = videoGestureWindow()
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            val video = PlayerView(ctx).apply {
                 this.player = player
                 useController = true
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShowBuffering(PlayerView.SHOW_BUFFERING_WHEN_PLAYING)
                 keepScreenOn = true
             }
+            VideoGestureFrame(ctx, gestureWindow).apply { install(video) }
         },
-        update = { it.player = player },
-        onRelease = { it.player = null; it.keepScreenOn = false },
+        update = { (it.getChildAt(0) as PlayerView).player = player },
+        onRelease = { frame ->
+            (frame.getChildAt(0) as PlayerView).apply { this.player = null; keepScreenOn = false }
+            frame.releaseGestures()
+        },
         modifier = modifier.background(Color.Black)
     )
 }

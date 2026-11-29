@@ -915,9 +915,10 @@ private fun CinemaPlayerView(
     onControlsVisible: (Boolean) -> Unit
 ) {
     val callback by rememberUpdatedState(onControlsVisible)
+    val gestureWindow = videoGestureWindow()
     AndroidView(
         factory = { ctx ->
-            PlayerView(ctx).apply {
+            val video = PlayerView(ctx).apply {
                 this.player = player
                 this.keepScreenOn = keepScreenOn
                 useController = true
@@ -929,14 +930,18 @@ private fun CinemaPlayerView(
                     }
                 )
             }
+            VideoGestureFrame(ctx, gestureWindow).apply { install(video) }
         },
-        update = { view ->
+        update = { frame ->
+            val view = frame.getChildAt(0) as PlayerView
             view.player = player
             view.keepScreenOn = keepScreenOn
         },
-        onRelease = { view ->
+        onRelease = { frame ->
+            val view = frame.getChildAt(0) as PlayerView
             view.keepScreenOn = false
             view.player = null
+            frame.releaseGestures()
         },
         modifier = modifier.background(Color.Black)
     )
