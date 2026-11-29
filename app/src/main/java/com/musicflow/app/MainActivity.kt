@@ -221,7 +221,7 @@ class MainActivity : ComponentActivity() {
             else {
                 // Keep a favorite only when a usable non-retired stream exists.
                 val alternatives = decodeStreams(obj.optString("alternatives"))
-                val retired = id.startsWith("vk:")
+                val retired = !isSupportedMusicId(id)
                 val fallback = if (retired) alternatives.firstOrNull() else null
                 if (retired && fallback == null) null
                 else Track(

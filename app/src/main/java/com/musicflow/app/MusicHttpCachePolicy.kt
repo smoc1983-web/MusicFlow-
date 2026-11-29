@@ -40,7 +40,6 @@ internal object MusicHttpCachePolicy {
         val extension = path.substringAfterLast('.', "").lowercase(Locale.ROOT)
         if (extension in setOf("m3u8", "mpd", "mp4", "mkv", "webm")) return false
         return extension in setOf("mp3", "m4a", "aac", "flac", "ogg", "opus", "wav") ||
-            host == "muzofond.fm" || host.endsWith(".muzofond.fm") ||
             host == "my.mail.ru" || host.endsWith(".my.mail.ru")
     }
 

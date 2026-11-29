@@ -23,7 +23,7 @@ internal data class AlbumListing(
 /**
  * Keyless public album metadata from Apple iTunes Search and Deezer APIs.
  * This class NEVER uses their previews as music streams. Audio remains sourced from
- * Zaycev.net, Muzofond and Mail.ru; only verified artist/track matches add album metadata.
+ * Zaycev.net and Mail.ru; only verified artist/track matches add album metadata.
  */
 internal object AlbumCatalog {
     private const val CACHE_TTL = 7L * 24L * 3600_000L

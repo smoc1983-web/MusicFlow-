@@ -51,9 +51,6 @@ internal fun musicPlaybackSourceFactory(context: Context, useMusicCache: Boolean
             val headers = when (track.id.substringBefore(':')) {
                 "zaycev" -> mapOf("Referer" to "https://zaycev.net/",
                     "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) Chrome/130.0")
-                "muzofond" -> mapOf("Referer" to "https://muzofond.fm/",
-                    "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) Chrome/130.0",
-                    "Accept-Language" to "ru-RU,ru;q=0.9")
                 "mailru" -> mapOf("Referer" to "https://my.mail.ru/music/",
                     "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) Chrome/130.0",
                     "Accept-Language" to "ru-RU,ru;q=0.9")
@@ -71,14 +68,6 @@ internal fun musicPlaybackSourceFactory(context: Context, useMusicCache: Boolean
         } else if (host == "zaycev.net" || host.endsWith(".zaycev.net")) {
             spec.withAdditionalHeaders(
                 mapOf("Referer" to "https://zaycev.net/")
-            )
-        } else if (host == "muzofond.fm" || host.endsWith(".muzofond.fm")) {
-            spec.withAdditionalHeaders(
-                mapOf(
-                    "Referer" to "https://muzofond.fm/",
-                    "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36",
-                    "Accept-Language" to "ru-RU,ru;q=0.9"
-                )
             )
         } else if (host == "moosic.my.mail.ru" || host.endsWith(".moosic.my.mail.ru")) {
             spec.withAdditionalHeaders(

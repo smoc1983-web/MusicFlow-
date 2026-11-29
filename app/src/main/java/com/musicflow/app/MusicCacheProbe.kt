@@ -55,7 +55,6 @@ private fun inspectCacheResponse(source: String, track: Track): String {
         val agent = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"
         val request = when (source) {
             "zaycev" -> mapOf("Referer" to "https://zaycev.net/", "User-Agent" to agent)
-            "muzofond" -> mapOf("Referer" to "https://muzofond.fm/", "User-Agent" to agent, "Accept-Language" to "ru-RU,ru;q=0.9")
             "mailru" -> mapOf("Referer" to "https://my.mail.ru/music/", "User-Agent" to agent, "Accept-Language" to "ru-RU,ru;q=0.9")
             else -> return "Неизвестный источник"
         }

@@ -47,7 +47,6 @@ internal object MusicDownloadChoicePolicy {
         streams.mapNotNull { entry ->
             val label = when (entry.source) {
                 "zaycev" -> "Zaycev"
-                "muzofond" -> "Muzofond"
                 "mailru" -> "Mail.ru"
                 else -> entry.source
             }
