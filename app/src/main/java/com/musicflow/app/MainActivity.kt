@@ -64,6 +64,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.concurrent.atomic.AtomicInteger
@@ -296,6 +297,11 @@ private fun MusicScreen(
     var directFileSizeChecking by remember { mutableStateOf(false) }
     var trackDownloadChoices by remember { mutableStateOf<List<MusicDownloadChoice>>(emptyList()) }
     var trackDownloadTitle by remember { mutableStateOf("") }
+    var rowDownloadJob by remember { mutableStateOf<Job?>(null) }
+    val rowDownloadSequence = remember { AtomicInteger(0) }
+    var rowDownloadSearching by remember { mutableStateOf(false) }
+    var rowDownloadOfferMode by remember { mutableStateOf(false) }
+    var directDownloadTitle by remember { mutableStateOf("") }
     var directDownloadUrl by remember { mutableStateOf("") }
     var directDownloadIsMovie by remember { mutableStateOf(false) }
     var audioAttachmentPermission by remember { mutableStateOf(false) }
@@ -675,7 +681,74 @@ private fun MusicScreen(
         save(favorites.toList())
     }
 
+    fun closeTrackDownload() {
+        rowDownloadSequence.incrementAndGet()
+        rowDownloadJob?.cancel()
+        rowDownloadSearching = false
+        showTrackQualityDialog = false
+    }
+
+    fun openManualMusicDownload() {
+        closeTrackDownload()
+        directDownloadUrl = ""
+        directDownloadTitle = trackDownloadTitle
+        directDownloadIsMovie = false
+        downloadReferer = ""
+        downloadUserAgent = ""
+        audioAttachmentPermission = false
+        showDirectDownloadDialog = true
+    }
+
+    fun downloadTrack(artist: String, title: String, durationSec: Long, known: List<Track> = emptyList()) {
+        val request = rowDownloadSequence.incrementAndGet()
+        rowDownloadJob?.cancel()
+        trackDownloadTitle = listOf(artist, title).filter(String::isNotBlank).joinToString(" — ")
+        trackDownloadChoices = emptyList()
+        trackSizes = emptyMap()
+        rowDownloadOfferMode = true
+        rowDownloadSearching = true
+        showTrackQualityDialog = true
+        rowDownloadJob = scope.launch {
+            try {
+                val recordings = try {
+                    known + findRecording(artist, title, durationSec)
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (error: Exception) {
+                    AppDiagnostics.failure("Downloads", "recording lookup", error)
+                    known
+                }
+                val candidates = TrackDownloadOfferPolicy.candidates(artist, title, durationSec, recordings)
+                val offers = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    kotlinx.coroutines.coroutineScope {
+                        candidates.map { choice ->
+                            async {
+                                val info = try {
+                                    DirectFileSizeInspector.inspect(choice.url)
+                                } catch (cancel: CancellationException) {
+                                    throw cancel
+                                } catch (_: Exception) {
+                                    null
+                                }
+                                if (info != null && TrackDownloadOfferPolicy.offered(choice, info))
+                                    choice to info.bytes else null
+                            }
+                        }.mapNotNull { it.await() }
+                    }
+                }
+                if (request != rowDownloadSequence.get()) return@launch
+                trackSizes = offers.associate { it.first.url to it.second }
+                trackDownloadChoices = offers.map { it.first }
+                AppDiagnostics.info("Downloads", "row lookup offers=" + offers.size)
+            } finally {
+                if (request == rowDownloadSequence.get()) rowDownloadSearching = false
+            }
+        }
+    }
+
     fun downloadCurrentSong() {
+        closeTrackDownload()
+        rowDownloadOfferMode = false
         val current = player?.currentMediaItem
         if (current == null || current.mediaId.startsWith("radio:")) {
             MediaDownloads.showResult(context, DownloadPlanResult.Rejected(
@@ -699,10 +772,7 @@ private fun MusicScreen(
                 "Нет прямой ссылки доступного файла для этой песни. " +
                     "Вставьте предоставленную источником ссылку на скачивание."
             ))
-            directDownloadUrl = ""
-            directDownloadIsMovie = false
-            audioAttachmentPermission = false
-            showDirectDownloadDialog = true
+            openManualMusicDownload()
             return
         }
         showTrackQualityDialog = true
@@ -784,6 +854,7 @@ private fun MusicScreen(
                     DropdownMenuItem(text = { Text("Загрузить по ссылке · TEST") }, onClick = {
                         showAppearanceMenu = false
                         audioAttachmentPermission = false
+                        directDownloadTitle = ""
                         showDirectDownloadDialog = true
                     })
                     DropdownMenuItem(text = { Text("Открыть загрузки") }, onClick = {
@@ -856,6 +927,8 @@ private fun MusicScreen(
                 },
                 onPlay = { song, section -> playHomeSong(song, section) },
                 onPlayChart = { song, section -> playChartSong(song, section) },
+                onDownload = { song -> downloadTrack(song.artist, song.title, song.durationSec) },
+                onDownloadChart = { song -> downloadTrack(song.artist, song.title, 0) },
                 pendingSongId = pendingHomeSong,
                 playbackMessage = homePlaybackMessage,
                 modifier = Modifier.weight(1f)
@@ -866,7 +939,7 @@ private fun MusicScreen(
             CinemaLabScreen(modifier = Modifier.weight(1f))
         } else if (tab == 8) {
             MusicDownloadsScreen(
-                onAddLink = { showDirectDownloadDialog = true },
+                onAddLink = { directDownloadTitle = ""; showDirectDownloadDialog = true },
                 modifier = Modifier.weight(1f)
             )
         } else if (tab == 4) {
@@ -889,6 +962,7 @@ private fun MusicScreen(
             MusicPlaybackHistoryScreen(
                 activeId = currentMediaId,
                 onPlay = { track -> queueAndPlay(listOf(track), 0) },
+                onDownload = { track -> downloadTrack(track.artist, track.title, track.durationSec, listOf(track)) },
                 modifier = Modifier.weight(1f)
             )
         } else {
@@ -1029,6 +1103,9 @@ private fun MusicScreen(
                                 color = palette.accent, style = MaterialTheme.typography.labelSmall
                             )
                         }
+                    }
+                    TrackDownloadButton(track.title) {
+                        downloadTrack(track.artist, track.title, track.durationSec, listOf(track))
                     }
                     TextButton(onClick = {
                         if (isFavorite) favorites.removeAll { it.id == track.id }
@@ -1306,8 +1383,8 @@ private fun MusicScreen(
         }
         qualityMessage = ""
     }
-    LaunchedEffect(showTrackQualityDialog, trackDownloadChoices) {
-        if (showTrackQualityDialog) {
+    LaunchedEffect(showTrackQualityDialog, trackDownloadChoices, rowDownloadOfferMode) {
+        if (showTrackQualityDialog && !rowDownloadOfferMode) {
             trackSizes = emptyMap()
             for (choice in trackDownloadChoices.take(12)) {
                 if (choice.isAdaptive) continue
@@ -1320,8 +1397,8 @@ private fun MusicScreen(
     }
     if (showTrackQualityDialog) {
         AlertDialog(
-            onDismissRequest = { showTrackQualityDialog = false },
-            title = { Text("Выбрать качество скачивания") },
+            onDismissRequest = { closeTrackDownload() },
+            title = { Text(if (rowDownloadOfferMode) "Скачать композицию" else "Выбрать качество скачивания") },
             text = {
                 Column(
                     modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState()),
@@ -1331,6 +1408,16 @@ private fun MusicScreen(
                         "Если сервер не сообщил битрейт, его качество неизвестно; " +
                         "приложение не создаёт искусственные 320 кбит/с.",
                         style = MaterialTheme.typography.bodySmall)
+                    if (rowDownloadOfferMode) {
+                        Text(trackDownloadTitle, fontWeight = FontWeight.SemiBold)
+                        if (rowDownloadSearching) {
+                            LinearProgressIndicator(Modifier.fillMaxWidth())
+                            Text("Ищем доступные файлы в источниках…")
+                        } else if (trackDownloadChoices.isEmpty()) {
+                            Text("Источники не предложили файл для скачивания. Можно указать разрешённую ссылку вручную.")
+                        }
+                        TextButton(onClick = { openManualMusicDownload() }) { Text("Загрузить по ссылке") }
+                    }
                     trackDownloadChoices.forEach { choice ->
                         OutlinedButton(
                             onClick = {
@@ -1363,7 +1450,7 @@ private fun MusicScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { showTrackQualityDialog = false }) { Text("Закрыть") }
+                TextButton(onClick = { closeTrackDownload() }) { Text("Закрыть") }
             }
         )
     }
@@ -1620,7 +1707,7 @@ private fun MusicScreen(
                     else null
                     val outcome = MediaDownloads.enqueue(
                         context, directDownloadUrl,
-                        if (directDownloadIsMovie) "Фильм" else "Музыка", kind,
+                        if (directDownloadIsMovie) "Фильм" else directDownloadTitle.ifBlank { "Музыка" }, kind,
                         referer = downloadReferer.ifBlank { null },
                         userAgent = downloadUserAgent.ifBlank { null },
                         hlsVariantIndex = chosenHlsIndex.takeIf {
@@ -1636,6 +1723,7 @@ private fun MusicScreen(
                     if (outcome is DownloadPlanResult.Accepted) {
                         showDirectDownloadDialog = false
                         directDownloadUrl = ""
+                        directDownloadTitle = ""
                         audioAttachmentPermission = false
                         chosenHlsIndex = null
                         hlsQualities = emptyList()

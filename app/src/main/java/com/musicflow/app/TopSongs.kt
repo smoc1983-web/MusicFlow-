@@ -154,7 +154,8 @@ internal fun TopSongHomeRow(
     isPending: Boolean,
     enabled: Boolean,
     isRussia: Boolean,
-    onPlay: () -> Unit
+    onPlay: () -> Unit,
+    onDownload: () -> Unit = {}
 ) {
     val palette = LocalMusicFlowPalette.current
     val numberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-RU"))
@@ -202,6 +203,7 @@ internal fun TopSongHomeRow(
             if (isPending) CircularProgressIndicator(Modifier.size(22.dp), strokeWidth = 2.dp)
             else Icon(Icons.Filled.PlayArrow, contentDescription = "Найти и воспроизвести",
                 tint = palette.accent)
+            TrackDownloadButton(song.title, onDownload)
         }
     }
 }
