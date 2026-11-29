@@ -95,6 +95,7 @@ case "$suite_group" in
       'com.musicflow.app.MusicSourcesEmulatorTest#radioScreenAlwaysShowsArtworkAndPlayerNavigationControls' || overall=1
     ;;
   live)
+    run_android_test native-download com.musicflow.app.OfficialMusicDownloadEmulatorTest || overall=1
     adb shell getprop net.dns1 > emulator-evidence/dns-1.txt || true
     adb shell getprop net.dns2 > emulator-evidence/dns-2.txt || true
     report=emulator-evidence/source-probe-v0760.txt
