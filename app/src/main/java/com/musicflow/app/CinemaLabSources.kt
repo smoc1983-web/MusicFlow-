@@ -1,6 +1,7 @@
 package com.musicflow.app
 
 import android.content.Context
+import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -39,6 +40,7 @@ internal data class CinemaTitle(
 /** Shared models, URL validation and local data. No plugin or demo implementations. */
 internal object CinemaLabSources {
     private const val PREFS = "musicflow_cinema_user_urls_v4"
+    private const val WATCHED = "watched-v1"
 
     fun isSafeHttps(value: String): Boolean {
         if (value.isBlank() || value.length > 2048 ||
@@ -118,6 +120,25 @@ internal object CinemaLabSources {
     fun markRecent(context: Context, key: String) {
         val updated = (listOf(key) + recentKeys(context)).distinct().take(25)
         prefs(context).edit().putString("recent", updated.joinToString("|")).apply()
+    }
+
+    fun watchedKeys(context: Context): Set<String> =
+        prefs(context).getStringSet(WATCHED, emptySet())?.toSet().orEmpty()
+
+    fun setWatched(context: Context, key: String, watched: Boolean) {
+        val existing = watchedKeys(context)
+        val updated = CinemaWatchPolicy.update(existing, key, watched)
+        if (updated != existing) prefs(context).edit().putStringSet(WATCHED, updated).apply()
+    }
+
+    fun observeWatched(context: Context, onChange: (Set<String>) -> Unit): () -> Unit {
+        val preferences = prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+            if (key == WATCHED || key == null) onChange(watchedKeys(context))
+        }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onChange(watchedKeys(context))
+        return { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }
 
     fun progress(context: Context, key: String): Long =

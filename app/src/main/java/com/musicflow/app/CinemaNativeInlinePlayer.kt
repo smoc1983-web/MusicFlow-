@@ -92,6 +92,7 @@ internal fun CinemaNativeInlinePlayer(
     seriesExpected: List<CinemaExpectedEpisode> = emptyList(),
     seriesGuideUrl: String? = null,
     seriesAuditMessage: String = "",
+    watchedKeys: Set<String> = emptySet(),
     onSeasonSelected: (Int) -> Unit = {},
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
@@ -175,6 +176,14 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
+    fun recordWatched() {
+        if (player.playerError == null && CinemaWatchPolicy.isComplete(
+                player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED
+            )) {
+            CinemaLabSources.setWatched(context, sourceKey, true)
+        }
+    }
+
     DisposableEffect(player, sourceKey) {
         val preferences = context.getSharedPreferences(AudioEqSettings.PREFS,
             Context.MODE_PRIVATE)
@@ -188,6 +197,9 @@ internal fun CinemaNativeInlinePlayer(
         preferences.registerOnSharedPreferenceChangeListener(eqListener)
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) recordWatched()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 val message = error.cause?.message ?: error.message.orEmpty()
                 errorText = if (message.contains("Response code: 403") ||
@@ -199,6 +211,7 @@ internal fun CinemaNativeInlinePlayer(
         }
         player.addListener(listener)
         onDispose {
+            recordWatched()
             CinemaLabSources.saveProgress(context, sourceKey,
                 player.currentPosition.coerceAtLeast(0L))
             preferences.unregisterOnSharedPreferenceChangeListener(eqListener)
@@ -250,6 +263,7 @@ internal fun CinemaNativeInlinePlayer(
             delay(2400)
             position = player.currentPosition.coerceAtLeast(0L)
             CinemaLabSources.saveProgress(context, sourceKey, position)
+            if (player.isPlaying || player.playbackState == Player.STATE_ENDED) recordWatched()
         }
     }
 
@@ -733,6 +747,7 @@ internal fun CinemaNativeInlinePlayer(
             expected = seriesExpected,
             guideUrl = seriesGuideUrl,
             auditMessage = seriesAuditMessage,
+            watchedKeys = watchedKeys,
             immersive = fullScreen,
             onSeason = onSeasonSelected,
             onEpisode = { episode ->
@@ -753,6 +768,7 @@ private fun CinemaPlayerSeasonsDialog(
     expected: List<CinemaExpectedEpisode>,
     guideUrl: String?,
     auditMessage: String,
+    watchedKeys: Set<String>,
     immersive: Boolean,
     onSeason: (Int) -> Unit,
     onEpisode: (CinemaTitle) -> Unit,
@@ -804,6 +820,10 @@ private fun CinemaPlayerSeasonsDialog(
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Просмотрено из найденных: " +
+                    CinemaWatchPolicy.countWatched(episodes.map { it.key }, watchedKeys) +
+                    " / " + episodes.map { it.key }.distinct().size,
+                    color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (authoritative) {
                         "По TVmaze: " + expected.size +
@@ -892,6 +912,7 @@ private fun CinemaPlayerSeasonsDialog(
                                         maxLines = 2,
                                         style = MaterialTheme.typography.bodySmall
                                     )
+                                    CinemaWatchedLabel(item.key in watchedKeys)
                                 }
                                 Icon(
                                     Icons.Filled.List,

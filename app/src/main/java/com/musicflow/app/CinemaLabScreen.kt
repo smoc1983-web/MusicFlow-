@@ -90,6 +90,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var playerAuditMessage by remember { mutableStateOf("") }
     var playerError by remember { mutableStateOf<String?>(null) }
     var favorites by remember { mutableStateOf(CinemaLabSources.favoriteKeys(context)) }
+    var watchedKeys by remember(context) { mutableStateOf(CinemaLabSources.watchedKeys(context)) }
+    DisposableEffect(context) {
+        val unsubscribe = CinemaLabSources.observeWatched(context) { watchedKeys = it }
+        onDispose { unsubscribe() }
+    }
     val firstSource = sources.firstOrNull {
         it.format == CinemaSourceFormat.RUTUBE_FEED
     }
@@ -491,6 +496,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 seriesExpected = playerSeriesLookup?.guide?.inSeason(playerSeason).orEmpty(),
                 seriesGuideUrl = playerSeriesLookup?.guide?.url,
                 seriesAuditMessage = playerAuditMessage,
+                watchedKeys = watchedKeys,
                 onSeasonSelected = { playerSeason = it },
                 onEpisodeSelected = ::choosePlayerEpisode,
                 onClose = {
@@ -602,7 +608,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 val hero = featured?.let { shelfCache[it.url]?.films?.firstOrNull() }
                 if (hero != null) {
                     item(key = "cinema-hero") {
-                        CinemaHeroCard(hero, onClick = { openFilm(hero) })
+                        CinemaHeroCard(hero, hero.key in watchedKeys, onClick = { openFilm(hero) })
                     }
                 }
                 shelves.filter { shelfCache[it.url]?.films?.isNotEmpty() == true }
@@ -610,6 +616,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                         item(key = "shelf-" + shelf.url) {
                             CinemaPosterRail(shelf.title,
                                 shelfCache[shelf.url]?.films.orEmpty().take(20),
+                                watchedKeys = watchedKeys,
                                 onClick = { openFilm(it) },
                                 onMore = {
                                     selectedShelf = shelf
@@ -651,6 +658,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                     }) { group ->
                         CinemaSeriesGroupRow(
                             group = group,
+                            watchedKeys = watchedKeys,
                             onClick = {
                                 activeSeriesGroup = group
                                 details = group.representative
@@ -660,7 +668,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                     }
                 } else {
                     items(categoryTitles, key = { it.key }) { film ->
-                        CinemaBrowseRow(film, film.key in favorites,
+                        CinemaBrowseRow(film, film.key in favorites, film.key in watchedKeys,
                             onClick = { openFilm(film) },
                             onFavorite = { toggleFavorite(film) })
                     }
@@ -713,6 +721,17 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White, fontWeight = FontWeight.Bold)
                             Text(current.genre, color = CinemaPurple)
+                            if (current.kind == CinemaKind.MOVIE ||
+                                (current.episodeNumber != null && activeSeriesGroup == null)) {
+                                CinemaWatchedLabel(current.key in watchedKeys)
+                                TextButton(onClick = {
+                                    CinemaLabSources.setWatched(context, current.key,
+                                        current.key !in watchedKeys)
+                                }) {
+                                    Text(if (current.key in watchedKeys) "Снять отметку"
+                                        else "Отметить просмотренным", color = CinemaPurple)
+                                }
+                            }
                             current.year?.let {
                                 Text(it.toString(), color = CinemaTextMuted)
                             }
@@ -768,6 +787,10 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                             episodes, chosenGroup?.episodesIn(season).orEmpty()
                         )
                         val guide = seriesLookup?.guide
+                        Text("Просмотрено в найденных сериях: " +
+                            CinemaWatchPolicy.countWatched(groupedEpisodes.map { it.key }, watchedKeys) +
+                            " из " + groupedEpisodes.map { it.key }.distinct().size,
+                            color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall)
                         val coverage = CinemaEpisodeAudit.coverage(
                             guide, season, groupedEpisodes
                         )
@@ -846,6 +869,15 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                                             style = MaterialTheme.typography.bodySmall,
                                             overflow = TextOverflow.Ellipsis
                                         )
+                                        CinemaWatchedLabel(episode.key in watchedKeys)
+                                        TextButton(onClick = {
+                                            CinemaLabSources.setWatched(context, episode.key,
+                                                episode.key !in watchedKeys)
+                                        }) {
+                                            Text(if (episode.key in watchedKeys) "Снять отметку"
+                                                else "Отметить просмотренной", color = CinemaPurple,
+                                                style = MaterialTheme.typography.labelSmall)
+                                        }
                                     }
                                     Icon(Icons.Filled.PlayArrow, null, tint = CinemaPurple)
                                 }
@@ -925,7 +957,7 @@ private fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
+private fun CinemaHeroCard(film: CinemaTitle, watched: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
@@ -942,6 +974,7 @@ private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
                 Text(film.title, style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold, color = Color.White,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                CinemaWatchedLabel(watched)
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
@@ -956,6 +989,7 @@ private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
 private fun CinemaPosterRail(
     name: String,
     films: List<CinemaTitle>,
+    watchedKeys: Set<String>,
     onClick: (CinemaTitle) -> Unit,
     onMore: () -> Unit
 ) {
@@ -969,12 +1003,22 @@ private fun CinemaPosterRail(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             items(films, key = { it.key }) { film ->
                 Column(Modifier.width(126.dp).clickable { onClick(film) }) {
-                    CinemaPoster(film.poster, Modifier.fillMaxWidth().height(165.dp))
+                    Box {
+                        CinemaPoster(film.poster, Modifier.fillMaxWidth().height(165.dp))
+                        if (film.key in watchedKeys) {
+                            Surface(modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                                color = Color(0xE620442F), shape = RoundedCornerShape(8.dp)) {
+                                Text("✓", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    color = Color(0xFFB7F5C6), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(film.title, maxLines = 2, minLines = 2,
                         overflow = TextOverflow.Ellipsis, color = Color.White,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium)
+                    CinemaWatchedLabel(film.key in watchedKeys)
                 }
             }
         }
@@ -982,9 +1026,16 @@ private fun CinemaPosterRail(
 }
 
 @Composable
+internal fun CinemaWatchedLabel(watched: Boolean) {
+    if (watched) Text("✓ Просмотрено", color = Color(0xFF9CE3AF),
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
 private fun CinemaBrowseRow(
     film: CinemaTitle,
     favorite: Boolean,
+    watched: Boolean,
     onClick: () -> Unit,
     onFavorite: () -> Unit
 ) {
@@ -1003,6 +1054,7 @@ private fun CinemaBrowseRow(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(5.dp))
+                CinemaWatchedLabel(watched)
                 Text(film.genre, color = CinemaPurple,
                     style = MaterialTheme.typography.labelSmall)
                 Text(film.description, color = CinemaTextMuted,
@@ -1020,6 +1072,7 @@ private fun CinemaBrowseRow(
 @Composable
 private fun CinemaSeriesGroupRow(
     group: CinemaSeriesGroup,
+    watchedKeys: Set<String>,
     onClick: () -> Unit
 ) {
     Surface(
@@ -1052,7 +1105,9 @@ private fun CinemaSeriesGroupRow(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Сезоны и серии",
+                    "Просмотрено из найденных: " +
+                        CinemaWatchPolicy.countWatched(group.items.map { it.key }, watchedKeys) +
+                        " / " + group.episodesCount,
                     color = CinemaTextMuted,
                     style = MaterialTheme.typography.labelMedium
                 )
