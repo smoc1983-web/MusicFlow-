@@ -164,9 +164,9 @@ internal object CinemaRutubeSource {
             kind = if (data.optBoolean("is_serial", false) ||
                 data.optInt("season", 0) > 0 ||
                 data.optInt("episode", 0) > 0) CinemaKind.SERIES else original.kind,
-            seasonNumber = data.optInt("season", 0).takeIf { it > 0 },
-            episodeNumber = data.optInt("episode", 0).takeIf { it > 0 },
-            tvShowId = data.optInt("tv_show_id", 0).takeIf { it > 0 }
+            seasonNumber = data.optInt("season", 0).takeIf { it > 0 } ?: original.seasonNumber,
+            episodeNumber = data.optInt("episode", 0).takeIf { it > 0 } ?: original.episodeNumber,
+            tvShowId = data.optInt("tv_show_id", 0).takeIf { it > 0 } ?: original.tvShowId
         )
     }
 }

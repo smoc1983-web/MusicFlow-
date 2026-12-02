@@ -486,6 +486,9 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
         playing?.let { (item, url) ->
             CinemaNativeInlinePlayer(
                 title = item.title,
+                displayTitle = if (item.kind == CinemaKind.SERIES)
+                    playerShow?.name ?: CinemaSeriesGrouping.titleFor(item.title) else item.title,
+                episodeSubtitle = CinemaEpisodeVariantsPolicy.playerSubtitle(item),
                 sourceKey = item.key,
                 streamUrl = url,
                 pageUrl = item.pageUrl,
@@ -787,9 +790,10 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                             episodes, chosenGroup?.episodesIn(season).orEmpty()
                         )
                         val guide = seriesLookup?.guide
+                        val episodeGroups = CinemaEpisodeVariantsPolicy.group(groupedEpisodes, season)
                         Text("Просмотрено в найденных сериях: " +
-                            CinemaWatchPolicy.countWatched(groupedEpisodes.map { it.key }, watchedKeys) +
-                            " из " + groupedEpisodes.map { it.key }.distinct().size,
+                            CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                            " из " + episodeGroups.count { it.number != null },
                             color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall)
                         val coverage = CinemaEpisodeAudit.coverage(
                             guide, season, groupedEpisodes
@@ -827,61 +831,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                             Text("Для выбранного сезона серии пока недоступны.",
                                 color = CinemaTextMuted)
                         }
-                        val rows: List<Pair<Int, CinemaTitle?>> =
-                            (groupedEpisodes.map { (it.episodeNumber ?: Int.MAX_VALUE) to
-                                (it as CinemaTitle?) } +
-                                coverage.missing.map { it to null })
-                                .sortedBy { it.first }
-                        rows.forEach { (number, episode) ->
-                            if (episode == null) {
-                                Surface(
-                                    color = Color(0xFF30374A),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        "Серия $number · " + if (episodesBusy)
-                                            "идёт автоматический поиск"
-                                        else "не найдена в подключённых источниках",
-                                        color = CinemaTextMuted,
-                                        modifier = Modifier.padding(14.dp)
-                                    )
-                                }
-                            } else {
-                            Surface(
-                                color = Color(0xFF30374A),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    openEpisode(episode)
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    Modifier.padding(9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CinemaPoster(episode.poster,
-                                        Modifier.width(83.dp).height(58.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            (episode.episodeNumber?.let { "Серия $it · " } ?: "") +
-                                                episode.title,
-                                            maxLines = 2, color = Color.White,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                        CinemaWatchedLabel(episode.key in watchedKeys)
-                                        TextButton(onClick = {
-                                            CinemaLabSources.setWatched(context, episode.key,
-                                                episode.key !in watchedKeys)
-                                        }) {
-                                            Text(if (episode.key in watchedKeys) "Снять отметку"
-                                                else "Отметить просмотренной", color = CinemaPurple,
-                                                style = MaterialTheme.typography.labelSmall)
-                                        }
-                                    }
-                                    Icon(Icons.Filled.PlayArrow, null, tint = CinemaPurple)
-                                }
-                            }
+                        val rows = CinemaEpisodeVariantsPolicy.rows(
+                            groupedEpisodes, season, coverage.missing)
+                        rows.forEach { episode ->
+                            key(episode.key) {
+                                CinemaEpisodeVariantCard(episode, watchedKeys, episodesBusy, ::openEpisode)
                             }
                         }
                     }

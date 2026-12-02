@@ -35,6 +35,10 @@ internal object CinemaSeriesSearch {
         Regex("""(?iu)\bs\d{1,2}e(\d{1,3})\b""")
     )
 
+    private val seasonEpisodePair = Regex(
+        """(?iu)(?:\bсезон\s*(\d{1,2})|\b(\d{1,2})\s*сезон)\s*[,.:–—-]*\s*(?:серия\s*(\d{1,3})|(\d{1,3})\s*(?:я|ая)?\s*серия)"""
+    )
+
     fun family(raw: String): String =
         CinemaSeriesGrouping.titleFor(raw).trim().lowercase()
             .replace(Regex("""(?iu)^сериал\s*[:—-]?\s+"""), "")
@@ -52,10 +56,17 @@ internal object CinemaSeriesSearch {
             rules.asSequence().mapNotNull {
                 it.find(item.title)?.groupValues?.getOrNull(1)?.toIntOrNull()
             }.firstOrNull { it > 0 }
+        val pair = seasonEpisodePair.find(item.title)
+        val pairedSeason = pair?.let {
+            (it.groupValues[1].ifBlank { it.groupValues[2] }).toIntOrNull()
+        }?.takeIf { it > 0 }
+        val pairedEpisode = pair?.let {
+            (it.groupValues[3].ifBlank { it.groupValues[4] }).toIntOrNull()
+        }?.takeIf { it > 0 }
         return item.copy(
             kind = CinemaKind.SERIES,
-            seasonNumber = item.seasonNumber ?: number(seasonRules),
-            episodeNumber = item.episodeNumber ?: number(episodeRules)
+            seasonNumber = item.seasonNumber ?: pairedSeason ?: number(seasonRules),
+            episodeNumber = item.episodeNumber ?: pairedEpisode ?: number(episodeRules)
         )
     }
 
