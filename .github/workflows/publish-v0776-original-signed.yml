@@ -1,0 +1,73 @@
+name: Publish MusicFlow 0.7.76 original-signed official
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0776-original-signed.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: official-musicflow-v0776-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: 4d273b1dac290025c501e83a77203c0eb8b9caae
+      SOURCE_RUN: '46800247622'
+      SOURCE_ARTIFACT: MusicFlow-0.7.76-official-unsigned
+      UNSIGNED_SHA: effd2dd95d0b5efbade61300660d5362cc35baba66bab6ee75d5e03ed95a07fa
+      PATCH_SHA: c8513106a2d2261ceadb19cb058742cf6b3891c9646aad69d62b977dcb633f07
+      SIGNED_SHA: f83bd95de3f3f7c0ff64e2309b1e6d6f3d044cc79cf8ad8c6c4bd46d12fbc43b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source and successful official preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$SOURCE_SHA" HEAD -- app/ build.gradle.kts settings.gradle.kts gradle.properties scripts/
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)" = "$SOURCE_SHA"
+          if gh release view v0.7.76 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release exists; refusal to overwrite"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/unsigned" out
+          gh run download "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" -n "$SOURCE_ARTIFACT" --dir "$RUNNER_TEMP/unsigned"
+          echo "$UNSIGNED_SHA  $RUNNER_TEMP/unsigned/app-release-unsigned.apk" | sha256sum -c -
+      - name: Reconstruct original-signed APK and verify byte digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v zstd || { sudo apt-get update -qq && sudo apt-get install -y zstd; }
+          base64 -d .github/release-assets/v0776/signed-delta.b64 > "$RUNNER_TEMP/delta.zst"
+          echo "$PATCH_SHA  $RUNNER_TEMP/delta.zst" | sha256sum -c -
+          zstd -q -d --patch-from="$RUNNER_TEMP/unsigned/app-release-unsigned.apk" "$RUNNER_TEMP/delta.zst" -o out/MusicFlow_0.7.76.apk
+          echo "$SIGNED_SHA  out/MusicFlow_0.7.76.apk" | sha256sum -c -
+      - name: Verify original certificate, v2/v3, alignment and official identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager "build-tools;36.0.0" >/dev/null || test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=out/MusicFlow_0.7.76.apk
+          "$tools/zipalign" -c -p 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$apk" > "$RUNNER_TEMP/cert.txt"
+          cat "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: c461ee635d5b295ef6c765e1ae533d0079dc6e53cb2632a11a1b445773752410' "$RUNNER_TEMP/cert.txt"
+          "$tools/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview' versionCode='776' versionName='0.7.76'"
+          (cd out && sha256sum MusicFlow_0.7.76.apk > SHA256SUMS.txt)
+      - name: Publish new official release and verify uploaded digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.7.76 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.7.76 out/MusicFlow_0.7.76.apk out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest --title "MusicFlow 0.7.76" --notes "Возврат к каталогу и свободная прокрутка, компактный видеоплеер, отметки просмотренного, группировка серий с сохранением всех вариантов озвучки, исправленная нумерация и заголовок плеера. Оригинальная подпись MusicFlow."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.76" > "$RUNNER_TEMP/release.json"
+          jq -e --arg digest "sha256:$SIGNED_SHA" '.draft == false and .prerelease == false and any(.assets[]; .name == "MusicFlow_0.7.76.apk" and .digest == $digest)' "$RUNNER_TEMP/release.json"
