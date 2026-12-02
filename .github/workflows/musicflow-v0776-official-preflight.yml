@@ -1,0 +1,70 @@
+name: MusicFlow 0.7.76 official unsigned release preflight
+on:
+  workflow_run:
+    workflows: ["Release signed MusicFlow in-app updates"]
+    branches: [main]
+    types: [completed]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicflow-v0776-official-preflight
+  cancel-in-progress: false
+jobs:
+  build:
+    if: github.event.workflow_run.conclusion == 'failure' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.workflow_run.head_sha }}
+      - name: Confirm previously passed exact Kotlin source and official release identity
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          source_sha=89e93acd69b076e9484e6f2587e199e555481d3f
+          git diff --exit-code "$source_sha" HEAD -- app/ build.gradle.kts settings.gradle.kts gradle.properties scripts/
+          official_run="${{ github.event.workflow_run.id }}"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$official_run" --jq '.head_sha')" = "$(git rev-parse HEAD)"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$official_run/jobs" --jq '[.jobs[].steps[] | select(.name == "Test all main-branch changes before deciding on publication" and .conclusion == "success")] | length')" = 1
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$official_run/jobs" --jq '[.jobs[].steps[] | select(.name == "Restore ORIGINAL signing key from encrypted backup" and .conclusion == "failure")] | length')" = 1
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46796542138" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/46796542138" --jq .head_sha)" = "$source_sha"
+          grep -F 'applicationId = "com.musicflow.preview"' app/build.gradle.kts
+          grep -F 'versionCode = 776' app/build.gradle.kts
+          grep -F 'versionName = "0.7.76"' app/build.gradle.kts
+          if gh release view v0.7.76 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        run: yes | sdkmanager "platforms;android-36" "build-tools;36.0.0" || test -d "$ANDROID_HOME/platforms/android-36"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Compile official unsigned APK
+        run: gradle --no-daemon :app:assembleRelease
+      - name: Verify unsigned APK identity and checksum
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          test -s "$apk"
+          "$tools/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview' versionCode='776' versionName='0.7.76'"
+          "$tools/zipalign" -c -p 4 "$apk"
+          if "$tools/apksigner" verify "$apk"; then echo "Unexpected signature"; exit 1; fi
+          mkdir -p out
+          cp "$apk" out/app-release-unsigned.apk
+          (cd out && sha256sum app-release-unsigned.apk > SHA256SUMS.txt)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-0.7.76-official-unsigned
+          path: out/
+          if-no-files-found: error
+          retention-days: 14

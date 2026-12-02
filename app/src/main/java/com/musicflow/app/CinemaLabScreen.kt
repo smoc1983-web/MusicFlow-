@@ -81,6 +81,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var seriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var activeSeriesGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
     var playing by remember { mutableStateOf<Pair<CinemaTitle, String>?>(null) }
+    var playerExpanded by remember { mutableStateOf(false) }
     var playerShow by remember { mutableStateOf<CinemaTvShow?>(null) }
     var playerSeriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var playerGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
@@ -90,6 +91,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var playerAuditMessage by remember { mutableStateOf("") }
     var playerError by remember { mutableStateOf<String?>(null) }
     var favorites by remember { mutableStateOf(CinemaLabSources.favoriteKeys(context)) }
+    var watchedKeys by remember(context) { mutableStateOf(CinemaLabSources.watchedKeys(context)) }
+    DisposableEffect(context) {
+        val unsubscribe = CinemaLabSources.observeWatched(context) { watchedKeys = it }
+        onDispose { unsubscribe() }
+    }
     val firstSource = sources.firstOrNull {
         it.format == CinemaSourceFormat.RUTUBE_FEED
     }
@@ -292,6 +298,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
         playerSeason = item.seasonNumber ?: season
         playerError = null
         details = null
+        playerExpanded = true
         playing = item to uri
     }
 
@@ -322,6 +329,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 if (uri != null && CinemaLabSources.isSafeHttps(uri)) {
                     CinemaLabSources.markRecent(context, resolved.key)
                     playerSeason = resolved.seasonNumber ?: playerSeason
+                    playerExpanded = true
                     playing = resolved to uri
                 } else {
                     playerError = resolved.playbackDiagnostic
@@ -460,7 +468,58 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
         searching = searchBusy && query.trim().length >= 2
     )
 
-    Column(modifier.fillMaxWidth().background(CinemaDark)) {
+    // Remember the scroll state outside the visibility branch so returning
+    // from a video restores the same catalogue position and query.
+    val catalogListState = key(catalogScrollIdentity) { rememberLazyListState() }
+    CinemaPlayerCatalogLayout(modifier.fillMaxWidth().background(CinemaDark),
+        playerExpanded = playing != null && playerExpanded,
+        player = {
+        playing?.let { (item, url) ->
+            CinemaNativeInlinePlayer(
+                title = item.title,
+                displayTitle = if (item.kind == CinemaKind.SERIES)
+                    playerShow?.name ?: CinemaSeriesGrouping.titleFor(item.title) else item.title,
+                episodeSubtitle = CinemaEpisodeVariantsPolicy.playerSubtitle(item),
+                sourceKey = item.key,
+                streamUrl = url,
+                pageUrl = item.pageUrl,
+                seriesShow = playerShow,
+                seriesSeason = playerSeason,
+                seriesEpisodes = playerEpisodes,
+                seriesLoading = playerEpisodesBusy,
+                seriesExpected = playerSeriesLookup?.guide?.inSeason(playerSeason).orEmpty(),
+                seriesGuideUrl = playerSeriesLookup?.guide?.url,
+                seriesAuditMessage = playerAuditMessage,
+                watchedKeys = watchedKeys,
+                expanded = playerExpanded,
+                modifier = if (playerExpanded) Modifier.weight(1f) else Modifier,
+                onExpandedChange = { playerExpanded = it },
+                onSeasonSelected = { playerSeason = it },
+                onEpisodeSelected = ::choosePlayerEpisode,
+                onClose = {
+                    playerExpanded = false
+                    playing = null
+                    playerShow = null
+                    playerGroup = null
+                    playerSeriesLookup = null
+                    playerError = null
+                }
+            )
+            if (playerExpanded) playerError?.let { message ->
+                Text(message, color = Color(0xFFFFB4B4),
+                    modifier = Modifier.padding(horizontal = 15.dp))
+            }
+        }
+        },
+        catalog = {
+        LazyColumn(
+            state = catalogListState,
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 13.dp, end = 13.dp, bottom = 25.dp, top = 7.dp)
+        ) {
+            item(key = "catalog-header") {
+                Column(Modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
@@ -476,34 +535,6 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
             TextButton(onClick = { addDialog = true }) {
                 Icon(Icons.Filled.Add, null, tint = CinemaPurple)
                 Text("Источник", color = CinemaPurple)
-            }
-        }
-        playing?.let { (item, url) ->
-            CinemaNativeInlinePlayer(
-                title = item.title,
-                sourceKey = item.key,
-                streamUrl = url,
-                pageUrl = item.pageUrl,
-                seriesShow = playerShow,
-                seriesSeason = playerSeason,
-                seriesEpisodes = playerEpisodes,
-                seriesLoading = playerEpisodesBusy,
-                seriesExpected = playerSeriesLookup?.guide?.inSeason(playerSeason).orEmpty(),
-                seriesGuideUrl = playerSeriesLookup?.guide?.url,
-                seriesAuditMessage = playerAuditMessage,
-                onSeasonSelected = { playerSeason = it },
-                onEpisodeSelected = ::choosePlayerEpisode,
-                onClose = {
-                    playing = null
-                    playerShow = null
-                    playerGroup = null
-                    playerSeriesLookup = null
-                    playerError = null
-                }
-            )
-            playerError?.let { message ->
-                Text(message, color = Color(0xFFFFB4B4),
-                    modifier = Modifier.padding(horizontal = 15.dp))
             }
         }
         OutlinedTextField(
@@ -563,17 +594,8 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 5.dp),
             style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB4B4)) }
 
-        // A fresh LazyListState is created before first layout for each new
-        // query, section, source or empty→loaded phase. Unchanged keys preserve
-        // the user's position during ordinary pagination/scrolling.
-        key(catalogScrollIdentity) {
-        val catalogListState = rememberLazyListState()
-        LazyColumn(
-            state = catalogListState,
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(start = 13.dp, end = 13.dp, bottom = 25.dp, top = 7.dp)
-        ) {
+                }
+            }
             val genreTab = when (section) {
                 "Жанры" -> "По жанрам"
                 "По годам" -> "По годам"
@@ -602,7 +624,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 val hero = featured?.let { shelfCache[it.url]?.films?.firstOrNull() }
                 if (hero != null) {
                     item(key = "cinema-hero") {
-                        CinemaHeroCard(hero, onClick = { openFilm(hero) })
+                        CinemaHeroCard(hero, hero.key in watchedKeys, onClick = { openFilm(hero) })
                     }
                 }
                 shelves.filter { shelfCache[it.url]?.films?.isNotEmpty() == true }
@@ -610,6 +632,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                         item(key = "shelf-" + shelf.url) {
                             CinemaPosterRail(shelf.title,
                                 shelfCache[shelf.url]?.films.orEmpty().take(20),
+                                watchedKeys = watchedKeys,
                                 onClick = { openFilm(it) },
                                 onMore = {
                                     selectedShelf = shelf
@@ -651,6 +674,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                     }) { group ->
                         CinemaSeriesGroupRow(
                             group = group,
+                            watchedKeys = watchedKeys,
                             onClick = {
                                 activeSeriesGroup = group
                                 details = group.representative
@@ -660,7 +684,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                     }
                 } else {
                     items(categoryTitles, key = { it.key }) { film ->
-                        CinemaBrowseRow(film, film.key in favorites,
+                        CinemaBrowseRow(film, film.key in favorites, film.key in watchedKeys,
                             onClick = { openFilm(film) },
                             onFavorite = { toggleFavorite(film) })
                     }
@@ -690,7 +714,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
             }
         }
         }
-    }
+    )
 
     details?.let { current ->
         Dialog(
@@ -713,6 +737,17 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                                 style = MaterialTheme.typography.titleLarge,
                                 color = Color.White, fontWeight = FontWeight.Bold)
                             Text(current.genre, color = CinemaPurple)
+                            if (current.kind == CinemaKind.MOVIE ||
+                                (current.episodeNumber != null && activeSeriesGroup == null)) {
+                                CinemaWatchedLabel(current.key in watchedKeys)
+                                TextButton(onClick = {
+                                    CinemaLabSources.setWatched(context, current.key,
+                                        current.key !in watchedKeys)
+                                }) {
+                                    Text(if (current.key in watchedKeys) "Снять отметку"
+                                        else "Отметить просмотренным", color = CinemaPurple)
+                                }
+                            }
                             current.year?.let {
                                 Text(it.toString(), color = CinemaTextMuted)
                             }
@@ -768,6 +803,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                             episodes, chosenGroup?.episodesIn(season).orEmpty()
                         )
                         val guide = seriesLookup?.guide
+                        val episodeGroups = CinemaEpisodeVariantsPolicy.group(groupedEpisodes, season)
+                        Text("Просмотрено в найденных сериях: " +
+                            CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                            " из " + episodeGroups.count { it.number != null },
+                            color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall)
                         val coverage = CinemaEpisodeAudit.coverage(
                             guide, season, groupedEpisodes
                         )
@@ -804,52 +844,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                             Text("Для выбранного сезона серии пока недоступны.",
                                 color = CinemaTextMuted)
                         }
-                        val rows: List<Pair<Int, CinemaTitle?>> =
-                            (groupedEpisodes.map { (it.episodeNumber ?: Int.MAX_VALUE) to
-                                (it as CinemaTitle?) } +
-                                coverage.missing.map { it to null })
-                                .sortedBy { it.first }
-                        rows.forEach { (number, episode) ->
-                            if (episode == null) {
-                                Surface(
-                                    color = Color(0xFF30374A),
-                                    shape = RoundedCornerShape(12.dp)
-                                ) {
-                                    Text(
-                                        "Серия $number · " + if (episodesBusy)
-                                            "идёт автоматический поиск"
-                                        else "не найдена в подключённых источниках",
-                                        color = CinemaTextMuted,
-                                        modifier = Modifier.padding(14.dp)
-                                    )
-                                }
-                            } else {
-                            Surface(
-                                color = Color(0xFF30374A),
-                                modifier = Modifier.fillMaxWidth().clickable {
-                                    openEpisode(episode)
-                                },
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Row(
-                                    Modifier.padding(9.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    CinemaPoster(episode.poster,
-                                        Modifier.width(83.dp).height(58.dp))
-                                    Spacer(Modifier.width(10.dp))
-                                    Column(Modifier.weight(1f)) {
-                                        Text(
-                                            (episode.episodeNumber?.let { "Серия $it · " } ?: "") +
-                                                episode.title,
-                                            maxLines = 2, color = Color.White,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                    Icon(Icons.Filled.PlayArrow, null, tint = CinemaPurple)
-                                }
-                            }
+                        val rows = CinemaEpisodeVariantsPolicy.rows(
+                            groupedEpisodes, season, coverage.missing)
+                        rows.forEach { episode ->
+                            key(episode.key) {
+                                CinemaEpisodeVariantCard(episode, watchedKeys, episodesBusy, ::openEpisode)
                             }
                         }
                     }
@@ -925,7 +924,7 @@ private fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
+private fun CinemaHeroCard(film: CinemaTitle, watched: Boolean, onClick: () -> Unit) {
     Surface(
         modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
@@ -942,6 +941,7 @@ private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
                 Text(film.title, style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold, color = Color.White,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
+                CinemaWatchedLabel(watched)
                 Spacer(Modifier.height(7.dp))
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Icon(Icons.Filled.PlayArrow, null, tint = Color.White)
@@ -956,6 +956,7 @@ private fun CinemaHeroCard(film: CinemaTitle, onClick: () -> Unit) {
 private fun CinemaPosterRail(
     name: String,
     films: List<CinemaTitle>,
+    watchedKeys: Set<String>,
     onClick: (CinemaTitle) -> Unit,
     onMore: () -> Unit
 ) {
@@ -969,12 +970,22 @@ private fun CinemaPosterRail(
         LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             items(films, key = { it.key }) { film ->
                 Column(Modifier.width(126.dp).clickable { onClick(film) }) {
-                    CinemaPoster(film.poster, Modifier.fillMaxWidth().height(165.dp))
+                    Box {
+                        CinemaPoster(film.poster, Modifier.fillMaxWidth().height(165.dp))
+                        if (film.key in watchedKeys) {
+                            Surface(modifier = Modifier.align(Alignment.TopEnd).padding(5.dp),
+                                color = Color(0xE620442F), shape = RoundedCornerShape(8.dp)) {
+                                Text("✓", modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                    color = Color(0xFFB7F5C6), fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(6.dp))
                     Text(film.title, maxLines = 2, minLines = 2,
                         overflow = TextOverflow.Ellipsis, color = Color.White,
                         style = MaterialTheme.typography.bodySmall,
                         fontWeight = FontWeight.Medium)
+                    CinemaWatchedLabel(film.key in watchedKeys)
                 }
             }
         }
@@ -982,9 +993,16 @@ private fun CinemaPosterRail(
 }
 
 @Composable
+internal fun CinemaWatchedLabel(watched: Boolean) {
+    if (watched) Text("✓ Просмотрено", color = Color(0xFF9CE3AF),
+        style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
 private fun CinemaBrowseRow(
     film: CinemaTitle,
     favorite: Boolean,
+    watched: Boolean,
     onClick: () -> Unit,
     onFavorite: () -> Unit
 ) {
@@ -1003,6 +1021,7 @@ private fun CinemaBrowseRow(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 3, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(5.dp))
+                CinemaWatchedLabel(watched)
                 Text(film.genre, color = CinemaPurple,
                     style = MaterialTheme.typography.labelSmall)
                 Text(film.description, color = CinemaTextMuted,
@@ -1020,6 +1039,7 @@ private fun CinemaBrowseRow(
 @Composable
 private fun CinemaSeriesGroupRow(
     group: CinemaSeriesGroup,
+    watchedKeys: Set<String>,
     onClick: () -> Unit
 ) {
     Surface(
@@ -1052,7 +1072,9 @@ private fun CinemaSeriesGroupRow(
                     style = MaterialTheme.typography.bodySmall
                 )
                 Text(
-                    "Сезоны и серии",
+                    "Просмотрено из найденных: " +
+                        CinemaWatchPolicy.countWatched(group.items.map { it.key }, watchedKeys) +
+                        " / " + group.episodesCount,
                     color = CinemaTextMuted,
                     style = MaterialTheme.typography.labelMedium
                 )

@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -84,6 +87,8 @@ internal fun CinemaNativeInlinePlayer(
     title: String,
     sourceKey: String,
     streamUrl: String,
+    displayTitle: String = title,
+    episodeSubtitle: String? = null,
     pageUrl: String? = null,
     seriesShow: CinemaTvShow? = null,
     seriesSeason: Int = 1,
@@ -92,6 +97,10 @@ internal fun CinemaNativeInlinePlayer(
     seriesExpected: List<CinemaExpectedEpisode> = emptyList(),
     seriesGuideUrl: String? = null,
     seriesAuditMessage: String = "",
+    watchedKeys: Set<String> = emptySet(),
+    expanded: Boolean = true,
+    modifier: Modifier = Modifier,
+    onExpandedChange: (Boolean) -> Unit = {},
     onSeasonSelected: (Int) -> Unit = {},
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
@@ -160,9 +169,14 @@ internal fun CinemaNativeInlinePlayer(
             player.playWhenReady, player.playbackState, player.playerError != null
         ))
     }
+    var playbackRequested by remember(player) {
+        mutableStateOf(player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+    }
     DisposableEffect(player) {
         val wakeListener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                playbackRequested = player.playWhenReady &&
+                    player.playbackState != Player.STATE_ENDED && player.playerError == null
                 keepVideoScreenAwake = CinemaScreenAwakePolicy.shouldKeepScreenOn(
                     player.playWhenReady, player.playbackState, player.playerError != null
                 )
@@ -172,6 +186,14 @@ internal fun CinemaNativeInlinePlayer(
         onDispose {
             player.removeListener(wakeListener)
             keepVideoScreenAwake = false
+        }
+    }
+
+    fun recordWatched() {
+        if (player.playerError == null && CinemaWatchPolicy.isComplete(
+                player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED
+            )) {
+            CinemaLabSources.setWatched(context, sourceKey, true)
         }
     }
 
@@ -188,6 +210,9 @@ internal fun CinemaNativeInlinePlayer(
         preferences.registerOnSharedPreferenceChangeListener(eqListener)
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_ENDED) recordWatched()
+            }
             override fun onPlayerError(error: PlaybackException) {
                 val message = error.cause?.message ?: error.message.orEmpty()
                 errorText = if (message.contains("Response code: 403") ||
@@ -199,6 +224,7 @@ internal fun CinemaNativeInlinePlayer(
         }
         player.addListener(listener)
         onDispose {
+            recordWatched()
             CinemaLabSources.saveProgress(context, sourceKey,
                 player.currentPosition.coerceAtLeast(0L))
             preferences.unregisterOnSharedPreferenceChangeListener(eqListener)
@@ -243,13 +269,16 @@ internal fun CinemaNativeInlinePlayer(
         collapseVideo()
         onClose()
     }
-    BackHandler(enabled = fullScreen) { collapseVideo() }
+    BackHandler(enabled = fullScreen || expanded) {
+        if (fullScreen) collapseVideo() else onExpandedChange(false)
+    }
 
     LaunchedEffect(player) {
         while (true) {
             delay(2400)
             position = player.currentPosition.coerceAtLeast(0L)
             CinemaLabSources.saveProgress(context, sourceKey, position)
+            if (player.isPlaying || player.playbackState == Player.STATE_ENDED) recordWatched()
         }
     }
 
@@ -452,12 +481,23 @@ internal fun CinemaNativeInlinePlayer(
     }
 
     @Composable
+    fun VideoHeading(modifier: Modifier = Modifier) {
+        Column(modifier) {
+            Text(displayTitle, color = Color.White,
+                style = MaterialTheme.typography.titleMedium, maxLines = 3)
+            episodeSubtitle?.let {
+                Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
+            }
+        }
+    }
+
+    @Composable
     fun VideoControls(modifier: Modifier) {
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(title, color = Color.White,
-                    style = MaterialTheme.typography.titleSmall,
-                    maxLines = 1, modifier = Modifier.weight(1f))
+            VideoHeading(Modifier.fillMaxWidth().padding(horizontal = 5.dp))
+            Row(verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 if (seriesShow != null) {
                     IconButton(onClick = { seriesOpen = true }) {
                         Icon(Icons.Filled.List, "Сезоны и серии", tint = Color.White)
@@ -522,8 +562,49 @@ internal fun CinemaNativeInlinePlayer(
     if (!fullScreen) {
         Surface(color = Color(0xFF11131D),
             shape = RoundedCornerShape(17.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-        ) { VideoControls(Modifier.padding(7.dp)) }
+            modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp)
+        ) {
+            if (expanded) {
+                Column(Modifier.fillMaxSize()) {
+                    TextButton(onClick = { onExpandedChange(false) },
+                        modifier = Modifier.padding(horizontal = 7.dp)) {
+                        Icon(Icons.Filled.ArrowBack, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("К каталогу")
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        VideoControls(Modifier.padding(7.dp))
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { onExpandedChange(true) }
+                        .padding(vertical = 7.dp, horizontal = 5.dp)) {
+                        Text(displayTitle, color = Color.White, maxLines = 1,
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(episodeSubtitle ?: "Открыть плеер", color = Color(0xFFBCA2FF),
+                            maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(onClick = {
+                        if (playbackRequested) player.pause()
+                        else {
+                            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                            player.play()
+                        }
+                    }) {
+                        Icon(if (playbackRequested) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playbackRequested) "Пауза видео" else "Продолжить видео", tint = Color.White)
+                    }
+                    IconButton(onClick = { onExpandedChange(true) }) {
+                        Icon(Icons.Filled.Fullscreen, "Открыть плеер", tint = Color.White)
+                    }
+                    IconButton(onClick = ::closeVideo) {
+                        Icon(Icons.Filled.Close, "Закрыть плеер", tint = Color.White)
+                    }
+                }
+            }
+        }
     }
 
     if (fullScreen) {
@@ -548,9 +629,12 @@ internal fun CinemaNativeInlinePlayer(
                     controllerVisible = it
                 }
                 if (controllerVisible || qualityOpen || audioOpen || seriesOpen) {
+                    Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                        .background(Color.Black.copy(alpha = 0.65f))
+                        .padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    VideoHeading(Modifier.fillMaxWidth())
                     Row(
-                        modifier = Modifier.align(Alignment.TopEnd)
-                            .padding(top = 8.dp, end = 12.dp),
+                        modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (seriesShow != null) {
@@ -595,6 +679,7 @@ internal fun CinemaNativeInlinePlayer(
                             Icon(Icons.Filled.Close, "Закрыть видео",
                                 tint = Color.White)
                         }
+                    }
                     }
                 }
             }
@@ -733,6 +818,7 @@ internal fun CinemaNativeInlinePlayer(
             expected = seriesExpected,
             guideUrl = seriesGuideUrl,
             auditMessage = seriesAuditMessage,
+            watchedKeys = watchedKeys,
             immersive = fullScreen,
             onSeason = onSeasonSelected,
             onEpisode = { episode ->
@@ -753,6 +839,7 @@ private fun CinemaPlayerSeasonsDialog(
     expected: List<CinemaExpectedEpisode>,
     guideUrl: String?,
     auditMessage: String,
+    watchedKeys: Set<String>,
     immersive: Boolean,
     onSeason: (Int) -> Unit,
     onEpisode: (CinemaTitle) -> Unit,
@@ -765,9 +852,8 @@ private fun CinemaPlayerSeasonsDialog(
     val inferred = CinemaEpisodeAudit.coverage(null, season, episodes).expected
     val expectedIndex = if (authoritative) expected else inferred
     val missing = expectedIndex.map { it.number }.filterNot { it in known }
-    val displayed: List<Pair<Int, CinemaTitle?>> =
-        (episodes.map { (it.episodeNumber ?: Int.MAX_VALUE) to (it as CinemaTitle?) } +
-            missing.map { it to null }).sortedBy { it.first }
+    val episodeGroups = CinemaEpisodeVariantsPolicy.group(episodes, season)
+    val displayed = CinemaEpisodeVariantsPolicy.rows(episodes, season, missing)
     LaunchedEffect(season) { listState.scrollToItem(0) }
     Dialog(onDismissRequest = onDismiss) {
         val dialogView = LocalView.current
@@ -804,6 +890,10 @@ private fun CinemaPlayerSeasonsDialog(
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                Text("Просмотрено из найденных: " +
+                    CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                    " / " + episodeGroups.count { it.number != null },
+                    color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
                 Text(
                     if (authoritative) {
                         "По TVmaze: " + expected.size +
@@ -835,71 +925,8 @@ private fun CinemaPlayerSeasonsDialog(
                     modifier = Modifier.heightIn(max = 355.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(displayed) { (number, item) ->
-                        if (item == null) {
-                            Surface(
-                                modifier = Modifier.fillMaxWidth(),
-                                color = Color(0xFF303648),
-                                shape = RoundedCornerShape(12.dp)
-                            ) {
-                                Text(
-                                    "Серия " + number + " · " + if (loading)
-                                        "идёт поиск"
-                                    else "не найдена в подключённых источниках",
-                                    modifier = Modifier.padding(12.dp),
-                                    color = Color.LightGray
-                                )
-                            }
-                        } else Surface(
-                            modifier = Modifier.fillMaxWidth()
-                                .clickable { onEpisode(item) },
-                            color = Color(0xFF303648),
-                            shape = RoundedCornerShape(12.dp)
-                        ) {
-                            Row(
-                                Modifier.padding(8.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    Modifier.width(94.dp).height(63.dp)
-                                        .background(Color(0xFF414052)),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    if (!item.poster.isNullOrBlank()) {
-                                        Image(
-                                            painter = rememberAsyncImagePainter(item.poster),
-                                            contentDescription = null,
-                                            modifier = Modifier.fillMaxSize(),
-                                            contentScale = ContentScale.Crop
-                                        )
-                                    } else {
-                                        Icon(Icons.Filled.List,
-                                            contentDescription = null,
-                                            tint = Color(0xFFBCA2FF))
-                                    }
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(Modifier.weight(1f)) {
-                                    Text(
-                                        "Сезон " + (item.seasonNumber ?: season) +
-                                            " · Серия " +
-                                            (item.episodeNumber?.toString() ?: "—"),
-                                        color = Color(0xFFBCA2FF),
-                                        style = MaterialTheme.typography.labelSmall
-                                    )
-                                    Text(
-                                        item.title, color = Color.White,
-                                        maxLines = 2,
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
-                                Icon(
-                                    Icons.Filled.List,
-                                    contentDescription = "Выбрать серию",
-                                    tint = Color.White
-                                )
-                            }
-                        }
+                    items(displayed, key = { it.key }) { episode ->
+                        CinemaEpisodeVariantCard(episode, watchedKeys, loading, onEpisode)
                     }
                 }
             }
