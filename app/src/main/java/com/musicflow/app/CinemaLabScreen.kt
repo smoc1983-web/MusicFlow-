@@ -81,6 +81,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var seriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var activeSeriesGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
     var playing by remember { mutableStateOf<Pair<CinemaTitle, String>?>(null) }
+    var playerExpanded by remember { mutableStateOf(false) }
     var playerShow by remember { mutableStateOf<CinemaTvShow?>(null) }
     var playerSeriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var playerGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
@@ -297,6 +298,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
         playerSeason = item.seasonNumber ?: season
         playerError = null
         details = null
+        playerExpanded = true
         playing = item to uri
     }
 
@@ -327,6 +329,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 if (uri != null && CinemaLabSources.isSafeHttps(uri)) {
                     CinemaLabSources.markRecent(context, resolved.key)
                     playerSeason = resolved.seasonNumber ?: playerSeason
+                    playerExpanded = true
                     playing = resolved to uri
                 } else {
                     playerError = resolved.playbackDiagnostic
@@ -465,24 +468,12 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
         searching = searchBusy && query.trim().length >= 2
     )
 
-    Column(modifier.fillMaxWidth().background(CinemaDark)) {
-        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 10.dp),
-            verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("Кино", style = MaterialTheme.typography.headlineMedium,
-                    color = Color.White, fontWeight = FontWeight.Bold)
-                Text("Фильмы • Сериалы • Подборки",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = CinemaTextMuted)
-            }
-            IconButton(onClick = { refresh++ }) {
-                Icon(Icons.Filled.Refresh, "Обновить каталог", tint = CinemaPurple)
-            }
-            TextButton(onClick = { addDialog = true }) {
-                Icon(Icons.Filled.Add, null, tint = CinemaPurple)
-                Text("Источник", color = CinemaPurple)
-            }
-        }
+    // Remember the scroll state outside the visibility branch so returning
+    // from a video restores the same catalogue position and query.
+    val catalogListState = key(catalogScrollIdentity) { rememberLazyListState() }
+    CinemaPlayerCatalogLayout(modifier.fillMaxWidth().background(CinemaDark),
+        playerExpanded = playing != null && playerExpanded,
+        player = {
         playing?.let { (item, url) ->
             CinemaNativeInlinePlayer(
                 title = item.title,
@@ -500,9 +491,13 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 seriesGuideUrl = playerSeriesLookup?.guide?.url,
                 seriesAuditMessage = playerAuditMessage,
                 watchedKeys = watchedKeys,
+                expanded = playerExpanded,
+                modifier = if (playerExpanded) Modifier.weight(1f) else Modifier,
+                onExpandedChange = { playerExpanded = it },
                 onSeasonSelected = { playerSeason = it },
                 onEpisodeSelected = ::choosePlayerEpisode,
                 onClose = {
+                    playerExpanded = false
                     playing = null
                     playerShow = null
                     playerGroup = null
@@ -510,9 +505,36 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                     playerError = null
                 }
             )
-            playerError?.let { message ->
+            if (playerExpanded) playerError?.let { message ->
                 Text(message, color = Color(0xFFFFB4B4),
                     modifier = Modifier.padding(horizontal = 15.dp))
+            }
+        }
+        },
+        catalog = {
+        LazyColumn(
+            state = catalogListState,
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+            contentPadding = PaddingValues(start = 13.dp, end = 13.dp, bottom = 25.dp, top = 7.dp)
+        ) {
+            item(key = "catalog-header") {
+                Column(Modifier.fillMaxWidth()) {
+        Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 10.dp, top = 10.dp),
+            verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Кино", style = MaterialTheme.typography.headlineMedium,
+                    color = Color.White, fontWeight = FontWeight.Bold)
+                Text("Фильмы • Сериалы • Подборки",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = CinemaTextMuted)
+            }
+            IconButton(onClick = { refresh++ }) {
+                Icon(Icons.Filled.Refresh, "Обновить каталог", tint = CinemaPurple)
+            }
+            TextButton(onClick = { addDialog = true }) {
+                Icon(Icons.Filled.Add, null, tint = CinemaPurple)
+                Text("Источник", color = CinemaPurple)
             }
         }
         OutlinedTextField(
@@ -572,17 +594,8 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 5.dp),
             style = MaterialTheme.typography.bodySmall, color = Color(0xFFFFB4B4)) }
 
-        // A fresh LazyListState is created before first layout for each new
-        // query, section, source or empty→loaded phase. Unchanged keys preserve
-        // the user's position during ordinary pagination/scrolling.
-        key(catalogScrollIdentity) {
-        val catalogListState = rememberLazyListState()
-        LazyColumn(
-            state = catalogListState,
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(start = 13.dp, end = 13.dp, bottom = 25.dp, top = 7.dp)
-        ) {
+                }
+            }
             val genreTab = when (section) {
                 "Жанры" -> "По жанрам"
                 "По годам" -> "По годам"
@@ -701,7 +714,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
             }
         }
         }
-    }
+    )
 
     details?.let { current ->
         Dialog(

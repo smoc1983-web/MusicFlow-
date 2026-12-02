@@ -24,6 +24,9 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.FolderOpen
@@ -95,6 +98,9 @@ internal fun CinemaNativeInlinePlayer(
     seriesGuideUrl: String? = null,
     seriesAuditMessage: String = "",
     watchedKeys: Set<String> = emptySet(),
+    expanded: Boolean = true,
+    modifier: Modifier = Modifier,
+    onExpandedChange: (Boolean) -> Unit = {},
     onSeasonSelected: (Int) -> Unit = {},
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
@@ -163,9 +169,14 @@ internal fun CinemaNativeInlinePlayer(
             player.playWhenReady, player.playbackState, player.playerError != null
         ))
     }
+    var playbackRequested by remember(player) {
+        mutableStateOf(player.playWhenReady && player.playbackState != Player.STATE_ENDED)
+    }
     DisposableEffect(player) {
         val wakeListener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                playbackRequested = player.playWhenReady &&
+                    player.playbackState != Player.STATE_ENDED && player.playerError == null
                 keepVideoScreenAwake = CinemaScreenAwakePolicy.shouldKeepScreenOn(
                     player.playWhenReady, player.playbackState, player.playerError != null
                 )
@@ -258,7 +269,9 @@ internal fun CinemaNativeInlinePlayer(
         collapseVideo()
         onClose()
     }
-    BackHandler(enabled = fullScreen) { collapseVideo() }
+    BackHandler(enabled = fullScreen || expanded) {
+        if (fullScreen) collapseVideo() else onExpandedChange(false)
+    }
 
     LaunchedEffect(player) {
         while (true) {
@@ -483,7 +496,8 @@ internal fun CinemaNativeInlinePlayer(
         Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             VideoHeading(Modifier.fillMaxWidth().padding(horizontal = 5.dp))
             Row(verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
                 if (seriesShow != null) {
                     IconButton(onClick = { seriesOpen = true }) {
                         Icon(Icons.Filled.List, "Сезоны и серии", tint = Color.White)
@@ -548,8 +562,49 @@ internal fun CinemaNativeInlinePlayer(
     if (!fullScreen) {
         Surface(color = Color(0xFF11131D),
             shape = RoundedCornerShape(17.dp),
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp)
-        ) { VideoControls(Modifier.padding(7.dp)) }
+            modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp)
+        ) {
+            if (expanded) {
+                Column(Modifier.fillMaxSize()) {
+                    TextButton(onClick = { onExpandedChange(false) },
+                        modifier = Modifier.padding(horizontal = 7.dp)) {
+                        Icon(Icons.Filled.ArrowBack, null)
+                        Spacer(Modifier.width(6.dp))
+                        Text("К каталогу")
+                    }
+                    Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+                        VideoControls(Modifier.padding(7.dp))
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).clickable { onExpandedChange(true) }
+                        .padding(vertical = 7.dp, horizontal = 5.dp)) {
+                        Text(displayTitle, color = Color.White, maxLines = 1,
+                            style = MaterialTheme.typography.titleSmall)
+                        Text(episodeSubtitle ?: "Открыть плеер", color = Color(0xFFBCA2FF),
+                            maxLines = 1, style = MaterialTheme.typography.labelSmall)
+                    }
+                    IconButton(onClick = {
+                        if (playbackRequested) player.pause()
+                        else {
+                            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                            player.play()
+                        }
+                    }) {
+                        Icon(if (playbackRequested) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            if (playbackRequested) "Пауза видео" else "Продолжить видео", tint = Color.White)
+                    }
+                    IconButton(onClick = { onExpandedChange(true) }) {
+                        Icon(Icons.Filled.Fullscreen, "Открыть плеер", tint = Color.White)
+                    }
+                    IconButton(onClick = ::closeVideo) {
+                        Icon(Icons.Filled.Close, "Закрыть плеер", tint = Color.White)
+                    }
+                }
+            }
+        }
     }
 
     if (fullScreen) {
