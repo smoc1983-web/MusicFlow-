@@ -70,8 +70,6 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var searchBusy by remember { mutableStateOf(false) }
     var selectedSource by remember { mutableStateOf("all") }
     var addDialog by remember { mutableStateOf(false) }
-    var torrentLab by remember { mutableStateOf(false) }
-    var torrentWarning by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<CinemaTitle?>(null) }
     var detailsBusy by remember { mutableStateOf(false) }
     var detailsError by remember { mutableStateOf<String?>(null) }
@@ -539,17 +537,6 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 Text("Источник", color = CinemaPurple)
             }
         }
-        OutlinedButton(onClick = {
-            if (TorrentPreferences.skipVpnWarning(context)) {
-                playing = null
-                playerExpanded = false
-                torrentLab = true
-            } else torrentWarning = true
-        }, modifier = Modifier.fillMaxWidth()) {
-            Icon(Icons.Filled.Movie, contentDescription = null)
-            Spacer(Modifier.width(8.dp))
-            Text("Торренты", color = CinemaPurple)
-        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(90) },
@@ -876,23 +863,6 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
-    }
-
-    if (torrentWarning) {
-        TorrentVpnWarning(
-            onCancel = { torrentWarning = false },
-            onRemember = { TorrentPreferences.setSkipVpnWarning(context, true) },
-            onContinue = {
-                torrentWarning = false
-                playing = null
-                playerExpanded = false
-                torrentLab = true
-            }
-        )
-    }
-
-    if (torrentLab) {
-        TorrentStreamLab(onDismiss = { torrentLab = false })
     }
 
     if (addDialog) {

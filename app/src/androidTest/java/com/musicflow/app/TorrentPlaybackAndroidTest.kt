@@ -293,6 +293,16 @@ class TorrentPlaybackAndroidTest {
                 }
             }
             assertTrue(tracker.requestCount > 0)
+            // Use the real activity pending intent of the service's MediaSession.
+            val returnIntent = main { controller.sessionActivity }
+            assertNotNull(returnIntent)
+            returnIntent!!.send()
+            assertTrue("Torrent mini-player must be reachable after media session return",
+                device.wait(androidx.test.uiautomator.Until.hasObject(
+                    androidx.test.uiautomator.By.desc("Открыть торрент-плеер")), 20000))
+            device.findObject(androidx.test.uiautomator.By.desc("Открыть торрент-плеер")).click()
+            assertTrue("Full torrent player must open", device.wait(
+                androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Музыка · Anacrolix")), 10000))
         } finally {
             future?.let { f -> main { androidx.media3.session.MediaController.releaseFuture(f) } }
             main { TorrentAudioPlayback.stop(context) }

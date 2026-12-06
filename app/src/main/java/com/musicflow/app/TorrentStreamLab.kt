@@ -3,7 +3,7 @@ package com.musicflow.app
 import android.net.Uri
 import android.os.Build
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Color
+import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
@@ -29,7 +29,7 @@ import java.io.ByteArrayOutputStream
 
 /** Media-only home and explicitly selected torrent file playback. */
 @Composable
-internal fun TorrentStreamLab(onDismiss: () -> Unit) {
+internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false) {
     val context = LocalContext.current
     var catalog by remember { mutableStateOf<TorrentCatalog?>(null) }
     var selected by remember { mutableStateOf<TorrentMediaFile?>(null) }
@@ -197,11 +197,16 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         }
     }
 
-    Dialog(onDismissRequest = {
-        if (showAudioPlayer && audioQueue != null) showAudioPlayer = false else if (selected != null) selected = null else if (catalog != null) { catalog = null; remote = null; input = null } else onDismiss()
-    }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF151923)) {
-            Column(Modifier.fillMaxSize().padding(12.dp)) {
+    fun back() {
+        if (showAudioPlayer && audioQueue != null) showAudioPlayer = false
+        else if (selected != null) selected = null
+        else if (catalog != null) { catalog = null; remote = null; input = null }
+        else onDismiss()
+    }
+    BackHandler(enabled = embedded) { back() }
+    @Composable fun Content() {
+        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     IconButton(onClick = { siteSearchOpen = true }, enabled = consent) {
@@ -256,7 +261,6 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                     @Composable
                     fun CommonHeader() {
                         DownloadStatus()
-                        if (playingAudio != null && consent) TextButton(onClick = { showAudioPlayer = true }) { Text("Открыть текущий аудиоплеер") }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             if (catalog != null) TextButton(onClick = {
@@ -275,7 +279,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                             state = fileScroll,
                             header = {
                                 CommonHeader()
-                                Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TorrentCover(list.coverEntry, modifier = Modifier.size(78.dp),
+                                        audio = list.files.firstOrNull()?.kind == TorrentMediaKind.AUDIO)
+                                    Spacer(Modifier.width(10.dp))
+                                    Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 3)
+                                }
                                 if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
                                     requestDownload(list, list.files)
                                 }) { Text("Скачать все медиафайлы") }
@@ -333,7 +342,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                             }
                         ) {
                             items(visible, key = { it.url }) { entry ->
-                                ListItem(headlineContent = { Text(entry.title) },
+                                ListItem(
+                                    leadingContent = { TorrentCover(entry, modifier = Modifier.width(72.dp)
+                                        .height(if (entry.kind == TorrentMediaKind.AUDIO) 72.dp else 100.dp)) },
+                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
+                                    modifier = Modifier.padding(vertical = 2.dp),
+                                    headlineContent = { Text(entry.title, style = MaterialTheme.typography.bodyMedium) },
                                     supportingContent = { Text("TORRENT · " +
                                         (if (entry.kind == TorrentMediaKind.VIDEO) "Видео" else "Музыка") +
                                         " · " + entry.size + " · Сиды/личи сайта: " + entry.swarm) },
@@ -354,9 +368,15 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                         }
                     }
                 }
+                if (!showAudioPlayer && playingAudio != null && active == null && consent) {
+                    TorrentAudioMiniPlayer(playingAudio, onExpand = { showAudioPlayer = true },
+                        onStop = { TorrentAudioPlayback.stop(context) })
+                }
             }
         }
     }
+    if (embedded) Box(modifier) { Content() }
+    else Dialog(onDismissRequest = ::back, properties = DialogProperties(usePlatformDefaultWidth = false)) { Content() }
 
     if (!consent) AlertDialog(
         onDismissRequest = onDismiss,

@@ -85,9 +85,11 @@ internal data class Track(
 class MainActivity : ComponentActivity() {
     private var controllerFuture: ListenableFuture<MediaController>? = null
     private val playerState = mutableStateOf<MediaController?>(null)
+    private var torrentReturn by mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (intent.action == OPEN_TORRENT_AUDIO) torrentReturn++
         AppDiagnostics.initialize(this)
         // Erase credentials used by the retired provider; this release does
         // not retain account tokens or related Android Keystore entries.
@@ -170,6 +172,7 @@ class MainActivity : ComponentActivity() {
                         Box(Modifier.fillMaxSize()) {
                         MusicScreen(
                             player = playerState.value,
+                            torrentReturn = torrentReturn,
                             saved = { loadFavorites() },
                             save = { saveFavorites(it) },
                             themeStyle = themeStyle,
@@ -186,6 +189,12 @@ class MainActivity : ComponentActivity() {
                 }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.action == OPEN_TORRENT_AUDIO) torrentReturn++
     }
 
     override fun onResume() {
@@ -259,6 +268,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MusicScreen(
     player: MediaController?,
+    torrentReturn: Int,
     saved: () -> List<Track>,
     save: (List<Track>) -> Unit,
     themeStyle: MusicFlowStyle,
@@ -283,6 +293,12 @@ private fun MusicScreen(
     // Unified MusicFlow opens the usual music home. Cinema TEST v12 is available as "Кино".
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var sectionMenu by remember { mutableStateOf(false) }
+    var torrentWarning by remember { mutableStateOf(false) }
+    val torrentQueue by TorrentAudioPlayback.queue.collectAsState()
+    fun openTorrent() {
+        if (torrentQueue != null || TorrentPreferences.skipVpnWarning(context)) tab = 9
+        else torrentWarning = true
+    }
     var showAppearanceMenu by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
@@ -300,6 +316,9 @@ private fun MusicScreen(
     var trackArtist by remember { mutableStateOf("") }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
+    LaunchedEffect(torrentReturn) {
+        if (torrentReturn > 0) { tab = 0; expandedPlayer = false }
+    }
 
     fun fetch(query: String = "") {
         val requested = query.trim()
@@ -665,17 +684,13 @@ private fun MusicScreen(
     // Insets belong to the whole screen, including header actions and floating TV.
     Box(
         Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(
-                listOf(palette.gradientTop, palette.background, palette.gradientBottom)
-            ))
+            .background(palette.background)
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
     Column(
         Modifier.fillMaxSize()
-            .background(palette.background.copy(
-                alpha = if (palette.isLight) 0.58f else 0.64f
-            ))
+            .background(palette.background)
             .padding(horizontal = 12.dp)
     ) {
         Spacer(Modifier.height(10.dp))
@@ -748,6 +763,7 @@ private fun MusicScreen(
                         3 -> "ТВ"
                         7 -> "Кино"
                         8 -> "Загрузки"
+                        9 -> "Торренты"
                         6 -> "Радио"
                         5 -> "История"
                         else -> "Музыка"
@@ -761,9 +777,7 @@ private fun MusicScreen(
                     modifier = Modifier.musicFlowMenuSurface(palette),
                     containerColor = palette.surface,
                     shadowElevation = 14.dp) {
-                    listOf(0 to "Музыка", 2 to "Избранное", 6 to "Радио",
-                        5 to "История", 3 to "ТВ", 7 to "Кино",
-                        8 to "Загрузки")
+                    listOf(2 to "Избранное", 5 to "История", 8 to "Загрузки")
                         .forEach { (index, label) ->
                             DropdownMenuItem(text = { Text(label) },
                                 onClick = {
@@ -797,6 +811,8 @@ private fun MusicScreen(
             RuVideoHubTvScreen(player = player, modifier = Modifier.weight(1f))
         } else if (tab == 7) {
             CinemaLabScreen(modifier = Modifier.weight(1f))
+        } else if (tab == 9) {
+            TorrentStreamLab(onDismiss = { tab = 0 }, modifier = Modifier.weight(1f), embedded = true)
         } else if (tab == 8) {
             VideoDownloadsScreen(
                 modifier = Modifier.weight(1f)
@@ -983,7 +999,13 @@ private fun MusicScreen(
             }
         }
         }
-        if (trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
+        val currentTorrent = torrentQueue
+        if (currentTorrent != null && tab != 9) {
+            TorrentAudioMiniPlayer(currentTorrent, onExpand = { tab = 9 },
+                onStop = { TorrentAudioPlayback.stop(context) })
+            Spacer(Modifier.height(4.dp))
+        }
+        if (currentTorrent == null && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
             val miniCover by rememberCoverArt(trackArtist, trackTitle, currentArtwork)
             val isRadio = currentMediaId.startsWith("radio:")
             val radioCover by produceState<String?>(currentArtwork, currentMediaId, currentArtwork) {
@@ -1159,7 +1181,15 @@ private fun MusicScreen(
             }
             Spacer(Modifier.height(4.dp))
         }
+        MusicFlowPrimaryNavigation(tab, onSelect = { next ->
+            if (next == 9) openTorrent() else tab = next
+        })
     }
+    if (torrentWarning) TorrentVpnWarning(
+        onCancel = { torrentWarning = false },
+        onRemember = { TorrentPreferences.setSkipVpnWarning(context, true) },
+        onContinue = { torrentWarning = false; tab = 9 }
+    )
     // Floating TV controls do not occupy list height. Channel rows scroll below.
     if (currentMediaId.startsWith("ruvideo:") && player != null) {
         TvMiniPlayer(

@@ -8,7 +8,7 @@ import androidx.compose.ui.graphics.Color
  * values are accepted exclusively at this boundary and migrated on next launch.
  */
 internal enum class MusicFlowStyle(val title: String, val subtitle: String) {
-    OBSIDIAN_GLASS("Obsidian Glass", "Чёрное стекло · фиолетовое свечение"),
+    OBSIDIAN_GLASS("Obsidian", "Тёмный · фиолетовые и голубые акценты"),
     ARCTIC_CRYSTAL("Arctic Crystal", "Ледяное стекло · серебро и голубой"),
     PEARL_VISION("Pearl Vision", "Светлый перламутр · пастельные блики"),
     EMERALD_FLOW("Emerald Flow", "Изумрудное стекло · бирюзовое свечение"),
@@ -43,13 +43,13 @@ internal data class MusicFlowPalette(
 /** Native translucent surfaces: no wallpaper images or proprietary blur shaders. */
 internal fun musicFlowPalette(style: MusicFlowStyle): MusicFlowPalette = when (style) {
     MusicFlowStyle.OBSIDIAN_GLASS -> MusicFlowPalette(
-        background = Color(0xFF06040C),
-        surface = Color(0xB3231B35),
-        accent = Color(0xFFC29AFF),
-        foreground = Color(0xFFFAF6FF),
-        muted = Color(0xFFC9BBD9),
-        gradientTop = Color(0xFF251637),
-        gradientBottom = Color(0xFF04030A)
+        background = Color(0xFF10131D),
+        surface = Color(0xFF202638),
+        accent = Color(0xFFB29AFF),
+        foreground = Color(0xFFF5F6FF),
+        muted = Color(0xFFB7C2D9),
+        gradientTop = Color(0xFF202638),
+        gradientBottom = Color(0xFF10131D)
     )
     MusicFlowStyle.ARCTIC_CRYSTAL -> MusicFlowPalette(
         background = Color(0xFF071420),

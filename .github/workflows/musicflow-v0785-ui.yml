@@ -1,0 +1,176 @@
+name: MusicFlow 0.7.85 torrent streaming proof
+on:
+  push:
+    branches: [dev/musicflow-ui-v0785]
+    paths:
+      - 'app/**'
+      - 'torrent-engine/**'
+      - 'scripts/check-torrent-elf.py'
+      - 'scripts/check-musicflow-apk-size.py'
+      - 'scripts/test-torrent-engine-android.sh'
+      - 'scripts/collect-go-license-evidence.py'
+      - 'scripts/collect-linked-license-notices.py'
+      - 'scripts/test-linked-license-notices.py'
+      - '.github/workflows/musicflow-v0785-ui.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - name: Test license gate before native compilation
+        run: python3 scripts/test-linked-license-notices.py
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure preinstalled Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          fi
+          test -x "$manager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$(dirname "$manager")" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          test -d "$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.x'
+          cache: false
+      - name: Build independent Anacrolix Android engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          cd torrent-engine
+          go mod tidy
+          test "$(go list -m -f '{{.Version}}' github.com/go-llsqlite/adapter)" = "v0.0.0-20241003145527-dc5cf169267a"
+          test -f "$(go list -m -f '{{.Dir}}' github.com/go-llsqlite/adapter)/LICENSE"
+          go get golang.org/x/mobile/bind@v0.0.0-20261117202452-47699113848a
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
+          # Binding tools can upgrade transitive module versions after tidy.
+          go mod download all
+          go test -mod=mod -tags=purego ./...
+          go mod verify
+          export GOFLAGS="-mod=mod"
+          mkdir -p ../app/libs
+          gomobile bind -tags=purego -ldflags="-s -w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" -target=android/arm64,android/amd64 -androidapi=26 -o ../app/libs/mfengine.aar .
+          unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/arm64-v8a/libgojni.so
+          unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/x86_64/libgojni.so
+          # Go JNI links against the NDK C++ runtime. Package the matching
+          # runtime for both TEST ABIs instead of relying on the device.
+          sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          test -x "$strip"
+          for pair in "arm64-v8a:aarch64-linux-android" "x86_64:x86_64-linux-android"; do
+            abi="${pair%%:*}"
+            triple="${pair#*:}"
+            mkdir -p "../app/src/debug/jniLibs/$abi"
+            install -m 644 "$sysroot/$triple/libc++_shared.so" "../app/src/debug/jniLibs/$abi/libc++_shared.so"
+            "$strip" --strip-unneeded "../app/src/debug/jniLibs/$abi/libc++_shared.so"
+            stat -c "%n %s bytes" "../app/src/debug/jniLibs/$abi/libc++_shared.so"
+          done
+          go mod verify
+          go list -m all > ../app/libs/mfengine-dependencies.txt
+          cp go.mod ../app/libs/mfengine-go.mod
+          cp go.sum ../app/libs/mfengine-go.sum
+          go list -m -json all > ../app/libs/mfengine-modules.json
+          python3 ../scripts/collect-go-license-evidence.py ../app/libs/mfengine-modules.json ../app/libs/mfengine-license-evidence
+          cp NOTICE.md ../app/libs/mfengine-license-evidence/NOTICE.md
+          for abi in arm64-v8a x86_64; do
+            unzip -p ../app/libs/mfengine.aar "jni/$abi/libgojni.so" > "/tmp/mfengine-$abi.so"
+            go version -m "/tmp/mfengine-$abi.so" > "../app/libs/mfengine-license-evidence/linked-$abi.txt"
+          done
+          python3 ../scripts/collect-linked-license-notices.py ../app/libs/mfengine-license-evidence ../app/src/debug/assets/third_party/torrent-engine
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Generate original synthetic media fixtures
+        run: |
+          set -euo pipefail
+          mkdir -p app/src/androidTest/assets/torrent-fixtures
+          command -v ffmpeg || { sudo apt-get update -qq && sudo apt-get install -y ffmpeg; }
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=480x270:rate=24 -t 60 -c:v libx264 -preset ultrafast -b:v 1000k -pix_fmt yuv420p -movflags +faststart -an app/src/androidTest/assets/torrent-fixtures/video.mp4
+          ffmpeg -hide_banner -loglevel error -f lavfi -i sine=frequency=440:sample_rate=44100 -t 90 -c:a pcm_s16le app/src/androidTest/assets/torrent-fixtures/audio.wav
+          ffmpeg -hide_banner -loglevel error -f lavfi -i testsrc2=size=1280x720:rate=24 -t 120 -c:v libx264 -preset ultrafast -b:v 2200k -pix_fmt yuv420p -an app/src/androidTest/assets/torrent-fixtures/video.mkv
+          test "$(stat -c %s app/src/androidTest/assets/torrent-fixtures/video.mkv)" -gt 25165824
+      - name: Kotlin regression and Android compile
+        run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Check APK and both native ABIs
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview.dev' versionCode='785' versionName='0.7.85-dev'"
+          unzip -Z1 "$apk" > /tmp/musicflow-apk-entries.txt
+          if grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so$' /tmp/musicflow-apk-entries.txt; then
+            echo "Legacy torrent library still packaged"; exit 1
+          fi
+          gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/musicflow-runtime-dependencies.txt
+          if grep -F 'org.libtorrent4j:' /tmp/musicflow-runtime-dependencies.txt; then
+            echo "Legacy torrent dependency still present"; exit 1
+          fi
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgojni.so
+          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libgojni.so
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libc++_shared.so
+          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libc++_shared.so
+          unzip -Z1 "$apk" | grep -Fx assets/third_party/torrent-engine/linked-modules.json
+          python3 scripts/check-musicflow-apk-size.py "$apk" | tee app/libs/mfengine-apk-size.txt
+          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
+          for abi in arm64-v8a x86_64; do
+            for lib in libgojni.so libc++_shared.so; do
+              unzip -p "$apk" "lib/$abi/$lib" > "/tmp/$abi-$lib"
+              "$readelf" -d "/tmp/$abi-$lib"
+              "$readelf" -lW "/tmp/$abi-$lib"
+              python3 scripts/check-torrent-elf.py "/tmp/$abi-$lib"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-0.7.85-TEST-preflight
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            app/build/test-results/testDebugUnitTest/
+            app/libs/mfengine-dependencies.txt
+            app/libs/mfengine-go.mod
+            app/libs/mfengine-go.sum
+            app/libs/mfengine-apk-size.txt
+            app/libs/mfengine-license-evidence/
+          if-no-files-found: error
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Required Anacrolix regression including background and scroll
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-boot-timeout: 600
+          script: bash scripts/test-torrent-engine-android.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: MusicFlow-0.7.85-torrent-android-results
+          path: |
+            app/build/outputs/androidTest-results/connected/
+            app/build/reports/androidTests/connected/
+            app/build/torrent-engine-comparison/
+          if-no-files-found: warn
