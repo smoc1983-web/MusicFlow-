@@ -35,6 +35,7 @@ android {
             // First-stage selective shrink: preserve every non-icon class/member and all JNI names.
             isMinifyEnabled = true
             proguardFiles("proguard-test-compact.pro")
+            testProguardFiles("proguard-android-test-compact.pro")
             // Unit/connected test runs use the same compact DEX as the phone APK.
             if (providers.gradleProperty("musicflowTestArm64").orNull == "true") {
                 ndk { abiFilters.add("arm64-v8a") }
