@@ -121,7 +121,8 @@ class TorrentPlaybackAndroidTest {
             val active: TorrentMediaSession = if (go) GoTorrentPlaybackSession.start(context.cacheDir,
                 catalog, catalog.files.single(), localOnly = true, downloadLimit = limit)
             else TorrentPlaybackSession.start(context.cacheDir, catalog, catalog.files.single(),
-                if (viaTracker) emptyList() else listOf(TcpEndpoint("127.0.0.1", seedPort.get())), true, limit)
+                if (viaTracker) emptyList() else listOf(TcpEndpoint("127.0.0.1", seedPort.get())),
+                true, limit, fixtureTracker = tracker?.let { "http://127.0.0.1:" + it.port + "/announce" })
             session = active
             instrumentation.runOnMainSync {
                 player = ExoPlayer.Builder(context)

@@ -162,9 +162,12 @@ internal class TorrentPlaybackSession private constructor(
         fun start(
             cacheRoot: File, catalog: TorrentCatalog, media: TorrentMediaFile,
             peers: List<TcpEndpoint> = emptyList(), localOnly: Boolean = false,
-            downloadLimit: Int = 0
+            downloadLimit: Int = 0,
+            fixtureTracker: String? = null
         ): TorrentPlaybackSession {
             require(media in catalog.files)
+            require(fixtureTracker == null || (localOnly && peers.isEmpty() &&
+                fixtureTracker.matches(Regex("http://127[.]0[.]0[.]1:[0-9]{1,5}/announce"))))
             require(cacheRoot.usableSpace > media.size + 64L * 1024 * 1024) { "Недостаточно места для временного буфера" }
             val root = File.createTempFile("torrent-", ".tmp", cacheRoot)
             check(root.delete() && root.mkdir())
@@ -205,7 +208,12 @@ internal class TorrentPlaybackSession private constructor(
                 active.unsetFlags(TorrentFlags.AUTO_MANAGED)
                 active.resume()
                 if (localOnly && peers.isEmpty()) {
-                    android.util.Log.i("TorrentProof", "legacy tracker count=" + active.trackers().size)
+                    val before = active.trackers().size
+                    if (fixtureTracker != null && active.trackers().none { it.url() == fixtureTracker }) {
+                        active.addTracker(AnnounceEntry(fixtureTracker))
+                    }
+                    android.util.Log.i("TorrentProof", "legacy tracker count before=" + before +
+                        " after=" + active.trackers().size)
                     active.forceReannounce()
                 }
                 return TorrentPlaybackSession(manager, active, root, catalog, media)
