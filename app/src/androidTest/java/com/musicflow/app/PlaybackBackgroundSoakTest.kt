@@ -94,9 +94,9 @@ class PlaybackBackgroundSoakTest {
         val future = main { MediaController.Builder(app, token).buildAsync() }
         try {
             val controller = future.get(30L, TimeUnit.SECONDS)
-            instrumentation.startActivitySync(Intent(app, MainActivity::class.java).apply {
+            val activity = instrumentation.startActivitySync(Intent(app, MainActivity::class.java).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            })
+            }) as MainActivity
             main {
                 controller.setMediaItem(MediaItem.Builder()
                     .setMediaId(testMediaId)
@@ -107,12 +107,12 @@ class PlaybackBackgroundSoakTest {
             }
             assertTrue("Media3 player never reached playing state",
                 waitFor(30_000L) { main { controller.isPlaying } })
-            assertTrue("Failed to move MusicFlow into background",
-                UiDevice.getInstance(instrumentation).pressHome())
             val device = UiDevice.getInstance(instrumentation)
+            moveActivityToBackground(activity, instrumentation, device)
             val backgroundStartedAt = SystemClock.elapsedRealtime()
             device.sleep() // Real display-off test; Media3 must hold the wake lock.
             try {
+                verifyDisplayOff(app)
                 Thread.sleep(130_000L) // real wall-clock; 6-hour synthetic test is separate
             } finally {
                 device.wakeUp()

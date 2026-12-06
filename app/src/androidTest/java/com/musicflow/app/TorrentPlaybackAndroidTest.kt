@@ -237,8 +237,8 @@ class TorrentPlaybackAndroidTest {
             seeder = fixture
             seedPort.set(fixture.port().toInt())
             TorrentPreferences.setConsent(context,true)
-            instrumentation.startActivitySync(android.content.Intent(context, MainActivity::class.java)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            val activity = instrumentation.startActivitySync(android.content.Intent(context, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)) as MainActivity
             main { TorrentAudioPlayback.start(context,catalog,catalog.files.first(),localOnly=true) }
             // Verify playback/notification BEFORE binding a controller, to avoid hiding
             // an unregistered MediaSessionService behind a test-only controller connection.
@@ -264,9 +264,12 @@ class TorrentPlaybackAndroidTest {
             val controller = connected.get(30,java.util.concurrent.TimeUnit.SECONDS)
             assertTrue(main { controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) })
             val before = main { controller.currentPosition }
-            assertTrue(device.pressHome())
+            moveActivityToBackground(activity, instrumentation, device)
             device.sleep()
-            try { Thread.sleep(15000) } finally { device.wakeUp() }
+            try {
+                verifyDisplayOff(context)
+                Thread.sleep(15000)
+            } finally { device.wakeUp() }
             waitFor("audio advances with Activity background and screen off",15000) {
                 main {
                     controller.playerError?.let { throw AssertionError(it) }
