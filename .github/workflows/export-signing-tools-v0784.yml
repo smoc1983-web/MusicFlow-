@@ -1,0 +1,34 @@
+name: Export Android signing verification tools
+on:
+  push:
+    branches: [dev/musicflow-size-v0784]
+    paths: ['.github/workflows/export-signing-tools-v0784.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Export official Android SDK tools only
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="$ANDROID_HOME/build-tools/36.0.0"
+          test -x "$sdk/apksigner"
+          test -x "$sdk/zipalign"
+          test -x "$sdk/aapt"
+          mkdir -p out/lib
+          cp "$sdk/apksigner" "$sdk/zipalign" "$sdk/aapt" out/
+          cp "$sdk/lib/apksigner.jar" out/lib/
+          if test -d "$sdk/lib64"; then cp -a "$sdk/lib64" out/; fi
+          (cd out && find . -type f -print0 | sort -z | xargs -0 sha256sum > /tmp/tools-sha256.txt)
+          cp /tmp/tools-sha256.txt out/SHA256SUMS.txt
+          tar -czf android-signing-tools-36.tar.gz -C out .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: musicflow-android-signing-tools-36
+          path: android-signing-tools-36.tar.gz
+          retention-days: 30
+          if-no-files-found: error
