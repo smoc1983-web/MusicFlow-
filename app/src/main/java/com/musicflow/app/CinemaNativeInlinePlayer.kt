@@ -90,6 +90,8 @@ internal fun CinemaNativeInlinePlayer(
     displayTitle: String = title,
     episodeSubtitle: String? = null,
     pageUrl: String? = null,
+    torrentFactory: androidx.media3.datasource.DataSource.Factory? = null,
+    torrentStatus: String? = null,
     seriesShow: CinemaTvShow? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
@@ -150,7 +152,7 @@ internal fun CinemaNativeInlinePlayer(
         if (page != null) http.setDefaultRequestProperties(mapOf("Referer" to page))
         ExoPlayer.Builder(context, renderers)
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+                DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
             )
             .build().apply {
                 setMediaItem(MediaItem.fromUri(streamUrl))
@@ -476,6 +478,7 @@ internal fun CinemaNativeInlinePlayer(
 
     fun downloadCurrentMovie() {
         // The same choice dialog is used from both compact and fullscreen cinema.
+        if (torrentFactory != null) return
         showDownloadsLibrary = false
         showVideoDownloadQuality = true
     }
@@ -486,6 +489,9 @@ internal fun CinemaNativeInlinePlayer(
             Text(displayTitle, color = Color.White,
                 style = MaterialTheme.typography.titleMedium, maxLines = 3)
             episodeSubtitle?.let {
+                Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
+            }
+            torrentStatus?.let {
                 Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -503,10 +509,12 @@ internal fun CinemaNativeInlinePlayer(
                         Icon(Icons.Filled.List, "Сезоны и серии", tint = Color.White)
                     }
                 }
-                IconButton(onClick = ::downloadCurrentMovie) {
-                    Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                if (torrentFactory == null) {
+                    IconButton(onClick = ::downloadCurrentMovie) {
+                        Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                    }
+                    DownloadsProgressShortcut(Color.White)
                 }
-                DownloadsProgressShortcut(Color.White)
                 IconButton(onClick = { fullScreen = true }) {
                     Icon(Icons.Filled.Fullscreen, "На весь экран", tint = Color.White)
                 }
@@ -667,10 +675,12 @@ internal fun CinemaNativeInlinePlayer(
                         }
                         AudioPicker()
                         PlayerEqualizerButton(tint = Color.White)
-                        IconButton(onClick = ::downloadCurrentMovie) {
-                            Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                        if (torrentFactory == null) {
+                            IconButton(onClick = ::downloadCurrentMovie) {
+                                Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                            }
+                            DownloadsProgressShortcut(Color.White)
                         }
-                        DownloadsProgressShortcut(Color.White)
                         IconButton(onClick = ::collapseVideo) {
                             Icon(Icons.Filled.FullscreenExit, "Мини-плеер",
                                 tint = Color.White)
