@@ -183,9 +183,11 @@ class TorrentPlaybackAndroidTest {
     @Test fun torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks() {
         val root = File.createTempFile("album-seed-", ".tmp", context.cacheDir).apply { delete(); mkdir() }
         val album = File(root, "ProofAlbum").apply { mkdir() }
-        val names = listOf("01.wav", "02.wav")
-        val audio = instrumentation.context.assets.open("torrent-fixtures/audio.wav").use { it.readBytes() }
-        names.forEach { File(album,it).writeBytes(audio) }
+        val names = listOf("01.mp3", "02.wav")
+        val audio = listOf("audio-cover.mp3", "audio.wav").map { file ->
+            instrumentation.context.assets.open("torrent-fixtures/" + file).use { it.readBytes() }
+        }
+        names.zip(audio).forEach { (name, data) -> File(album,name).writeBytes(data) }
         val seedPort = AtomicInteger(0)
         val tracker = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
@@ -201,7 +203,7 @@ class TorrentPlaybackAndroidTest {
             start(InetAddress.getByName("127.0.0.1"),0)
         }
         val piece = 65536
-        val all = audio + audio
+        val all = audio[0] + audio[1]
         val hashes = ByteArrayOutputStream()
         var offset = 0
         while (offset < all.size) {
@@ -212,7 +214,7 @@ class TorrentPlaybackAndroidTest {
         val url = "http://127.0.0.1:" + tracker.port + "/announce"
         val bytes = ByteArrayOutputStream().apply {
             write(("d8:announce" + url.length + ":" + url + "4:infod5:filesl").toByteArray())
-            for (name in names) write(("d6:lengthi" + audio.size + "e4:pathl" + name.length + ":" + name + "ee").toByteArray())
+            for ((name, data) in names.zip(audio)) write(("d6:lengthi" + data.size + "e4:pathl" + name.length + ":" + name + "ee").toByteArray())
             write(("e4:name10:ProofAlbum12:piece lengthi" + piece + "e6:pieces" + hashes.size() + ":").toByteArray())
             write(hashes.toByteArray())
             write("7:privatei1eee".toByteArray())
@@ -293,6 +295,9 @@ class TorrentPlaybackAndroidTest {
                 }
             }
             assertTrue(tracker.requestCount > 0)
+            waitFor("embedded MP3 cover exposed by MediaSession", 15000) {
+                main { controller.mediaMetadata.artworkData?.isNotEmpty() == true }
+            }
             // Use the real activity pending intent of the service's MediaSession.
             val returnIntent = main { controller.sessionActivity }
             assertNotNull(returnIntent)
@@ -300,9 +305,13 @@ class TorrentPlaybackAndroidTest {
             assertTrue("Torrent mini-player must be reachable after media session return",
                 device.wait(androidx.test.uiautomator.Until.hasObject(
                     androidx.test.uiautomator.By.desc("Открыть торрент-плеер")), 20000))
+            assertTrue("Embedded cover must be visible in mini player", device.wait(
+                androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.descContains("Обложка торрента")), 15000))
             device.findObject(androidx.test.uiautomator.By.desc("Открыть торрент-плеер")).click()
             assertTrue("Full torrent player must open", device.wait(
                 androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Музыка · Anacrolix")), 10000))
+            assertTrue("Embedded cover must be visible in expanded player", device.wait(
+                androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.descContains("Обложка торрента")), 15000))
         } finally {
             future?.let { f -> main { androidx.media3.session.MediaController.releaseFuture(f) } }
             main { TorrentAudioPlayback.stop(context) }

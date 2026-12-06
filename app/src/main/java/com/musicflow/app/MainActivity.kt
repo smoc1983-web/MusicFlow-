@@ -1005,7 +1005,8 @@ private fun MusicScreen(
                 onStop = { TorrentAudioPlayback.stop(context) })
             Spacer(Modifier.height(4.dp))
         }
-        if (currentTorrent == null && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
+        if (trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
+            (currentTorrent == null || playing)) {
             val miniCover by rememberCoverArt(trackArtist, trackTitle, currentArtwork)
             val isRadio = currentMediaId.startsWith("radio:")
             val radioCover by produceState<String?>(currentArtwork, currentMediaId, currentArtwork) {
@@ -1195,6 +1196,7 @@ private fun MusicScreen(
         TvMiniPlayer(
             player = player,
             channelTitle = trackTitle,
+            modifier = Modifier.padding(bottom = 64.dp),
             onExpand = {
                 openTvFullscreen()
             },

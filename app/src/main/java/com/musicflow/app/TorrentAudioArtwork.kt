@@ -94,11 +94,12 @@ internal fun TorrentAudioMiniPlayer(queue: TorrentAudioQueue, onExpand: () -> Un
     Surface(modifier.fillMaxWidth().testTag("torrent-mini-player"), shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            Row(Modifier.weight(1f).semantics { contentDescription = "Открыть торрент-плеер" }
-                .clickable(onClick = onExpand), verticalAlignment = Alignment.CenterVertically) {
-                TorrentCover(queue.catalog.coverEntry, metadata.artworkData, Modifier.size(48.dp), audio = true)
+            Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                TorrentCover(queue.catalog.coverEntry, metadata.artworkData,
+                    Modifier.size(48.dp).clickable(onClick = onExpand), audio = true)
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f)) {
+                Column(Modifier.weight(1f).semantics { contentDescription = "Открыть торрент-плеер" }
+                    .clickable(onClick = onExpand)) {
                     Text(metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: current.name,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                     Text(queue.catalog.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
