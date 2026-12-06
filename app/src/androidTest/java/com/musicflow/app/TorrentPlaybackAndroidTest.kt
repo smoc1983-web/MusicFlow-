@@ -85,8 +85,10 @@ class TorrentPlaybackAndroidTest {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val port = seedPort.get()
-                    val body = Buffer().writeUtf8("d8:intervali1e5:peers")
-                    if (port == 0) body.writeUtf8("0:")
+                    val requesterPort = request.requestUrl?.queryParameter("port")?.toIntOrNull()
+                    android.util.Log.i("TorrentProof", "fixture tracker: requestPort=" + requesterPort + " seedPort=" + port)
+                    val body = Buffer().writeUtf8("d8:completei1e10:incompletei1e8:intervali1e5:peers")
+                    if (port == 0 || requesterPort == port) body.writeUtf8("0:")
                     else body.writeUtf8("6:").write(byteArrayOf(127,0,0,1,(port shr 8).toByte(),port.toByte()))
                     body.writeUtf8("e")
                     return MockResponse().setHeader("Content-Type","text/plain").setBody(body)
@@ -139,7 +141,16 @@ class TorrentPlaybackAndroidTest {
                 }
                 return value
             }
-            waitFor("actual playback", 120000) { playingPosition() >= 500 }
+            var lastDiagnostic = 0L
+            waitFor("actual playback", 120000) {
+                val now = SystemClock.elapsedRealtime()
+                if (now - lastDiagnostic >= 5000) {
+                    android.util.Log.i("TorrentProof", "waiting engine=" + active.stats().engine +
+                        " trackerRequests=" + (tracker?.requestCount ?: -1) + " stats=" + active.stats())
+                    lastDiagnostic = now
+                }
+                playingPosition() >= 500
+            }
             val startupMs = SystemClock.elapsedRealtime() - started
             val partial = active.stats()
             android.util.Log.i("TorrentProof", filename + " engine=" + partial.engine + " tracker=" + viaTracker + " startupMs=" + startupMs + " " + partial)

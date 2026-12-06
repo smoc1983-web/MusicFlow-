@@ -204,6 +204,10 @@ internal class TorrentPlaybackSession private constructor(
                 val active = handle ?: throw IOException("Не удалось создать торрент-сессию")
                 active.unsetFlags(TorrentFlags.AUTO_MANAGED)
                 active.resume()
+                if (localOnly && peers.isEmpty()) {
+                    android.util.Log.i("TorrentProof", "legacy tracker count=" + active.trackers().size)
+                    active.forceReannounce()
+                }
                 return TorrentPlaybackSession(manager, active, root, catalog, media)
             } catch (failure: Throwable) {
                 try { manager.stop() } finally { root.deleteRecursively() }
