@@ -8,6 +8,7 @@ on:
       - 'scripts/check-torrent-elf.py'
       - 'scripts/test-torrent-engine-android.sh'
       - 'scripts/collect-go-license-evidence.py'
+      - 'scripts/collect-linked-license-notices.py'
       - '.github/workflows/musicflow-v0783-torrent-engine.yml'
   workflow_dispatch:
 permissions:
@@ -51,6 +52,8 @@ jobs:
           export PATH="$(go env GOPATH)/bin:$PATH"
           cd torrent-engine
           go mod tidy
+          test "$(go list -m -f '{{.Version}}' github.com/go-llsqlite/adapter)" = "v0.0.0-20241003145527-dc5cf169267a"
+          test -f "$(go list -m -f '{{.Dir}}' github.com/go-llsqlite/adapter)/LICENSE"
           go get golang.org/x/mobile/bind@v0.0.0-20261117202452-47699113848a
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
           go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
@@ -79,6 +82,11 @@ jobs:
           go list -m -json all > ../app/libs/mfengine-modules.json
           python3 ../scripts/collect-go-license-evidence.py ../app/libs/mfengine-modules.json ../app/libs/mfengine-license-evidence
           cp NOTICE.md ../app/libs/mfengine-license-evidence/NOTICE.md
+          for abi in arm64-v8a x86_64; do
+            unzip -p ../app/libs/mfengine.aar "jni/$abi/libgojni.so" > "/tmp/mfengine-$abi.so"
+            go version -m "/tmp/mfengine-$abi.so" > "../app/libs/mfengine-license-evidence/linked-$abi.txt"
+          done
+          python3 ../scripts/collect-linked-license-notices.py ../app/libs/mfengine-license-evidence ../app/src/debug/assets/third_party/torrent-engine
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -104,6 +112,7 @@ jobs:
           unzip -Z1 "$apk" | grep -Fx lib/x86_64/libgojni.so
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libc++_shared.so
           unzip -Z1 "$apk" | grep -Fx lib/x86_64/libc++_shared.so
+          unzip -Z1 "$apk" | grep -Fx assets/third_party/torrent-engine/linked-modules.json
           readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
           for abi in arm64-v8a x86_64; do
             for lib in libgojni.so libc++_shared.so; do
