@@ -46,4 +46,42 @@ class TorrentVpnWarningAndroidTest {
         compose.onNodeWithText("TORRENT — внимание").assertDoesNotExist()
         compose.runOnIdle { assertEquals(1, continued) }
     }
+
+    @Test fun rememberChoiceOnlyWhenContinuing() {
+        var remembered = 0
+        var continued = 0
+        compose.setContent {
+            MaterialTheme {
+                TorrentVpnWarning(onCancel = {}, onContinue = { continued++ }, onRemember = { remembered++ })
+            }
+        }
+        compose.onNodeWithText("Не предупреждать в следующий раз").performClick()
+        compose.runOnIdle { assertEquals(0, remembered) }
+        compose.onNodeWithText("Продолжить").performClick()
+        compose.runOnIdle { assertEquals(1, remembered); assertEquals(1, continued) }
+    }
+    @Test fun preferencesPersistAndCanReset() {
+        val context = androidx.test.platform.app.InstrumentationRegistry.getInstrumentation().targetContext
+        val oldVpn = TorrentPreferences.skipVpnWarning(context)
+        val oldConsent = TorrentPreferences.hasConsent(context)
+        val oldSubtitle = TorrentPreferences.subtitlesEnabled(context)
+        try {
+            TorrentPreferences.setSkipVpnWarning(context, true)
+            TorrentPreferences.setConsent(context, true)
+            TorrentPreferences.setSubtitlesEnabled(context, true)
+            assertTrue(TorrentPreferences.skipVpnWarning(context))
+            assertTrue(TorrentPreferences.hasConsent(context))
+            assertTrue(TorrentPreferences.subtitlesEnabled(context))
+            TorrentPreferences.setSkipVpnWarning(context, false)
+            TorrentPreferences.setConsent(context, false)
+            TorrentPreferences.setSubtitlesEnabled(context, false)
+            assertFalse(TorrentPreferences.skipVpnWarning(context))
+            assertFalse(TorrentPreferences.hasConsent(context))
+            assertFalse(TorrentPreferences.subtitlesEnabled(context))
+        } finally {
+            TorrentPreferences.setSkipVpnWarning(context, oldVpn)
+            TorrentPreferences.setConsent(context, oldConsent)
+            TorrentPreferences.setSubtitlesEnabled(context, oldSubtitle)
+        }
+    }
 }

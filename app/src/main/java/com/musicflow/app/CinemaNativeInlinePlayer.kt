@@ -710,7 +710,7 @@ internal fun CinemaNativeInlinePlayer(
                     VideoHeading(Modifier.fillMaxWidth())
                     torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
                     Row(
-                        modifier = Modifier.align(Alignment.End),
+                        modifier = Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (seriesShow != null) {

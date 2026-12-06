@@ -157,6 +157,7 @@ class TorrentPlaybackAndroidTest {
             android.util.Log.i("TorrentProof", filename + " engine=" + partial.engine + " tracker=" + viaTracker + " startupMs=" + startupMs + " " + partial)
             assertTrue("Must start before full torrent download: " + partial,
                 partial.received > 0 && partial.received < partial.total)
+            if (go) waitFor("sustained playback beyond 15 seconds", 120000) { playingPosition() >= 15000L }
             instrumentation.runOnMainSync { player!!.seekTo(seekMs) }
             val seeking = SystemClock.elapsedRealtime()
             waitFor("playback after seeking", 120000) { playingPosition() > seekMs + 500 }
@@ -193,4 +194,5 @@ class TorrentPlaybackAndroidTest {
     @Test fun anacrolixAudioViaTracker() = checkMedia("audio.wav",45000,go=true,viaTracker=true)
     @Test fun legacyMkvViaTracker() = checkMedia("video.mkv",60000,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
     @Test fun anacrolixMkvViaTracker() = checkMedia("video.mkv",60000,go=true,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
+    @Test fun anacrolixMp4SustainedPlayback() = checkMedia("video.mp4",30000,go=true,viaTracker=true,pieceSize=1024*1024,limit=256*1024)
 }

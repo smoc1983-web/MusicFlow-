@@ -58,7 +58,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var homeQuery by remember { mutableStateOf("") }
     var submittedQuery by remember { mutableStateOf("") }
     var homeKind by remember { mutableStateOf<TorrentMediaKind?>(null) }
-    LaunchedEffect(refresh, submittedQuery) {
+    LaunchedEffect(consent, refresh, submittedQuery) {
+        if (!consent) return@LaunchedEffect
         homeLoading = true
         homeError = null
         home = emptyList()
@@ -81,7 +82,10 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                 downloadRequestedFromHome = false
             }
         } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Exception) { error = "Метаданные: " + (failure.message ?: "Не удалось открыть раздачу") }
+        catch (failure: Exception) {
+            downloadRequestedFromHome = false
+            error = "Метаданные: " + (failure.message ?: "Не удалось открыть раздачу")
+        }
         finally { loading = false }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->

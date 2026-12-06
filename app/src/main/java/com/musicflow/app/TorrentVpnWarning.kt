@@ -17,6 +17,7 @@ internal fun TorrentVpnWarning(onCancel: () -> Unit, onContinue: () -> Unit, onR
     AlertDialog(
         onDismissRequest = onCancel,
         title = { Text("TORRENT — внимание") },
+        containerColor = androidx.compose.ui.graphics.Color(0xFF202633),
         text = {
             Column {
                 Text("Для воспроизведения торрентов может потребоваться VPN. При включённом VPN музыка и фильмы из обычных источников могут не работать. После просмотра или прослушивания торрента верните прежние настройки VPN.")

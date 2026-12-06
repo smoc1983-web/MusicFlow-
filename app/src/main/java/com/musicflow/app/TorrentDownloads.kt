@@ -62,6 +62,7 @@ internal object TorrentDownloads {
                 mutableStatus.value = TorrentDownloadStatus("Загрузка отменена; готовые файлы сохранены", false)
                 throw cancel
             } catch (failure: Exception) {
+                ensureActive()
                 mutableStatus.value = TorrentDownloadStatus("Загрузка: " + (failure.message ?: "ошибка"), false)
             }
         }
