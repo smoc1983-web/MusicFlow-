@@ -56,8 +56,11 @@ internal class TorrentCatalog private constructor(
 /** Use the same bounded startup buffer in the actual player and the controlled proof. */
 @androidx.annotation.OptIn(UnstableApi::class)
 internal fun torrentLoadControl() = androidx.media3.exoplayer.DefaultLoadControl.Builder()
-    .setBufferDurationsMs(1000,2500,250,500)
-    .setTargetBufferBytes(512 * 1024).build()
+    .setBufferDurationsMs(2500,15000,1000,2000)
+    // A byte threshold alone can stop loading while high-bitrate A/V is starved.
+    .setTargetBufferBytes(24 * 1024 * 1024)
+    .setPrioritizeTimeOverSizeThresholds(true)
+    .build()
 
 internal data class TorrentStreamStats(
     val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long,

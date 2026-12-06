@@ -70,7 +70,7 @@ internal class GoTorrentPlaybackSession private constructor(
             check(root.delete() && root.mkdir())
             try {
                 val piece = catalog.info.pieceLength().toLong()
-                val readahead = maxOf(piece, if (media.kind == TorrentMediaKind.VIDEO) 4L * 1024 * 1024 else 512L * 1024)
+                val readahead = maxOf(piece, if (media.kind == TorrentMediaKind.VIDEO) 16L * 1024 * 1024 else 2L * 1024 * 1024)
                 val engine = Mfengine.openSession(catalog.metadata, root.absolutePath, media.path, media.size,
                     localOnly, downloadLimit.toLong(), readahead)
                 return GoTorrentPlaybackSession(engine, root, catalog, media)

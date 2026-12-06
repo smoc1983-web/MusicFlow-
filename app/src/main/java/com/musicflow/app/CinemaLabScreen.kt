@@ -539,8 +539,17 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 Text("Источник", color = CinemaPurple)
             }
         }
-        TextButton(onClick = { torrentWarning = true },
-            modifier = Modifier.fillMaxWidth()) { Text("TORRENT · экспериментальный просмотр", color = CinemaPurple) }
+        OutlinedButton(onClick = {
+            if (TorrentPreferences.skipVpnWarning(context)) {
+                playing = null
+                playerExpanded = false
+                torrentLab = true
+            } else torrentWarning = true
+        }, modifier = Modifier.fillMaxWidth()) {
+            Icon(Icons.Filled.Movie, contentDescription = null)
+            Spacer(Modifier.width(8.dp))
+            Text("Торренты", color = CinemaPurple)
+        }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(90) },
@@ -872,6 +881,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     if (torrentWarning) {
         TorrentVpnWarning(
             onCancel = { torrentWarning = false },
+            onRemember = { TorrentPreferences.setSkipVpnWarning(context, true) },
             onContinue = {
                 torrentWarning = false
                 playing = null
