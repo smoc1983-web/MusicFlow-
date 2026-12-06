@@ -14,6 +14,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
@@ -60,6 +61,9 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var homeQuery by remember { mutableStateOf("") }
     var submittedQuery by remember { mutableStateOf("") }
     var homeKind by remember { mutableStateOf<TorrentMediaKind?>(null) }
+    // Same state lifetime as Cinema: keep scroll outside player visibility.
+    val homeScroll = key(submittedQuery, homeKind, refresh) { rememberLazyListState() }
+    val fileScroll = key(catalog?.key, query.trim(), kind) { rememberLazyListState() }
     LaunchedEffect(consent, refresh, submittedQuery) {
         if (!consent) return@LaunchedEffect
         homeLoading = true
@@ -178,6 +182,21 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         downloadSelection = files
     }
 
+    @Composable
+    fun DownloadStatus() {
+        download?.let { item ->
+            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                Column(Modifier.padding(8.dp)) {
+                    Text(item.message, style = MaterialTheme.typography.labelMedium)
+                    if (item.running) {
+                        LinearProgressIndicator(progress = { item.fraction }, modifier = Modifier.fillMaxWidth())
+                        TextButton(onClick = { TorrentDownloads.cancel() }) { Text("Отменить загрузку") }
+                    }
+                }
+            }
+        }
+    }
+
     Dialog(onDismissRequest = {
         if (showAudioPlayer && audioQueue != null) showAudioPlayer = false else if (selected != null) selected = null else if (catalog != null) { catalog = null; remote = null; input = null } else onDismiss()
     }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
@@ -191,26 +210,17 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                     IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Filled.Settings, "Настройки торрентов") }
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Закрыть торренты") }
                 }
-                download?.let { item ->
-                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                        Column(Modifier.padding(8.dp)) {
-                            Text(item.message, style = MaterialTheme.typography.labelMedium)
-                            if (item.running) {
-                                LinearProgressIndicator(progress = { item.fraction }, modifier = Modifier.fillMaxWidth())
-                                TextButton(onClick = { TorrentDownloads.cancel() }) { Text("Отменить загрузку") }
-                            }
-                        }
-                    }
-                }
                 val active = session
                 val playingAudio = audioQueue
                 if (showAudioPlayer && playingAudio != null && consent) {
+                    DownloadStatus()
                     TorrentBackgroundAudioPlayer(playingAudio,
                         onList = { catalog = playingAudio.catalog; query = ""; kind = null; showAudioPlayer = false },
                         onStop = { TorrentAudioPlayback.stop(context); showAudioPlayer = false },
                         onDownload = if (canDownload) ({ file -> requestDownload(playingAudio.catalog, listOf(file)) }) else null,
                         modifier = Modifier.weight(1f))
                 } else if (active != null && selected == active.media) {
+                    DownloadStatus()
                     val factory = remember(active) { active.dataSourceFactory() }
                     val status = stats?.let { "TORRENT · " + it.engine + " · Подключено: " + it.peers +
                         (if (it.discovered >= 0) " / найдено: " + it.discovered else "") + " · Сиды: " +
@@ -242,32 +252,42 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                         )
                     }
                 } else {
-                    if (playingAudio != null && consent) TextButton(onClick = { showAudioPlayer = true }) { Text("Открыть текущий аудиоплеер") }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically) {
-                        if (catalog != null) TextButton(onClick = {
-                            catalog = null; remote = null; input = null; error = null; query = ""; kind = null
-                        }) { Text("← К результатам") }
-                        TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = consent && !loading) {
-                            Text("Открыть .torrent")
-                        }
-                    }
-                    if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                    error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val list = catalog
-                    if (list != null) {
-                        Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
-                        if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
-                            requestDownload(list, list.files)
-                        }) { Text("Скачать все медиафайлы") }
-                        OutlinedTextField(query, { query = it.take(100) }, singleLine = true,
-                            label = { Text("Фильтр файлов этой раздачи") }, modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(kind == null, { kind = null }, label = { Text("Все") })
-                            FilterChip(kind == TorrentMediaKind.VIDEO, { kind = TorrentMediaKind.VIDEO }, label = { Text("Видео") })
-                            FilterChip(kind == TorrentMediaKind.AUDIO, { kind = TorrentMediaKind.AUDIO }, label = { Text("Музыка") })
+                    @Composable
+                    fun CommonHeader() {
+                        DownloadStatus()
+                        if (playingAudio != null && consent) TextButton(onClick = { showAudioPlayer = true }) { Text("Открыть текущий аудиоплеер") }
+                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically) {
+                            if (catalog != null) TextButton(onClick = {
+                                catalog = null; remote = null; input = null; error = null; query = ""; kind = null
+                            }) { Text("← К результатам") }
+                            TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = consent && !loading) {
+                                Text("Открыть .torrent")
+                            }
                         }
-                        LazyColumn(Modifier.weight(1f)) {
+                        if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                    }
+                    if (list != null) {
+                        TorrentCatalogList(
+                            modifier = Modifier.weight(1f),
+                            state = fileScroll,
+                            header = {
+                                CommonHeader()
+                                Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                                if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
+                                    requestDownload(list, list.files)
+                                }) { Text("Скачать все медиафайлы") }
+                                OutlinedTextField(query, { query = it.take(100) }, singleLine = true,
+                                    label = { Text("Фильтр файлов этой раздачи") }, modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(kind == null, { kind = null }, label = { Text("Все") })
+                                    FilterChip(kind == TorrentMediaKind.VIDEO, { kind = TorrentMediaKind.VIDEO }, label = { Text("Видео") })
+                                    FilterChip(kind == TorrentMediaKind.AUDIO, { kind = TorrentMediaKind.AUDIO }, label = { Text("Музыка") })
+                                }
+                            }
+                        ) {
                             items(TorrentStreamPolicy.filter(list.files,query,kind), key = { it.index }) { file ->
                                 ListItem(headlineContent = { Text(file.name) },
                                     supportingContent = { Text(file.badge + " · " + file.size / (1024*1024) + " МБ") },
@@ -283,29 +303,35 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                             }
                         }
                     } else {
-                        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                            Text(if (submittedQuery.isBlank()) "Новые раздачи · Rutor" else "Результаты · Rutor", style = MaterialTheme.typography.titleMedium)
-                            TextButton(enabled = !homeLoading, onClick = { refresh++ }) { Text("Обновить") }
-                        }
-                        OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
-                            singleLine = true, label = { Text("Поиск по сайту Rutor") },
-                            modifier = Modifier.fillMaxWidth())
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = consent && !homeLoading && homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") }
-                            TextButton(enabled = !homeLoading && submittedQuery.isNotBlank(), onClick = {
-                                homeQuery = ""; submittedQuery = ""; refresh++
-                            }) { Text("Главная") }
-                        }
-                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            FilterChip(homeKind == null, { homeKind = null }, label = { Text("Все") })
-                            FilterChip(homeKind == TorrentMediaKind.VIDEO, { homeKind = TorrentMediaKind.VIDEO }, label = { Text("Видео") })
-                            FilterChip(homeKind == TorrentMediaKind.AUDIO, { homeKind = TorrentMediaKind.AUDIO }, label = { Text("Музыка") })
-                        }
-                        if (homeLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        homeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                         val visible = home.filter { homeKind == null || it.kind == homeKind }
-                        if (!homeLoading && homeError == null && visible.isEmpty()) Text("Ничего не найдено")
-                        LazyColumn(Modifier.weight(1f)) {
+                        TorrentCatalogList(
+                            modifier = Modifier.weight(1f),
+                            state = homeScroll,
+                            header = {
+                                CommonHeader()
+                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                    Text(if (submittedQuery.isBlank()) "Новые раздачи · Rutor" else "Результаты · Rutor", style = MaterialTheme.typography.titleMedium)
+                                    TextButton(enabled = !homeLoading, onClick = { refresh++ }) { Text("Обновить") }
+                                }
+                                OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
+                                    singleLine = true, label = { Text("Поиск по сайту Rutor") },
+                                    modifier = Modifier.fillMaxWidth())
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Button(enabled = consent && !homeLoading && homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") }
+                                    TextButton(enabled = !homeLoading && submittedQuery.isNotBlank(), onClick = {
+                                        homeQuery = ""; submittedQuery = ""; refresh++
+                                    }) { Text("Главная") }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    FilterChip(homeKind == null, { homeKind = null }, label = { Text("Все") })
+                                    FilterChip(homeKind == TorrentMediaKind.VIDEO, { homeKind = TorrentMediaKind.VIDEO }, label = { Text("Видео") })
+                                    FilterChip(homeKind == TorrentMediaKind.AUDIO, { homeKind = TorrentMediaKind.AUDIO }, label = { Text("Музыка") })
+                                }
+                                if (homeLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                homeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                if (!homeLoading && homeError == null && visible.isEmpty()) Text("Ничего не найдено")
+                            }
+                        ) {
                             items(visible, key = { it.url }) { entry ->
                                 ListItem(headlineContent = { Text(entry.title) },
                                     supportingContent = { Text("TORRENT · " +
