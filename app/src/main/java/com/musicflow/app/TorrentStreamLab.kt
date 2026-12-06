@@ -27,7 +27,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var input by remember { mutableStateOf<Uri?>(null) }
     var importGeneration by remember { mutableIntStateOf(0) }
     val sessionMutex = remember { Mutex() }
-    var session by remember { mutableStateOf<TorrentPlaybackSession?>(null) }
+    var session by remember { mutableStateOf<TorrentMediaSession?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf(false) }
@@ -97,12 +97,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
         sessionMutex.withLock {
-            var opened: TorrentPlaybackSession? = null
+            var opened: TorrentMediaSession? = null
             loading = true
             error = null
             try {
                 withContext(NonCancellable + Dispatchers.IO) {
-                    opened = TorrentPlaybackSession.start(context.cacheDir, current, file)
+                    opened = GoTorrentPlaybackSession.start(context.cacheDir, current, file)
                 }
                 ensureActive()
                 session = opened
@@ -137,11 +137,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                 val active = session
                 if (active != null && selected == active.media) {
                     val factory = remember(active) { active.dataSourceFactory() }
-                    val status = stats?.let { "TORRENT · Пиры: " + it.peers + " · Сиды: " +
+                    val status = stats?.let { "TORRENT · " + it.engine + " · Подключено: " + it.peers +
+                        (if (it.discovered >= 0) " / найдено: " + it.discovered else "") + " · Сиды: " +
                         it.seeds + " · " + it.bytesPerSecond / 1024 + " КБ/с · " +
                         (100L * it.received / it.total.coerceAtLeast(1)).coerceIn(0,100) + "%" + " · " + it.received / 1048576 + " МБ" +
                         (if (it.nativeError != 0) " · Код: " + it.nativeError else "")
-                    } ?: "TORRENT · Подключение"
+                    } ?: "TORRENT · Anacrolix · Подключение"
                     val playlist = catalog?.files.orEmpty().filter { it.kind == active.media.kind }
                     val currentIndex = playlist.indexOf(active.media)
                     val previous = playlist.getOrNull(currentIndex - 1).takeIf { currentIndex >= 0 }

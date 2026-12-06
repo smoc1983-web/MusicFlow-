@@ -20,6 +20,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 
 internal class TorrentCatalog private constructor(
     internal val info: TorrentInfo,
+    internal val metadata: ByteArray,
     val files: List<TorrentMediaFile>
 ) {
     val name: String get() = info.name()
@@ -47,7 +48,7 @@ internal class TorrentCatalog private constructor(
                 else TorrentMediaFile(i, path, size, offset, kind)
             }
             require(files.isNotEmpty()) { "Поддерживаемые аудио и видео не найдены" }
-            return TorrentCatalog(info, files)
+            return TorrentCatalog(info, bytes.copyOf(), files)
         }
     }
 }
@@ -60,27 +61,39 @@ internal fun torrentLoadControl() = androidx.media3.exoplayer.DefaultLoadControl
 
 internal data class TorrentStreamStats(
     val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long,
-    val seeds: Int = 0, val nativeError: Int = 0
+    val seeds: Int = 0, val nativeError: Int = 0,
+    val discovered: Int = -1, val engine: String = "libtorrent4j"
 )
 
-/** A single selected file in a temporary private directory. No media-library export. */
+internal interface TorrentMediaSession : AutoCloseable {
+    val media: TorrentMediaFile
+    val uri: Uri
+    val sourceKey: String
+    fun stats(): TorrentStreamStats
+    fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int
+
+    @androidx.annotation.OptIn(UnstableApi::class)
+    fun dataSourceFactory(): DataSource.Factory = DataSource.Factory { TorrentMediaDataSource(this) }
+}
+
+/** Legacy reference implementation retained for controlled comparison. */
 internal class TorrentPlaybackSession private constructor(
     private val manager: SessionManager,
     private val handle: TorrentHandle,
     private val root: File,
     private val catalog: TorrentCatalog,
-    val media: TorrentMediaFile
-) : AutoCloseable {
+    override val media: TorrentMediaFile
+) : TorrentMediaSession {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
     private val file = TorrentStreamPolicy.containedFile(root, media.path)
     private val pieceLength = catalog.info.pieceLength()
     private val lastPiece = TorrentStreamPolicy.piece(media.offset, media.size - 1, pieceLength)
     private var windowStart = -1
-    val uri: Uri = Uri.Builder().scheme("torrent").authority("local").appendPath(media.name).build()
-    val sourceKey: String = "torrent:" + catalog.key + ":" + media.index
+    override val uri: Uri = Uri.Builder().scheme("torrent").authority("local").appendPath(media.name).build()
+    override val sourceKey: String = "torrent:" + catalog.key + ":" + media.index
 
-    fun stats(): TorrentStreamStats = synchronized(lock) {
+    override fun stats(): TorrentStreamStats = synchronized(lock) {
         if (closed.get()) return@synchronized TorrentStreamStats(0, 0, 0L, media.size)
         val status = handle.status(true)
         TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size,
@@ -89,7 +102,7 @@ internal class TorrentPlaybackSession private constructor(
 
     /** Never expose sparse/incomplete data. Request the current and upcoming pieces.
      * Each extractor open/seek can request a different byte range. */
-    fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
+    override fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
         if (length == 0) return 0
         if (position >= media.size) return C.RESULT_END_OF_INPUT
         if (position < 0) throw IOException("Negative file offset")
@@ -138,9 +151,6 @@ internal class TorrentPlaybackSession private constructor(
             }
         }
     }
-
-    @androidx.annotation.OptIn(UnstableApi::class)
-    fun dataSourceFactory(): DataSource.Factory = DataSource.Factory { TorrentMediaDataSource(this) }
 
     override fun close() {
         if (!closed.compareAndSet(false, true)) return
@@ -204,7 +214,7 @@ internal class TorrentPlaybackSession private constructor(
 }
 
 @androidx.annotation.OptIn(UnstableApi::class)
-private class TorrentMediaDataSource(private val session: TorrentPlaybackSession) : BaseDataSource(true) {
+private class TorrentMediaDataSource(private val session: TorrentMediaSession) : BaseDataSource(true) {
     private var position = 0L
     private var remaining = 0L
     private var opened = false
