@@ -9,6 +9,7 @@ on:
       - 'scripts/test-torrent-engine-android.sh'
       - 'scripts/collect-go-license-evidence.py'
       - 'scripts/collect-linked-license-notices.py'
+      - 'scripts/test-linked-license-notices.py'
       - '.github/workflows/musicflow-v0783-torrent-engine.yml'
   workflow_dispatch:
 permissions:
@@ -19,6 +20,8 @@ jobs:
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
+      - name: Test license gate before native compilation
+        run: python3 scripts/test-linked-license-notices.py
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

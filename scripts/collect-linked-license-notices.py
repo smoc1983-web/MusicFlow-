@@ -13,8 +13,12 @@ for abi in ("arm64-v8a", "x86_64"):
     if not deps:
         raise SystemExit(f"No Go module build info for {abi}")
     linked.update((row[1], row[2]) for row in deps)
+# gomobile generates a wrapper module and records our own local adapter as a
+# zero-version dependency. This exact first-party identity is not third-party.
+first_party = ("musicflow.example/mfengine", "v0.0.0-00010101000000-000000000000")
+external = linked - {first_party}
 missing = []
-for module, version in sorted(linked):
+for module, version in sorted(external):
     record = inventory.get((module, version))
     if not record or not record["license_files"]:
         missing.append(f"{module}@{version}")
@@ -27,5 +31,6 @@ if missing:
 dst.mkdir(parents=True, exist_ok=True)
 for name in ("NOTICE.md", "linked-arm64-v8a.txt", "linked-x86_64.txt"):
     shutil.copyfile(src / name, dst / name)
-(dst / "linked-modules.json").write_text(json.dumps(sorted(linked), indent=2) + "\n")
-print(f"License evidence packaged for {len(linked)} linked modules across both ABIs; manual review still required")
+(dst / "linked-modules.json").write_text(json.dumps(sorted(external), indent=2) + "\n")
+(dst / "first-party-modules.json").write_text(json.dumps(sorted(linked - external), indent=2) + "\n")
+print(f"License evidence packaged for {len(external)} external linked modules across both ABIs; manual review still required")
