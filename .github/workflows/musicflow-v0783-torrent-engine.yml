@@ -5,6 +5,7 @@ on:
     paths:
       - 'app/**'
       - 'torrent-engine/**'
+      - 'scripts/check-torrent-elf.py'
       - '.github/workflows/musicflow-v0783-torrent-engine.yml'
   workflow_dispatch:
 permissions:
@@ -57,7 +58,7 @@ jobs:
           go mod verify
           export GOFLAGS="-mod=mod"
           mkdir -p ../app/libs
-          gomobile bind -tags=purego -ldflags="-checklinkname=0" -target=android/arm64,android/amd64 -androidapi=26 -o ../app/libs/mfengine.aar .
+          gomobile bind -tags=purego -ldflags="-checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" -target=android/arm64,android/amd64 -androidapi=26 -o ../app/libs/mfengine.aar .
           unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/arm64-v8a/libgojni.so
           unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/x86_64/libgojni.so
           # Go JNI links against the NDK C++ runtime. Package the matching
@@ -103,7 +104,8 @@ jobs:
             for lib in libgojni.so libc++_shared.so; do
               unzip -p "$apk" "lib/$abi/$lib" > "/tmp/$abi-$lib"
               "$readelf" -d "/tmp/$abi-$lib"
-              "$readelf" -lW "/tmp/$abi-$lib" | awk '/^  LOAD / { if (($NF + 0) < 16384) exit 1; count++ } END { if (!count) exit 1 }'
+              "$readelf" -lW "/tmp/$abi-$lib"
+              python3 scripts/check-torrent-elf.py "/tmp/$abi-$lib"
             done
           done
       - uses: actions/upload-artifact@v4
