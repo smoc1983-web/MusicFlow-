@@ -61,7 +61,7 @@ class TorrentPlaybackAndroidTest {
         fail("Timeout: " + label)
     }
 
-    private fun checkMedia(filename: String, seekMs: Long) {
+    private fun checkMedia(filename: String, seekMs: Long, viaProxy: Boolean = false) {
         val seedRoot = File.createTempFile("seed-", ".tmp",context.cacheDir).apply { delete(); mkdir() }
         val source = File(seedRoot, filename)
         instrumentation.context.assets.open("torrent-fixtures/" + filename).use { input ->
@@ -71,6 +71,7 @@ class TorrentPlaybackAndroidTest {
         val seeder = SessionManager()
         var session: TorrentPlaybackSession? = null
         var player: ExoPlayer? = null
+        var proxy: TorrentTestSocks? = null
         try {
             val settings = SettingsPack()
             settings.setEnableDht(false)
@@ -86,8 +87,14 @@ class TorrentPlaybackAndroidTest {
                 if (h != null) { h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.resume() }
                 seeder.swig().listen_port() > 0 && h?.status()?.isSeeding == true
             }
+            val peerPort = seeder.swig().listen_port()
+            val route = if (viaProxy) {
+                val relay = TorrentTestSocks(peerPort)
+                proxy = relay
+                TorrentNetworkRoute.localSocks5(relay.port.toString())
+            } else TorrentNetworkRoute.SYSTEM
             val active = TorrentPlaybackSession.start(context.cacheDir, catalog, catalog.files.single(),
-                listOf(TcpEndpoint("127.0.0.1", seeder.swig().listen_port())), true, 128 * 1024)
+                listOf(TcpEndpoint("127.0.0.1", peerPort)), true, 128 * 1024, route)
             session = active
             instrumentation.runOnMainSync {
                 player = ExoPlayer.Builder(context)
@@ -109,6 +116,7 @@ class TorrentPlaybackAndroidTest {
             }
             waitFor("actual playback") { playingPosition() >= 500 }
             val partial = active.stats()
+            if (viaProxy) assertTrue("Native peer used SOCKS5 CONNECT", proxy!!.connects.get() > 0)
             android.util.Log.i("TorrentProof", filename + " at initial playback: " + partial)
             assertTrue("Must start before full torrent download: " + partial,
                 partial.received > 0 && partial.received < partial.total)
@@ -133,6 +141,7 @@ class TorrentPlaybackAndroidTest {
         } finally {
             instrumentation.runOnMainSync { player?.release() }
             session?.close()
+            proxy?.close()
             seeder.stop()
             seedRoot.deleteRecursively()
         }
@@ -140,4 +149,21 @@ class TorrentPlaybackAndroidTest {
 
     @Test fun videoStartsBeforeCompleteAndSeeks() = checkMedia("video.mp4",30000)
     @Test fun audioStartsBeforeCompleteAndSeeks() = checkMedia("audio.wav",45000)
+
+    @Test fun audioStreamsViaLocalSocks5() = checkMedia("audio.wav",45000,true)
+
+    @Test fun proxySettingsOnlyAffectTorrentSession() {
+        val direct = SettingsPack()
+        val proxied = SettingsPack()
+        val type = settings_pack.int_types.proxy_type.swigValue()
+        val original = direct.getInteger(type)
+        configureTorrentRoute(proxied, TorrentNetworkRoute.localSocks5("1080"))
+        assertEquals(original,direct.getInteger(type))
+        assertEquals(settings_pack.proxy_type_t.socks5.swigValue(),proxied.getInteger(type))
+        assertEquals("127.0.0.1",proxied.getString(settings_pack.string_types.proxy_hostname.swigValue()))
+        assertEquals(1080,proxied.getInteger(settings_pack.int_types.proxy_port.swigValue()))
+        assertTrue(proxied.getBoolean(settings_pack.bool_types.proxy_peer_connections.swigValue()))
+        assertTrue(proxied.getBoolean(settings_pack.bool_types.proxy_tracker_connections.swigValue()))
+        assertFalse(proxied.getBoolean(settings_pack.bool_types.enable_dht.swigValue()))
+    }
 }

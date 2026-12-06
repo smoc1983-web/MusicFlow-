@@ -58,7 +58,28 @@ internal fun torrentLoadControl() = androidx.media3.exoplayer.DefaultLoadControl
     .setBufferDurationsMs(1000,2500,250,500)
     .setTargetBufferBytes(512 * 1024).build()
 
-internal data class TorrentStreamStats(val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long)
+internal data class TorrentStreamStats(
+    val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long,
+    val seeds: Int = 0, val nativeError: Int = 0
+)
+
+internal fun configureTorrentRoute(settings: SettingsPack, route: TorrentNetworkRoute) {
+    val port = route.proxyPort ?: return
+    settings.setString(settings_pack.string_types.proxy_hostname.swigValue(), "127.0.0.1")
+    settings.setInteger(settings_pack.int_types.proxy_port.swigValue(), port)
+    settings.setInteger(settings_pack.int_types.proxy_type.swigValue(), settings_pack.proxy_type_t.socks5.swigValue())
+    settings.setBoolean(settings_pack.bool_types.proxy_hostnames.swigValue(), true)
+    settings.setBoolean(settings_pack.bool_types.proxy_peer_connections.swigValue(), true)
+    settings.setBoolean(settings_pack.bool_types.proxy_tracker_connections.swigValue(), true)
+    settings.setBoolean(settings_pack.bool_types.enable_incoming_tcp.swigValue(), false)
+    settings.setBoolean(settings_pack.bool_types.enable_incoming_utp.swigValue(), false)
+    settings.setBoolean(settings_pack.bool_types.enable_outgoing_utp.swigValue(), false)
+    settings.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
+    settings.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
+    settings.setBoolean(settings_pack.bool_types.anonymous_mode.swigValue(), true)
+    settings.setEnableDht(false)
+    settings.setEnableLsd(false)
+}
 
 /** A single selected file in a temporary private directory. No media-library export. */
 internal class TorrentPlaybackSession private constructor(
@@ -66,7 +87,8 @@ internal class TorrentPlaybackSession private constructor(
     private val handle: TorrentHandle,
     private val root: File,
     private val catalog: TorrentCatalog,
-    val media: TorrentMediaFile
+    val media: TorrentMediaFile,
+    val route: TorrentNetworkRoute
 ) : AutoCloseable {
     private val lock = Any()
     private val closed = AtomicBoolean(false)
@@ -80,7 +102,8 @@ internal class TorrentPlaybackSession private constructor(
     fun stats(): TorrentStreamStats = synchronized(lock) {
         if (closed.get()) return@synchronized TorrentStreamStats(0, 0, 0L, media.size)
         val status = handle.status(true)
-        TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size)
+        TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size,
+            status.numSeeds(), status.errorCode().value)
     }
 
     /** Never expose sparse/incomplete data. Request the current and upcoming pieces.
@@ -117,7 +140,12 @@ internal class TorrentPlaybackSession private constructor(
                     // A verified piece can be waiting for its disk write; retry briefly.
                 }
             }
-            if (System.nanoTime() >= end) throw IOException("Нет данных от пиров (45 сек.)")
+            if (System.nanoTime() >= end) {
+                val current = stats()
+                throw IOException("Нет нужного блока (45 сек.): " + route.label +
+                    ", пиры " + current.peers + ", получено " + current.received + " из " + current.total +
+                    " Б, код " + current.nativeError)
+            }
             try { Thread.sleep(100) } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("Torrent read interrupted", e)
@@ -138,7 +166,8 @@ internal class TorrentPlaybackSession private constructor(
         fun start(
             cacheRoot: File, catalog: TorrentCatalog, media: TorrentMediaFile,
             peers: List<TcpEndpoint> = emptyList(), localOnly: Boolean = false,
-            downloadLimit: Int = 0
+            downloadLimit: Int = 0,
+            route: TorrentNetworkRoute = TorrentNetworkRoute.SYSTEM
         ): TorrentPlaybackSession {
             require(media in catalog.files)
             require(cacheRoot.usableSpace > media.size + 64L * 1024 * 1024) { "Недостаточно места для временного буфера" }
@@ -156,6 +185,7 @@ internal class TorrentPlaybackSession private constructor(
                     settings.setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
                 }
                 if (downloadLimit > 0) settings.downloadRateLimit(downloadLimit)
+                configureTorrentRoute(settings, route)
                 manager.start(SessionParams(settings))
                 if (localOnly && downloadLimit > 0) {
                     // libtorrent exempts LAN peers from global limits by default.
@@ -180,7 +210,7 @@ internal class TorrentPlaybackSession private constructor(
                 val active = handle ?: throw IOException("Не удалось создать торрент-сессию")
                 active.unsetFlags(TorrentFlags.AUTO_MANAGED)
                 active.resume()
-                return TorrentPlaybackSession(manager, active, root, catalog, media)
+                return TorrentPlaybackSession(manager, active, root, catalog, media, route)
             } catch (failure: Throwable) {
                 try { manager.stop() } finally { root.deleteRecursively() }
                 throw failure
