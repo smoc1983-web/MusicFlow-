@@ -92,6 +92,7 @@ internal fun CinemaNativeInlinePlayer(
     pageUrl: String? = null,
     torrentFactory: androidx.media3.datasource.DataSource.Factory? = null,
     torrentStatus: String? = null,
+    torrentNavigation: TorrentPlayerNavigation? = null,
     seriesShow: CinemaTvShow? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
@@ -107,6 +108,7 @@ internal fun CinemaNativeInlinePlayer(
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
 ) {
+    val currentTorrentNavigation by rememberUpdatedState(torrentNavigation)
     val context = LocalContext.current
     val activity = context as? Activity
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
@@ -214,7 +216,10 @@ internal fun CinemaNativeInlinePlayer(
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) recordWatched()
+                if (playbackState == Player.STATE_ENDED) {
+                    recordWatched()
+                    currentTorrentNavigation?.onEnded?.invoke()
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val message = error.cause?.message ?: error.message.orEmpty()
@@ -550,6 +555,7 @@ internal fun CinemaNativeInlinePlayer(
                 Modifier.fillMaxWidth().height(218.dp)) {
                 controllerVisible = it
             }
+            torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
             if (torrentFactory != null) TextButton(onClick = {
                 errorText = null
                 player.seekTo(0L)
@@ -648,6 +654,7 @@ internal fun CinemaNativeInlinePlayer(
                         .background(Color.Black.copy(alpha = 0.65f))
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
                     VideoHeading(Modifier.fillMaxWidth())
+                    torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
                     Row(
                         modifier = Modifier.align(Alignment.End),
                         verticalAlignment = Alignment.CenterVertically

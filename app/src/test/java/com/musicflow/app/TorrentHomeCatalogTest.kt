@@ -30,4 +30,16 @@ class TorrentHomeCatalogTest {
         assertEquals("https://d.rutor.info/download/1", TorrentHomeCatalog.metadataLink(html, page))
         assertNull(TorrentHomeCatalog.metadataLink("""<a href="https://rutor.info.example.org/x">Скачать demo.torrent</a>""", page))
     }
+
+    @Test fun searchEncodesRussianAndSpecialCharacters() {
+        assertEquals("https://rutor.info/search/0/0/000/0/%D0%9C%D0%B8%D1%80%20%2B%20%26",
+            TorrentHomeCatalog.searchUrl(" Мир + & "))
+        assertTrue(runCatching { TorrentHomeCatalog.searchUrl("ab") }.isFailure)
+    }
+
+    @Test fun metadataDownloadPathDoesNotRequireButtonText() {
+        val page = "https://rutor.info/torrent/12/demo"
+        val html = """<a href="https://example.org/download/12">bad</a><a href="https://d.rutor.info/download/12"><img alt="D"></a>"""
+        assertEquals("https://d.rutor.info/download/12", TorrentHomeCatalog.metadataLink(html, page))
+    }
 }
