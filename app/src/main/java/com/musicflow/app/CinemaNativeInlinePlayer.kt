@@ -90,6 +90,11 @@ internal fun CinemaNativeInlinePlayer(
     displayTitle: String = title,
     episodeSubtitle: String? = null,
     pageUrl: String? = null,
+    torrentFactory: androidx.media3.datasource.DataSource.Factory? = null,
+    torrentStatus: String? = null,
+    torrentNavigation: TorrentPlayerNavigation? = null,
+    torrentAudioOnly: Boolean = false,
+    onTorrentDownload: (() -> Unit)? = null,
     seriesShow: CinemaTvShow? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
@@ -105,6 +110,7 @@ internal fun CinemaNativeInlinePlayer(
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
 ) {
+    val currentTorrentNavigation by rememberUpdatedState(torrentNavigation)
     val context = LocalContext.current
     val activity = context as? Activity
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
@@ -128,13 +134,14 @@ internal fun CinemaNativeInlinePlayer(
     var audioOpen by remember { mutableStateOf(false) }
     var selectedAudio by remember(sourceKey, streamUrl) { mutableStateOf("Авто") }
     var tracksVersion by remember { mutableIntStateOf(0) }
+    var subtitlesEnabled by remember { mutableStateOf(TorrentPreferences.subtitlesEnabled(context)) }
 
     // Independent cinema ExoPlayer must use the same user-selected PCM EQ as
     // PlaybackService (music, radio and TV), without pausing during edits.
     val cinemaEq = remember(sourceKey, streamUrl, pageUrl) {
         PcmEqAudioProcessor(AudioEqSettings.load(context))
     }
-    val player = remember(sourceKey, streamUrl, pageUrl) {
+    val player = remember(sourceKey, streamUrl, pageUrl, torrentFactory) {
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean,
@@ -149,13 +156,16 @@ internal fun CinemaNativeInlinePlayer(
         val http = DefaultHttpDataSource.Factory()
         if (page != null) http.setDefaultRequestProperties(mapOf("Referer" to page))
         ExoPlayer.Builder(context, renderers)
+            .apply { if (torrentFactory != null) setLoadControl(torrentLoadControl()) }
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http))
+                DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
             )
             .build().apply {
+                trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled).build()
                 setMediaItem(MediaItem.fromUri(streamUrl))
                 prepare()
-                CinemaLabSources.progress(context, sourceKey)
+                TorrentStreamPolicy.initialPosition(torrentFactory != null, CinemaLabSources.progress(context, sourceKey))
                     .takeIf { it > 0L }?.let { seekTo(it) }
                 playWhenReady = true
             }
@@ -211,7 +221,10 @@ internal fun CinemaNativeInlinePlayer(
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
             override fun onPlaybackStateChanged(playbackState: Int) {
-                if (playbackState == Player.STATE_ENDED) recordWatched()
+                if (playbackState == Player.STATE_ENDED) {
+                    recordWatched()
+                    currentTorrentNavigation?.onEnded?.invoke()
+                }
             }
             override fun onPlayerError(error: PlaybackException) {
                 val message = error.cause?.message ?: error.message.orEmpty()
@@ -275,7 +288,7 @@ internal fun CinemaNativeInlinePlayer(
 
     LaunchedEffect(player) {
         while (true) {
-            delay(2400)
+            delay(if (torrentAudioOnly) 500L else 2400L)
             position = player.currentPosition.coerceAtLeast(0L)
             CinemaLabSources.saveProgress(context, sourceKey, position)
             if (player.isPlaying || player.playbackState == Player.STATE_ENDED) recordWatched()
@@ -474,8 +487,54 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
+    @Composable
+    fun SubtitleToggle() {
+        val available = remember(player, tracksVersion) {
+            player.currentTracks.groups.any { it.type == C.TRACK_TYPE_TEXT }
+        }
+        if (available) TextButton(onClick = {
+            subtitlesEnabled = !subtitlesEnabled
+            TorrentPreferences.setSubtitlesEnabled(context, subtitlesEnabled)
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled).build()
+        }) { Text(if (subtitlesEnabled) "Субтитры: вкл." else "Субтитры: выкл.", color = Color(0xFFBCA2FF)) }
+    }
+
+    @Composable
+    fun TorrentAudioControls() {
+        val duration = player.duration.takeIf { it > 0 } ?: 0L
+        var dragging by remember(player) { mutableStateOf<Float?>(null) }
+        Column(Modifier.fillMaxWidth()) {
+            Text("Аудиозапись", color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
+            Slider(
+                value = dragging ?: (if (duration > 0) position.toFloat() / duration else 0f).coerceIn(0f,1f),
+                onValueChange = { dragging = it },
+                onValueChangeFinished = {
+                    dragging?.let { if (duration > 0) player.seekTo((duration * it).toLong()) }
+                    dragging = null
+                },
+                enabled = duration > 0,
+                modifier = Modifier.fillMaxWidth()
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween) {
+                Text((position / 1000).toString() + " сек.", color = Color.White)
+                IconButton(onClick = {
+                    if (playbackRequested) player.pause() else {
+                        if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                        if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                        player.play()
+                    }
+                }) { Icon(if (playbackRequested) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                    if (playbackRequested) "Пауза" else "Воспроизвести", tint = Color.White) }
+                Text(if (duration > 0) (duration / 1000).toString() + " сек." else "—", color = Color.White)
+            }
+        }
+    }
+
     fun downloadCurrentMovie() {
         // The same choice dialog is used from both compact and fullscreen cinema.
+        if (torrentFactory != null) return
         showDownloadsLibrary = false
         showVideoDownloadQuality = true
     }
@@ -486,6 +545,9 @@ internal fun CinemaNativeInlinePlayer(
             Text(displayTitle, color = Color.White,
                 style = MaterialTheme.typography.titleMedium, maxLines = 3)
             episodeSubtitle?.let {
+                Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
+            }
+            torrentStatus?.let {
                 Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
             }
         }
@@ -503,19 +565,24 @@ internal fun CinemaNativeInlinePlayer(
                         Icon(Icons.Filled.List, "Сезоны и серии", tint = Color.White)
                     }
                 }
-                IconButton(onClick = ::downloadCurrentMovie) {
-                    Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                if (torrentFactory == null) {
+                    IconButton(onClick = ::downloadCurrentMovie) {
+                        Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                    }
+                    DownloadsProgressShortcut(Color.White)
+                } else if (onTorrentDownload != null) {
+                    IconButton(onClick = onTorrentDownload) { Icon(Icons.Filled.Download, "Скачать файл раздачи", tint = Color.White) }
                 }
-                DownloadsProgressShortcut(Color.White)
-                IconButton(onClick = { fullScreen = true }) {
+                if (!torrentAudioOnly) IconButton(onClick = { fullScreen = true }) {
                     Icon(Icons.Filled.Fullscreen, "На весь экран", tint = Color.White)
                 }
                 IconButton(onClick = ::closeVideo) {
                     Icon(Icons.Filled.Close, "Закрыть плеер", tint = Color.White)
                 }
             }
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box {
+            Row(verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())) {
+                if (!torrentAudioOnly && (torrentFactory == null || qualityOptions.size > 1)) Box {
                     TextButton(onClick = { qualityOpen = true }) {
                         Text("Качество: " + selectedQuality, color = Color(0xFFBCA2FF))
                     }
@@ -534,13 +601,21 @@ internal fun CinemaNativeInlinePlayer(
                         }
                     }
                 }
-                AudioPicker()
+                if (!torrentAudioOnly) AudioPicker()
                 PlayerEqualizerButton(tint = Color(0xFFBCA2FF))
+                SubtitleToggle()
             }
-            CinemaPlayerView(player, keepVideoScreenAwake,
+            if (torrentAudioOnly) TorrentAudioControls() else CinemaPlayerView(player, keepVideoScreenAwake,
                 Modifier.fillMaxWidth().height(218.dp)) {
                 controllerVisible = it
             }
+            torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
+            if (torrentFactory != null) TextButton(onClick = {
+                errorText = null
+                player.seekTo(0L)
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            }) { Text("С начала") }
             errorText?.let { message ->
                 Text(message, color = Color(0xFFFFB9B8),
                     style = MaterialTheme.typography.bodySmall)
@@ -562,7 +637,7 @@ internal fun CinemaNativeInlinePlayer(
     if (!fullScreen) {
         Surface(color = Color(0xFF11131D),
             shape = RoundedCornerShape(17.dp),
-            modifier = modifier.fillMaxWidth().padding(horizontal = 10.dp)
+            modifier = modifier.fillMaxWidth().padding(horizontal = if (torrentFactory != null) 0.dp else 10.dp)
         ) {
             if (expanded) {
                 Column(Modifier.fillMaxSize()) {
@@ -630,11 +705,12 @@ internal fun CinemaNativeInlinePlayer(
                 }
                 if (controllerVisible || qualityOpen || audioOpen || seriesOpen) {
                     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
-                        .background(Color.Black.copy(alpha = 0.65f))
+                        .background(Color.Black.copy(alpha = 0.85f))
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
                     VideoHeading(Modifier.fillMaxWidth())
+                    torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
                     Row(
-                        modifier = Modifier.align(Alignment.End),
+                        modifier = Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (seriesShow != null) {
@@ -666,11 +742,16 @@ internal fun CinemaNativeInlinePlayer(
                             }
                         }
                         AudioPicker()
+                        SubtitleToggle()
                         PlayerEqualizerButton(tint = Color.White)
-                        IconButton(onClick = ::downloadCurrentMovie) {
-                            Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                        if (torrentFactory == null) {
+                            IconButton(onClick = ::downloadCurrentMovie) {
+                                Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
+                            }
+                            DownloadsProgressShortcut(Color.White)
+                        } else if (onTorrentDownload != null) {
+                            IconButton(onClick = onTorrentDownload) { Icon(Icons.Filled.Download, "Скачать файл раздачи", tint = Color.White) }
                         }
-                        DownloadsProgressShortcut(Color.White)
                         IconButton(onClick = ::collapseVideo) {
                             Icon(Icons.Filled.FullscreenExit, "Мини-плеер",
                                 tint = Color.White)

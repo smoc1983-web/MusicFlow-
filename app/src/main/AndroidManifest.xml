@@ -47,6 +47,12 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </service>
+        <service android:name=".TorrentAudioService" android:exported="false"
+            android:foregroundServiceType="mediaPlayback">
+            <intent-filter>
+                <action android:name="androidx.media3.session.MediaSessionService"/>
+            </intent-filter>
+        </service>
         <service android:name=".MusicFlowHlsShareService" android:exported="false"
             android:foregroundServiceType="dataSync" />
         <service android:name=".PlaybackService"

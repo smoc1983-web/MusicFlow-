@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 776
-        versionName = "0.7.76"
+        versionCode = 786
+        versionName = "0.7.86"
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
     // Local debug builds keep working when the release key is unavailable.
@@ -32,9 +32,23 @@ android {
             // Debug builds must never replace a signed production package.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            // First-stage selective shrink: preserve every non-icon class/member and all JNI names.
+            isMinifyEnabled = true
+            proguardFiles("proguard-test-compact.pro")
+            testProguardFiles("proguard-android-test-compact.pro")
+            // Unit/connected test runs use the same compact DEX as the phone APK.
+            if (providers.gradleProperty("musicflowTestArm64").orNull == "true") {
+                ndk { abiFilters.add("arm64-v8a") }
+            }
         }
         getByName("release") {
-            isMinifyEnabled = false
+            // Same selective icon shrinker as the verified compact TEST.
+            isMinifyEnabled = true
+            proguardFiles("proguard-test-compact.pro")
+            // Owner's official update target is ARM64; universal retained in CI.
+            if (providers.gradleProperty("musicflowOfficialUniversal").orNull != "true") {
+                ndk { abiFilters.add("arm64-v8a") }
+            }
             if (!musicflowSigningStore.isNullOrBlank()) {
                 signingConfig = signingConfigs.getByName("musicflowRelease")
             }
@@ -55,6 +69,7 @@ dependencies {
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.material:material-icons-extended")
     implementation("androidx.media3:media3-exoplayer:1.8.0")
+    implementation(files("libs/mfengine.aar"))
     implementation("androidx.media3:media3-session:1.8.0")
     implementation("androidx.media3:media3-common:1.8.0")
     implementation("androidx.media3:media3-ui:1.8.0")
@@ -73,6 +88,9 @@ dependencies {
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
+    androidTestImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
     androidTestImplementation("androidx.test:runner:1.6.2")
+    // AndroidX Test references these annotations; R8 must resolve them for its test APK.
+    androidTestImplementation("com.google.errorprone:error_prone_annotations:2.36.0")
     androidTestImplementation("androidx.test.uiautomator:uiautomator:2.3.0")
 }

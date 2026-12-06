@@ -22,6 +22,8 @@ internal fun Modifier.musicFlowGlass(
     active: Boolean = false
 ): Modifier {
     val shape = RoundedCornerShape(radius)
+    if (palette.surface.alpha == 1f) return this.clip(shape).background(palette.surface)
+        .border(1.dp, if (active) palette.accent else palette.muted.copy(alpha = 0.16f), shape)
     val reflection = if (palette.isLight) Color.White else Color(0xFFDCC8FF)
     val borderHighlight = if (active) palette.accent else reflection
     return this

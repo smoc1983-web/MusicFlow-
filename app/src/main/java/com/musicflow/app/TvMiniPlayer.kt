@@ -50,7 +50,8 @@ internal fun TvMiniPlayer(
     player: MediaController,
     channelTitle: String,
     onExpand: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalMusicFlowPalette.current
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -76,7 +77,7 @@ internal fun TvMiniPlayer(
     var horizontalPosition by rememberSaveable { mutableFloatStateOf(1f) }
     var verticalPosition by rememberSaveable { mutableFloatStateOf(0.73f) }
 
-    BoxWithConstraints(Modifier.fillMaxSize().zIndex(20f)) {
+    BoxWithConstraints(modifier.fillMaxSize().zIndex(20f)) {
         val density = LocalDensity.current
         val width = if (expanded) minOf(maxWidth - 20.dp, 270.dp)
             else minOf(maxWidth - 20.dp, 206.dp)

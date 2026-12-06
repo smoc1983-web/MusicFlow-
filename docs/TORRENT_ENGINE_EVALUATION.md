@@ -1,0 +1,17 @@
+# Independent torrent engine evaluation — 2026-12-06
+
+Manual TEST 0.7.81: some local audio streams and seeks, other local music fails to discover peers, video fails, catalogue entries do not play. Existing libtorrent4j stays only as a regression baseline for this candidate; no claim that its networking is fixed.
+
+Candidate: https://github.com/anacrolix/torrent (MPL-2.0), independent Go implementation with on-demand reader, seeking, trackers, DHT and PEX. Evaluate Go mobile AAR/NDK integration on arm64 and x86_64; compare Transmission as reserve. Do not copy GPL TorrServer implementation. Preserve source/notice obligations and audit transitive dependencies.
+
+Acceptance gate before replacing libtorrent4j: Android integration (not merely desktop), real controlled seeder via tracker/DHT without injecting peer addresses, original synthetic audio multi-file playlist with session reuse, MP4/MKV including 8 MiB pieces and random byte seek, separate discovered/connected/seeding counts and tracker error, stalled read cancellation, clean session disposal. One public authorized test torrent and real phone validation required; no third-party media embedded in CI. Catalogue metadata failures are independent of engine. No new engine code or native binaries in this commit.
+
+
+### 2026-12-06 — controlled comparison run 8
+
+Run 47641203635; artifact 15984324051 (Android XML + per-test logcat). Build, Go/Kotlin unit tests, both native ABIs and 16 KiB PT_LOAD gates passed. Android: 7/9 passed, 2 failed, no skips. Anacrolix WAV via tracker: startup 1382 ms, seek 1882 ms, one connected peer/seeder, 131072/7938078 bytes at startup. MKV 8 MiB pieces: startup 31878 ms, seek 15781 ms, one connected peer/seeder, 16648161/33032161 bytes at startup. Both passed repeat playback and byte equality. Legacy WAV and MKV tracker-only timed out at 120 s; both reported tracker count=0 and trackerRequests=0 throughout, despite metadata containing tracker. Legacy direct-peer control and UI/VPN tests passed. Select Anacrolix provisionally for TEST transport; result establishes advantage over current integration, not intrinsic superiority over correctly configured libtorrent. For fair comparison run 9 explicitly registers only the existing loopback fixture tracker on legacy if missing; no injected peer, no production security weakening. Candidate's public DHT/UDP, real phone VPN, large files, multi-file persistence, dependency licenses and Go private ABI compatibility remain release/acceptance gaps. No official or TEST publication yet.
+
+
+### 2026-12-06 — controlled comparison run 9
+
+Run 47644040110 completed/failure (job 146064761578, source 9a696178a2d73000a666f014d48c54d68cda66ac). Go/AAR, Kotlin regression and Android build, both native ABIs and 16 KiB ELF gates passed. Emulator started 9 tests, 8 passed, one failed: legacyMkvViaTracker timed out waiting for actual playback. Both Anacrolix tracker audio and MKV tests passed again; legacy audio now passed after explicit registration of the loopback fixture tracker, so previous blanket legacy tracker failure is not an inherent engine limitation. Select Anacrolix as preferred TEST playback engine on this controlled evidence. Reference failure remains visible; do not treat entire CI as green. Preflight artifact 15986020211 and Android report 15985163366 retained. Public DHT/UDP, real phone VPN, large MKV and multi-file album session behavior, dependency license review and Go private ABI compatibility remain acceptance gaps. No publication or signing; main unchanged.
