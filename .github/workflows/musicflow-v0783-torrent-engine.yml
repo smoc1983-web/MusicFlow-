@@ -63,7 +63,9 @@ jobs:
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview.dev' versionCode='783' versionName='0.7.83-dev'"
           unzip -Z1 "$apk" | grep -E '^lib/arm64-v8a/.*torrent.*\.so$'
-          unzip -Z1 "$apk" | grep -E '^lib/x86_64/.*torrent.*\.so
+          unzip -Z1 "$apk" | grep -E '^lib/x86_64/.*torrent.*\.so$'
+          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgojni.so
+          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libgojni.so
       - uses: actions/upload-artifact@v4
         with:
           name: MusicFlow-0.7.83-TEST-preflight
@@ -88,40 +90,6 @@ jobs:
           disable-animations: true
           emulator-boot-timeout: 600
           script: timeout 1500s gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.musicflow.app.TorrentPlaybackAndroidTest,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: MusicFlow-0.7.83-torrent-android-results
-          path: |
-            app/build/outputs/androidTest-results/connected/
-            app/build/reports/androidTests/connected/
-          if-no-files-found: warn
-
-          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgojni.so
-          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libgojni.so
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MusicFlow-0.7.83-TEST-preflight
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            app/build/test-results/testDebugUnitTest/
-          if-no-files-found: error
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Verify playback, replay and VPN warning
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          emulator-boot-timeout: 600
-          script: timeout 540s gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.musicflow.app.TorrentPlaybackAndroidTest,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest
       - uses: actions/upload-artifact@v4
         if: always()
         with:
