@@ -51,12 +51,19 @@ jobs:
           go get golang.org/x/mobile/bind@v0.0.0-20261117202452-47699113848a
           go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
           go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
-          go test -tags=purego ./...
+          # Binding tools can upgrade transitive module versions after tidy.
+          go mod download all
+          go test -mod=mod -tags=purego ./...
+          go mod verify
+          export GOFLAGS="-mod=mod"
           mkdir -p ../app/libs
           gomobile bind -tags=purego -target=android/arm64,android/amd64 -androidapi=26 -o ../app/libs/mfengine.aar .
           unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/arm64-v8a/libgojni.so
           unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/x86_64/libgojni.so
+          go mod verify
           go list -m all > ../app/libs/mfengine-dependencies.txt
+          cp go.mod ../app/libs/mfengine-go.mod
+          cp go.sum ../app/libs/mfengine-go.sum
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -88,6 +95,8 @@ jobs:
             app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             app/build/test-results/testDebugUnitTest/
             app/libs/mfengine-dependencies.txt
+            app/libs/mfengine-go.mod
+            app/libs/mfengine-go.sum
           if-no-files-found: error
       - name: Enable KVM
         run: |
