@@ -96,7 +96,9 @@ internal class TorrentPlaybackSession private constructor(
         val piece = TorrentStreamPolicy.piece(media.offset, position, pieceLength)
         val count = minOf(length.toLong(), media.size - position,
             TorrentStreamPolicy.bytesInPiece(media.offset, position, pieceLength).toLong()).toInt()
-        val end = System.nanoTime() + TimeUnit.SECONDS.toNanos(45)
+        val started = System.nanoTime()
+        val normalEnd = started + TimeUnit.SECONDS.toNanos(45)
+        val hardEnd = started + TimeUnit.SECONDS.toNanos(if (media.kind == TorrentMediaKind.VIDEO) 120 else 45)
         while (true) {
             if (closed.get() || Thread.currentThread().isInterrupted) throw IOException("Torrent stream closed")
             val ready = synchronized(lock) {
@@ -121,10 +123,14 @@ internal class TorrentPlaybackSession private constructor(
                     // A verified piece can be waiting for its disk write; retry briefly.
                 }
             }
-            if (System.nanoTime() >= end) {
+            val now = System.nanoTime()
+            if (now >= normalEnd) {
                 val current = stats()
-                throw IOException("Нет нужного блока (45 сек.): пиры " + current.peers +
-                    ", получено " + current.received + " из " + current.total + " Б, код " + current.nativeError)
+                if (now >= hardEnd || current.bytesPerSecond <= 0) {
+                    throw IOException("Не получен блок " + piece + ": пиры " + current.peers +
+                        ", сиды " + current.seeds + ", получено " + current.received + " из " +
+                        current.total + " Б, скорость " + current.bytesPerSecond + " Б/с, код " + current.nativeError)
+                }
             }
             try { Thread.sleep(100) } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
