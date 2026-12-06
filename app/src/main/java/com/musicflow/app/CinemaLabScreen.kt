@@ -71,6 +71,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var selectedSource by remember { mutableStateOf("all") }
     var addDialog by remember { mutableStateOf(false) }
     var torrentLab by remember { mutableStateOf(false) }
+    var torrentWarning by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<CinemaTitle?>(null) }
     var detailsBusy by remember { mutableStateOf(false) }
     var detailsError by remember { mutableStateOf<String?>(null) }
@@ -538,12 +539,8 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 Text("Источник", color = CinemaPurple)
             }
         }
-        TextButton(onClick = {
-            // Do not play a normal cinema stream concurrently with the experimental player.
-            playing = null
-            playerExpanded = false
-            torrentLab = true
-        }, modifier = Modifier.fillMaxWidth()) { Text("TORRENT · экспериментальный просмотр", color = CinemaPurple) }
+        TextButton(onClick = { torrentWarning = true },
+            modifier = Modifier.fillMaxWidth()) { Text("TORRENT · экспериментальный просмотр", color = CinemaPurple) }
         OutlinedTextField(
             value = query,
             onValueChange = { query = it.take(90) },
@@ -870,6 +867,18 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 }
             }
         }
+    }
+
+    if (torrentWarning) {
+        TorrentVpnWarning(
+            onCancel = { torrentWarning = false },
+            onContinue = {
+                torrentWarning = false
+                playing = null
+                playerExpanded = false
+                torrentLab = true
+            }
+        )
     }
 
     if (torrentLab) {

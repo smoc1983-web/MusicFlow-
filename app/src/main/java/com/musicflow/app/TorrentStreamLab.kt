@@ -14,6 +14,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
 /** First-stage test lab, not a public torrent-index search or downloader. */
@@ -23,6 +25,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var catalog by remember { mutableStateOf<TorrentCatalog?>(null) }
     var selected by remember { mutableStateOf<TorrentMediaFile?>(null) }
     var input by remember { mutableStateOf<Uri?>(null) }
+    var importGeneration by remember { mutableIntStateOf(0) }
+    val sessionMutex = remember { Mutex() }
     var session by remember { mutableStateOf<TorrentPlaybackSession?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
@@ -31,10 +35,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var kind by remember { mutableStateOf<TorrentMediaKind?>(null) }
     var stats by remember { mutableStateOf<TorrentStreamStats?>(null) }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
-        if (uri != null) { selected = null; input = uri; catalog = null; error = null }
+        if (uri != null) {
+            selected = null; input = uri; importGeneration++; catalog = null; error = null
+        }
     }
 
-    LaunchedEffect(input) {
+    LaunchedEffect(input, importGeneration) {
         val uri = input ?: return@LaunchedEffect
         loading = true
         try {
@@ -60,31 +66,32 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     LaunchedEffect(catalog, selected) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
-        var opened: TorrentPlaybackSession? = null
-        loading = true
-        error = null
-        try {
-            // If cancellation arrives while native setup is running, ownership still returns
-            // to this effect and cleanup runs before the next selection.
-            withContext(NonCancellable + Dispatchers.IO) {
-                opened = TorrentPlaybackSession.start(context.cacheDir, current, file)
+        sessionMutex.withLock {
+            var opened: TorrentPlaybackSession? = null
+            loading = true
+            error = null
+            try {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    opened = TorrentPlaybackSession.start(context.cacheDir, current, file)
+                }
+                ensureActive()
+                session = opened
+                loading = false
+                while (isActive) {
+                    stats = withContext(Dispatchers.IO) { opened!!.stats() }
+                    delay(1000)
+                }
+            } catch (cancel: CancellationException) { throw cancel }
+            catch (failure: Throwable) {
+                error = failure.message ?: "Не удалось открыть торрент"
+                selected = null
+            } finally {
+                session = null
+                stats = null
+                loading = true
+                try { withContext(NonCancellable + Dispatchers.IO) { opened?.close() } }
+                finally { loading = false }
             }
-            ensureActive()
-            session = opened
-            loading = false
-            while (isActive) {
-                stats = withContext(Dispatchers.IO) { opened!!.stats() }
-                delay(1000)
-            }
-        } catch (cancel: CancellationException) { throw cancel }
-        catch (failure: Throwable) {
-            error = failure.message ?: "Не удалось открыть торрент"
-            selected = null
-        } finally {
-            session = null
-            stats = null
-            loading = false
-            withContext(NonCancellable + Dispatchers.IO) { opened?.close() }
         }
     }
 
@@ -100,9 +107,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                 val active = session
                 if (active != null && selected == active.media) {
                     val factory = remember(active) { active.dataSourceFactory() }
-                    val status = stats?.let { "TORRENT · Пиры: " + it.peers + " · " +
-                        it.bytesPerSecond / 1024 + " КБ/с" } ?: "TORRENT · Подключение"
-                    key(active.sourceKey) {
+                    val status = stats?.let { "TORRENT · Пиры: " + it.peers + " · Сиды: " +
+                        it.seeds + " · " + it.bytesPerSecond / 1024 + " КБ/с · " +
+                        (100L * it.received / it.total.coerceAtLeast(1)).coerceIn(0,100) + "%" +
+                        (if (it.nativeError != 0) " · Код: " + it.nativeError else "")
+                    } ?: "TORRENT · Подключение"
+                    key(active) {
                         CinemaNativeInlinePlayer(
                             title = active.media.name, sourceKey = active.sourceKey,
                             streamUrl = active.uri.toString(), torrentFactory = factory,

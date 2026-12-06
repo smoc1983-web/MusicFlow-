@@ -58,7 +58,10 @@ internal fun torrentLoadControl() = androidx.media3.exoplayer.DefaultLoadControl
     .setBufferDurationsMs(1000,2500,250,500)
     .setTargetBufferBytes(512 * 1024).build()
 
-internal data class TorrentStreamStats(val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long)
+internal data class TorrentStreamStats(
+    val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long,
+    val seeds: Int = 0, val nativeError: Int = 0
+)
 
 /** A single selected file in a temporary private directory. No media-library export. */
 internal class TorrentPlaybackSession private constructor(
@@ -80,7 +83,8 @@ internal class TorrentPlaybackSession private constructor(
     fun stats(): TorrentStreamStats = synchronized(lock) {
         if (closed.get()) return@synchronized TorrentStreamStats(0, 0, 0L, media.size)
         val status = handle.status(true)
-        TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size)
+        TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size,
+            status.numSeeds(), status.errorCode().value)
     }
 
     /** Never expose sparse/incomplete data. Request the current and upcoming pieces.
@@ -117,7 +121,11 @@ internal class TorrentPlaybackSession private constructor(
                     // A verified piece can be waiting for its disk write; retry briefly.
                 }
             }
-            if (System.nanoTime() >= end) throw IOException("Нет данных от пиров (45 сек.)")
+            if (System.nanoTime() >= end) {
+                val current = stats()
+                throw IOException("Нет нужного блока (45 сек.): пиры " + current.peers +
+                    ", получено " + current.received + " из " + current.total + " Б, код " + current.nativeError)
+            }
             try { Thread.sleep(100) } catch (e: InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw IOException("Torrent read interrupted", e)

@@ -136,7 +136,7 @@ internal fun CinemaNativeInlinePlayer(
     val cinemaEq = remember(sourceKey, streamUrl, pageUrl) {
         PcmEqAudioProcessor(AudioEqSettings.load(context))
     }
-    val player = remember(sourceKey, streamUrl, pageUrl) {
+    val player = remember(sourceKey, streamUrl, pageUrl, torrentFactory) {
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
                 context: Context, enableFloatOutput: Boolean,
