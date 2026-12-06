@@ -44,6 +44,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var downloadRequestedFromHome by remember { mutableStateOf(false) }
     var downloadSelection by remember { mutableStateOf<List<TorrentMediaFile>?>(null) }
     var downloadCatalog by remember { mutableStateOf<TorrentCatalog?>(null) }
+    val audioQueue by TorrentAudioPlayback.queue.collectAsState()
+    var showAudioPlayer by remember { mutableStateOf(TorrentAudioPlayback.queue.value != null) }
     val download by TorrentDownloads.status.collectAsState()
     val canDownload = consent && Build.VERSION.SDK_INT >= 29 && download?.running != true
     var query by remember { mutableStateOf("") }
@@ -120,6 +122,19 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     LaunchedEffect(catalog, selected) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
+        if (file.kind == TorrentMediaKind.AUDIO) {
+            try {
+                TorrentAudioPlayback.start(context, current, file)
+                showAudioPlayer = true
+                selected = null
+            } catch (failure: Exception) {
+                error = failure.message ?: "Не удалось запустить фоновый плеер"
+                selected = null
+            }
+            return@LaunchedEffect
+        }
+        TorrentAudioPlayback.stop(context)
+        showAudioPlayer = false
         sessionMutex.withLock {
             var opened: TorrentMediaSession? = null
             loading = true
@@ -154,7 +169,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         if (term.length < 3) return
         selected = null; catalog = null; remote = null; input = null
         query = ""; kind = null; error = null; downloadRequestedFromHome = false
-        submittedQuery = term; refresh++; siteSearchOpen = false
+        submittedQuery = term; refresh++; siteSearchOpen = false; showAudioPlayer = false
     }
 
     fun requestDownload(current: TorrentCatalog, files: List<TorrentMediaFile>) {
@@ -164,7 +179,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = {
-        if (selected != null) selected = null else if (catalog != null) { catalog = null; remote = null; input = null } else onDismiss()
+        if (showAudioPlayer && audioQueue != null) showAudioPlayer = false else if (selected != null) selected = null else if (catalog != null) { catalog = null; remote = null; input = null } else onDismiss()
     }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF151923)) {
             Column(Modifier.fillMaxSize().padding(12.dp)) {
@@ -188,7 +203,14 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                     }
                 }
                 val active = session
-                if (active != null && selected == active.media) {
+                val playingAudio = audioQueue
+                if (showAudioPlayer && playingAudio != null && consent) {
+                    TorrentBackgroundAudioPlayer(playingAudio,
+                        onList = { catalog = playingAudio.catalog; query = ""; kind = null; showAudioPlayer = false },
+                        onStop = { TorrentAudioPlayback.stop(context); showAudioPlayer = false },
+                        onDownload = if (canDownload) ({ file -> requestDownload(playingAudio.catalog, listOf(file)) }) else null,
+                        modifier = Modifier.weight(1f))
+                } else if (active != null && selected == active.media) {
                     val factory = remember(active) { active.dataSourceFactory() }
                     val status = stats?.let { "TORRENT · " + it.engine + " · Подключено: " + it.peers +
                         (if (it.discovered >= 0) " / найдено: " + it.discovered else "") + " · Сиды: " +
@@ -220,6 +242,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                         )
                     }
                 } else {
+                    if (playingAudio != null && consent) TextButton(onClick = { showAudioPlayer = true }) { Text("Открыть текущий аудиоплеер") }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically) {
                         if (catalog != null) TextButton(onClick = {
@@ -340,6 +363,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                     TorrentPreferences.setConsent(context, false)
                     consent = false; selected = null; settingsOpen = false
                     TorrentDownloads.cancel()
+                    TorrentAudioPlayback.stop(context)
+                    showAudioPlayer = false
                 }) { Text("Сбросить подтверждение разрешения") }
             }
         },
