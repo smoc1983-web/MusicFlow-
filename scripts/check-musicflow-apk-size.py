@@ -5,7 +5,7 @@ import sys
 import zipfile
 
 BASELINE = 142374103
-MAX_APK = 118_000_000
+MAX_APK = 85_000_000
 MAX_GO = 28_000_000
 MAX_CPP = 2_500_000
 apk = pathlib.Path(sys.argv[1])
@@ -21,4 +21,4 @@ with zipfile.ZipFile(apk) as z:
     print(f"Native {native} B; DEX {dex} B")
 size = apk.stat().st_size
 print(f"APK {size} B; baseline signed 0.7.83 {BASELINE} B; reduction {(1-size/BASELINE)*100:.2f}%")
-assert size <= MAX_APK, f"APK exceeds first-stage budget {MAX_APK} bytes"
+assert size <= MAX_APK, f"APK exceeds second-stage budget {MAX_APK} bytes"

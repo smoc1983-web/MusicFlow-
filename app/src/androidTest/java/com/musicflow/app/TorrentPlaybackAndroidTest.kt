@@ -13,8 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.libtorrent4j.*
-import org.libtorrent4j.swig.settings_pack
+import mfengine.Mfengine
+import mfengine.FixtureSeed
 import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
@@ -73,15 +73,15 @@ class TorrentPlaybackAndroidTest {
         fail("Timeout: " + label)
     }
 
-    private fun checkMedia(filename: String, seekMs: Long, go: Boolean = false,
-        viaTracker: Boolean = false, pieceSize: Int = 16384, limit: Int = 128 * 1024) {
+    private fun checkMedia(filename: String, seekMs: Long,
+        pieceSize: Int = 16384, limit: Int = 128 * 1024) {
         val seedRoot = File.createTempFile("seed-", ".tmp",context.cacheDir).apply { delete(); mkdir() }
         val source = File(seedRoot, filename)
         instrumentation.context.assets.open("torrent-fixtures/" + filename).use { input ->
             source.outputStream().use { input.copyTo(it) }
         }
         val seedPort = AtomicInteger(0)
-        val tracker = if (viaTracker) MockWebServer().apply {
+        val tracker = MockWebServer().apply {
             dispatcher = object : Dispatcher() {
                 override fun dispatch(request: RecordedRequest): MockResponse {
                     val port = seedPort.get()
@@ -95,34 +95,19 @@ class TorrentPlaybackAndroidTest {
                 }
             }
             start(InetAddress.getByName("127.0.0.1"),0)
-        } else null
+        }
         val catalog = TorrentCatalog.parse(metadata(source, pieceSize,
-            tracker?.let { "http://127.0.0.1:" + it.port + "/announce" }))
-        val seeder = SessionManager()
+            "http://127.0.0.1:" + tracker.port + "/announce"))
+        var seeder: FixtureSeed? = null
         var session: TorrentMediaSession? = null
         var player: ExoPlayer? = null
         try {
-            val settings = SettingsPack()
-            settings.setEnableDht(false)
-            settings.setEnableLsd(false)
-            settings.listenInterfaces("127.0.0.1:0")
-            settings.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
-            settings.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            settings.setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
-            seeder.start(SessionParams(settings))
-            seeder.download(catalog.info, seedRoot, null, null, null, TorrentFlags.SEED_MODE)
-            waitFor("seed available") {
-                val h = seeder.find(catalog.info.infoHash())
-                if (h != null) { h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.resume() }
-                seeder.swig().listen_port() > 0 && h?.status()?.isSeeding == true
-            }
-            seedPort.set(seeder.swig().listen_port())
+            val fixture = Mfengine.openFixtureSeed(catalog.metadata,seedRoot.absolutePath)
+            seeder=fixture
+            seedPort.set(fixture.port().toInt())
             val started = SystemClock.elapsedRealtime()
-            val active: TorrentMediaSession = if (go) GoTorrentPlaybackSession.start(context.cacheDir,
+            val active: TorrentMediaSession = GoTorrentPlaybackSession.start(context.cacheDir,
                 catalog, catalog.files.single(), localOnly = true, downloadLimit = limit)
-            else TorrentPlaybackSession.start(context.cacheDir, catalog, catalog.files.single(),
-                if (viaTracker) emptyList() else listOf(TcpEndpoint("127.0.0.1", seedPort.get())),
-                true, limit, fixtureTracker = tracker?.let { "http://127.0.0.1:" + it.port + "/announce" })
             session = active
             instrumentation.runOnMainSync {
                 player = ExoPlayer.Builder(context)
@@ -147,25 +132,25 @@ class TorrentPlaybackAndroidTest {
                 val now = SystemClock.elapsedRealtime()
                 if (now - lastDiagnostic >= 5000) {
                     android.util.Log.i("TorrentProof", "waiting engine=" + active.stats().engine +
-                        " trackerRequests=" + (tracker?.requestCount ?: -1) + " stats=" + active.stats())
+                        " trackerRequests=" + tracker.requestCount + " stats=" + active.stats())
                     lastDiagnostic = now
                 }
                 playingPosition() >= 500
             }
             val startupMs = SystemClock.elapsedRealtime() - started
             val partial = active.stats()
-            android.util.Log.i("TorrentProof", filename + " engine=" + partial.engine + " tracker=" + viaTracker + " startupMs=" + startupMs + " " + partial)
+            android.util.Log.i("TorrentProof", filename + " engine=" + partial.engine + " tracker=true" + " startupMs=" + startupMs + " " + partial)
             assertTrue("Must start before full torrent download: " + partial,
                 partial.received > 0 && partial.received < partial.total)
-            if (go) waitFor("sustained playback beyond 15 seconds", 120000) { playingPosition() >= 15000L }
+            waitFor("sustained playback beyond 15 seconds", 120000) { playingPosition() >= 15000L }
             instrumentation.runOnMainSync { player!!.seekTo(seekMs) }
             val seeking = SystemClock.elapsedRealtime()
             waitFor("playback after seeking", 120000) { playingPosition() > seekMs + 500 }
             android.util.Log.i("TorrentProof", filename + " engine=" + partial.engine + " seekMs=" + (SystemClock.elapsedRealtime() - seeking))
-            if (viaTracker) assertTrue("Tracker was contacted", tracker!!.requestCount > 0)
+            assertTrue("Tracker was contacted", tracker.requestCount > 0)
             // Cross-check bytes at a nonzero offset against the original seed.
             val offset = source.length()/2
-            val wanted = minOf(4096, TorrentStreamPolicy.bytesInPiece(0,offset,catalog.info.pieceLength()))
+            val wanted = minOf(4096, TorrentStreamPolicy.bytesInPiece(0,offset,catalog.pieceLength))
             val actual = ByteArray(wanted)
             assertEquals(wanted, active.read(offset,actual,0,wanted))
             val expected = ByteArray(wanted)
@@ -182,19 +167,17 @@ class TorrentPlaybackAndroidTest {
         } finally {
             instrumentation.runOnMainSync { player?.release() }
             session?.close()
-            seeder.stop()
-            tracker?.shutdown()
+            seeder?.close()
+            tracker.shutdown()
             seedRoot.deleteRecursively()
         }
     }
 
     @Test fun videoStartsBeforeCompleteAndSeeks() = checkMedia("video.mp4",30000)
     @Test fun audioStartsBeforeCompleteAndSeeks() = checkMedia("audio.wav",45000)
-    @Test fun legacyAudioViaTracker() = checkMedia("audio.wav",45000,viaTracker=true)
-    @Test fun anacrolixAudioViaTracker() = checkMedia("audio.wav",45000,go=true,viaTracker=true)
-    @Test fun legacyMkvViaTracker() = checkMedia("video.mkv",60000,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
-    @Test fun anacrolixMkvViaTracker() = checkMedia("video.mkv",60000,go=true,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
-    @Test fun anacrolixMp4SustainedPlayback() = checkMedia("video.mp4",30000,go=true,viaTracker=true,pieceSize=1024*1024,limit=256*1024)
+    @Test fun anacrolixAudioViaTracker() = checkMedia("audio.wav",45000)
+    @Test fun anacrolixMkvViaTracker() = checkMedia("video.mkv",60000,pieceSize=8*1024*1024,limit=512*1024)
+    @Test fun anacrolixMp4SustainedPlayback() = checkMedia("video.mp4",30000,pieceSize=1024*1024,limit=256*1024)
 
     /** Actual private multi-file torrent, service-owned player and system media controller. */
     @Test fun torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks() {
@@ -234,7 +217,7 @@ class TorrentPlaybackAndroidTest {
             write(hashes.toByteArray())
             write("7:privatei1eee".toByteArray())
         }.toByteArray()
-        val seeder = SessionManager()
+        var seeder: FixtureSeed? = null
         val consent = TorrentPreferences.hasConsent(context)
         val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
         var future: com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>? = null
@@ -248,21 +231,9 @@ class TorrentPlaybackAndroidTest {
         try {
             val catalog = TorrentCatalog.parse(bytes)
             assertEquals(names, catalog.files.map { it.name })
-            val settings = SettingsPack()
-            settings.setEnableDht(false)
-            settings.setEnableLsd(false)
-            settings.listenInterfaces("127.0.0.1:0")
-            settings.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
-            settings.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
-            settings.setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
-            seeder.start(SessionParams(settings))
-            seeder.download(catalog.info, root, null, null, null, TorrentFlags.SEED_MODE)
-            waitFor("album seed") {
-                val h = seeder.find(catalog.info.infoHash())
-                if (h != null) { h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.resume() }
-                seeder.swig().listen_port() > 0 && h?.status()?.isSeeding == true
-            }
-            seedPort.set(seeder.swig().listen_port())
+            val fixture = Mfengine.openFixtureSeed(catalog.metadata,root.absolutePath)
+            seeder = fixture
+            seedPort.set(fixture.port().toInt())
             TorrentPreferences.setConsent(context,true)
             instrumentation.startActivitySync(android.content.Intent(context, MainActivity::class.java)
                 .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -326,7 +297,7 @@ class TorrentPlaybackAndroidTest {
             future?.let { f -> main { androidx.media3.session.MediaController.releaseFuture(f) } }
             main { TorrentAudioPlayback.stop(context) }
             TorrentPreferences.setConsent(context,consent)
-            seeder.stop()
+            seeder?.close()
             tracker.shutdown()
             root.deleteRecursively()
         }
