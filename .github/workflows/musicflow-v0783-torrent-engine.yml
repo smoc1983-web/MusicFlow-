@@ -6,6 +6,8 @@ on:
       - 'app/**'
       - 'torrent-engine/**'
       - 'scripts/check-torrent-elf.py'
+      - 'scripts/test-torrent-engine-android.sh'
+      - 'scripts/collect-go-license-evidence.py'
       - '.github/workflows/musicflow-v0783-torrent-engine.yml'
   workflow_dispatch:
 permissions:
@@ -74,6 +76,9 @@ jobs:
           go list -m all > ../app/libs/mfengine-dependencies.txt
           cp go.mod ../app/libs/mfengine-go.mod
           cp go.sum ../app/libs/mfengine-go.sum
+          go list -m -json all > ../app/libs/mfengine-modules.json
+          python3 ../scripts/collect-go-license-evidence.py ../app/libs/mfengine-modules.json ../app/libs/mfengine-license-evidence
+          cp NOTICE.md ../app/libs/mfengine-license-evidence/NOTICE.md
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
@@ -118,13 +123,14 @@ jobs:
             app/libs/mfengine-dependencies.txt
             app/libs/mfengine-go.mod
             app/libs/mfengine-go.sum
+            app/libs/mfengine-license-evidence/
           if-no-files-found: error
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Compare engines, playback, replay and VPN warning
+      - name: Required Anacrolix regression and separately recorded legacy benchmark
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -133,7 +139,7 @@ jobs:
           profile: pixel_6
           disable-animations: true
           emulator-boot-timeout: 600
-          script: timeout 1500s gradle --no-daemon :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.musicflow.app.TorrentPlaybackAndroidTest,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest
+          script: bash scripts/test-torrent-engine-android.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -141,4 +147,5 @@ jobs:
           path: |
             app/build/outputs/androidTest-results/connected/
             app/build/reports/androidTests/connected/
+            app/build/torrent-engine-comparison/
           if-no-files-found: warn
