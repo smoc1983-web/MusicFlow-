@@ -1,6 +1,14 @@
 package com.musicflow.app
 
 import android.net.Uri
+import android.os.Build
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Download
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
@@ -30,7 +38,14 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
     var session by remember { mutableStateOf<TorrentMediaSession?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
-    var consent by remember { mutableStateOf(false) }
+    var consent by remember { mutableStateOf(TorrentPreferences.hasConsent(context)) }
+    var siteSearchOpen by remember { mutableStateOf(false) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var downloadRequestedFromHome by remember { mutableStateOf(false) }
+    var downloadSelection by remember { mutableStateOf<List<TorrentMediaFile>?>(null) }
+    var downloadCatalog by remember { mutableStateOf<TorrentCatalog?>(null) }
+    val download by TorrentDownloads.status.collectAsState()
+    val canDownload = consent && Build.VERSION.SDK_INT >= 29 && download?.running != true
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf<TorrentMediaKind?>(null) }
     var stats by remember { mutableStateOf<TorrentStreamStats?>(null) }
@@ -60,13 +75,18 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         try {
             catalog = withContext(Dispatchers.IO) { TorrentHomeCatalog.open(item) }
             query = ""; kind = null
+            if (downloadRequestedFromHome) {
+                downloadCatalog = catalog
+                downloadSelection = catalog?.files
+                downloadRequestedFromHome = false
+            }
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) { error = "Метаданные: " + (failure.message ?: "Не удалось открыть раздачу") }
         finally { loading = false }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
-            selected = null; remote = null; input = uri; importGeneration++; catalog = null; error = null; query = ""; kind = null
+            selected = null; remote = null; input = uri; importGeneration++; catalog = null; error = null; query = ""; kind = null; downloadRequestedFromHome = false
         }
     }
 
@@ -125,14 +145,43 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
         }
     }
 
+    fun submitSiteSearch() {
+        val term = homeQuery.trim()
+        if (term.length < 3) return
+        selected = null; catalog = null; remote = null; input = null
+        query = ""; kind = null; error = null; downloadRequestedFromHome = false
+        submittedQuery = term; refresh++; siteSearchOpen = false
+    }
+
+    fun requestDownload(current: TorrentCatalog, files: List<TorrentMediaFile>) {
+        if (!canDownload || files.isEmpty()) return
+        downloadCatalog = current
+        downloadSelection = files
+    }
+
     Dialog(onDismissRequest = {
         if (selected != null) selected = null else if (catalog != null) { catalog = null; remote = null; input = null } else onDismiss()
     }, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.90f)) {
+        Surface(modifier = Modifier.fillMaxSize(), color = Color(0xFF151923)) {
             Column(Modifier.fillMaxSize().padding(12.dp)) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text("TORRENT", style = MaterialTheme.typography.titleLarge)
-                    TextButton(onClick = onDismiss) { Text("Закрыть") }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
+                    IconButton(onClick = { siteSearchOpen = true }, enabled = consent) {
+                        Icon(Icons.Filled.Search, "Поиск по сайту")
+                    }
+                    IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Filled.Settings, "Настройки торрентов") }
+                    IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Закрыть торренты") }
+                }
+                download?.let { item ->
+                    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                        Column(Modifier.padding(8.dp)) {
+                            Text(item.message, style = MaterialTheme.typography.labelMedium)
+                            if (item.running) {
+                                LinearProgressIndicator(progress = { item.fraction }, modifier = Modifier.fillMaxWidth())
+                                TextButton(onClick = { TorrentDownloads.cancel() }) { Text("Отменить загрузку") }
+                            }
+                        }
+                    }
                 }
                 val active = session
                 if (active != null && selected == active.media) {
@@ -158,28 +207,34 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                         CinemaNativeInlinePlayer(
                             title = active.media.name, sourceKey = active.sourceKey,
                             streamUrl = active.uri.toString(), torrentFactory = factory,
-                            torrentStatus = status, torrentNavigation = navigation, modifier = Modifier.weight(1f),
+                            torrentStatus = status, torrentNavigation = navigation,
+                            torrentAudioOnly = active.media.kind == TorrentMediaKind.AUDIO,
+                            onTorrentDownload = if (canDownload) ({ catalog?.let { requestDownload(it, listOf(active.media)) } }) else null,
+                            modifier = Modifier.weight(1f),
                             onExpandedChange = { if (!it) selected = null },
                             onClose = { selected = null }
                         )
                     }
                 } else {
-                    Text("Только раздачи, на получение и распространение которых у вас есть разрешение. BitTorrent может отдавать блоки другим пирам и раскрывать ваш IP.")
-                    Row {
-                        Checkbox(checked = consent, onCheckedChange = { consent = it })
-                        Text("У меня есть разрешение", modifier = Modifier.padding(top = 12.dp))
-                    }
-                    Button(onClick = { picker.launch(arrayOf("*/*")) }, enabled = consent && !loading) {
-                        Text("Открыть файл .torrent")
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically) {
+                        if (catalog != null) TextButton(onClick = {
+                            catalog = null; remote = null; input = null; error = null; query = ""; kind = null
+                        }) { Text("← К результатам") }
+                        TextButton(onClick = { picker.launch(arrayOf("*/*")) }, enabled = consent && !loading) {
+                            Text("Открыть .torrent")
+                        }
                     }
                     if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
                     error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     val list = catalog
                     if (list != null) {
-                        TextButton(onClick = { catalog = null; remote = null; input = null; error = null; query = ""; kind = null }) { Text("← Главная TORRENT") }
-                        Text(list.name, style = MaterialTheme.typography.titleMedium)
+                        Text(list.name, style = MaterialTheme.typography.titleMedium, maxLines = 2)
+                        if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
+                            requestDownload(list, list.files)
+                        }) { Text("Скачать все медиафайлы") }
                         OutlinedTextField(query, { query = it.take(100) }, singleLine = true,
-                            label = { Text("Поиск файлов раздачи") }, modifier = Modifier.fillMaxWidth())
+                            label = { Text("Фильтр файлов этой раздачи") }, modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             FilterChip(kind == null, { kind = null }, label = { Text("Все") })
                             FilterChip(kind == TorrentMediaKind.VIDEO, { kind = TorrentMediaKind.VIDEO }, label = { Text("Видео") })
@@ -190,7 +245,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                                 ListItem(headlineContent = { Text(file.name) },
                                     supportingContent = { Text(file.badge + " · " + file.size / (1024*1024) + " МБ") },
                                     trailingContent = {
-                                        TextButton(enabled = consent && !loading, onClick = { selected = file }) { Text("Слушать / смотреть") }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            TextButton(enabled = consent && !loading, onClick = { selected = file }) { Text("Открыть") }
+                                            IconButton(enabled = canDownload, onClick = { requestDownload(list, listOf(file)) }) {
+                                                Icon(Icons.Filled.Download, "Скачать файл")
+                                            }
+                                        }
                                     })
                                 HorizontalDivider()
                             }
@@ -204,9 +264,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                             singleLine = true, label = { Text("Поиск по сайту Rutor") },
                             modifier = Modifier.fillMaxWidth())
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(enabled = !homeLoading && homeQuery.trim().length >= 3, onClick = {
-                                submittedQuery = homeQuery.trim(); refresh++
-                            }) { Text("Найти") }
+                            Button(enabled = consent && !homeLoading && homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") }
                             TextButton(enabled = !homeLoading && submittedQuery.isNotBlank(), onClick = {
                                 homeQuery = ""; submittedQuery = ""; refresh++
                             }) { Text("Главная") }
@@ -227,9 +285,16 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
                                         (if (entry.kind == TorrentMediaKind.VIDEO) "Видео" else "Музыка") +
                                         " · " + entry.size + " · Сиды/личи сайта: " + entry.swarm) },
                                     trailingContent = {
-                                        TextButton(enabled = consent && !loading, onClick = {
-                                            input = null; catalog = null; selected = null; remote = entry; remoteGeneration++
-                                        }) { Text("Файлы") }
+                                        Column {
+                                            TextButton(enabled = consent && !loading, onClick = {
+                                                downloadRequestedFromHome = false
+                                                input = null; catalog = null; selected = null; remote = entry; remoteGeneration++
+                                            }) { Text("Файлы") }
+                                            TextButton(enabled = canDownload && !loading, onClick = {
+                                                downloadRequestedFromHome = true
+                                                input = null; catalog = null; selected = null; remote = entry; remoteGeneration++
+                                            }) { Text("Скачать") }
+                                        }
                                     })
                                 HorizontalDivider()
                             }
@@ -239,4 +304,53 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit) {
             }
         }
     }
+
+    if (!consent) AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Разрешение на использование BitTorrent") },
+        text = { Text("Используйте только раздачи, на получение и распространение которых у вас есть разрешение. BitTorrent может отдавать блоки другим пирам и раскрывать ваш IP. Подтверждение сохраняется на этом устройстве.") },
+        confirmButton = { TextButton(onClick = {
+            TorrentPreferences.setConsent(context, true); consent = true
+        }) { Text("У меня есть разрешение") } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+    )
+    if (siteSearchOpen) AlertDialog(
+        onDismissRequest = { siteSearchOpen = false },
+        title = { Text("Поиск по сайту Rutor") },
+        text = { OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
+            singleLine = true, label = { Text("Название") }) },
+        confirmButton = { TextButton(enabled = homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") } },
+        dismissButton = { TextButton(onClick = { siteSearchOpen = false }) { Text("Отмена") } }
+    )
+    if (settingsOpen) AlertDialog(
+        onDismissRequest = { settingsOpen = false },
+        title = { Text("Настройки торрентов") },
+        text = {
+            Column {
+                var skip by remember { mutableStateOf(TorrentPreferences.skipVpnWarning(context)) }
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Checkbox(skip, { skip = it; TorrentPreferences.setSkipVpnWarning(context, it) })
+                    Text("Не предупреждать о VPN")
+                }
+                TextButton(onClick = {
+                    TorrentPreferences.setConsent(context, false)
+                    consent = false; selected = null; settingsOpen = false
+                    TorrentDownloads.cancel()
+                }) { Text("Сбросить подтверждение разрешения") }
+            }
+        },
+        confirmButton = { TextButton(onClick = { settingsOpen = false }) { Text("Готово") } }
+    )
+    val chosen = downloadSelection
+    val chosenCatalog = downloadCatalog
+    if (chosen != null && chosenCatalog != null) AlertDialog(
+        onDismissRequest = { downloadSelection = null; downloadCatalog = null },
+        title = { Text("Скачать медиафайлы") },
+        text = { Text("Файлов: " + chosen.size + " • " + chosen.sumOf { it.size } / 1048576 + " МБ. Сохранение: Загрузки/Музыка или Загрузки/Кино. Для альбомов и сериалов сохраняется структура папок. Только при наличии разрешения.") },
+        confirmButton = { TextButton(enabled = canDownload, onClick = {
+            TorrentDownloads.start(context.applicationContext, chosenCatalog, chosen)
+            downloadSelection = null; downloadCatalog = null
+        }) { Text("Скачать") } },
+        dismissButton = { TextButton(onClick = { downloadSelection = null; downloadCatalog = null }) { Text("Отмена") } }
+    )
 }
