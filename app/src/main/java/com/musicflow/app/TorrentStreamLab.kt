@@ -54,6 +54,9 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     var stats by remember { mutableStateOf<TorrentStreamStats?>(null) }
     var home by remember { mutableStateOf<List<TorrentHomeEntry>>(emptyList()) }
     var homeLoading by remember { mutableStateOf(false) }
+    var loadedQuery by remember { mutableStateOf<String?>(null) }
+    var remoteFailed by remember { mutableStateOf(false) }
+    var retryStage by remember { mutableStateOf<String?>(null) }
     var homeError by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableIntStateOf(0) }
     var remote by remember { mutableStateOf<TorrentHomeEntry?>(null) }
@@ -68,9 +71,12 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         if (!consent) return@LaunchedEffect
         homeLoading = true
         homeError = null
-        home = emptyList()
         val requested = submittedQuery
-        try { home = withContext(Dispatchers.IO) { if (requested.isBlank()) TorrentHomeCatalog.load() else TorrentHomeCatalog.search(requested) } }
+        if (loadedQuery != requested) home = emptyList()
+        try {
+            home = withContext(Dispatchers.IO) { if (requested.isBlank()) TorrentHomeCatalog.load() else TorrentHomeCatalog.search(requested) }
+            loadedQuery = requested
+        }
         catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) { homeError = failure.message ?: "Каталог недоступен" }
         finally { homeLoading = false }
@@ -79,8 +85,15 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         val item = remote ?: return@LaunchedEffect
         loading = true
         error = null
+        remoteFailed = false
+        retryStage = null
         try {
-            catalog = withContext(Dispatchers.IO) { TorrentHomeCatalog.open(item) }
+            catalog = withContext(Dispatchers.IO) {
+                TorrentHomeCatalog.open(item) { stage ->
+                    // This callback runs on IO; switch to Compose's main dispatcher through a state-safe snapshot.
+                    androidx.compose.runtime.snapshots.Snapshot.withMutableSnapshot { retryStage = stage }
+                }
+            }
             query = ""; kind = null
             if (downloadRequestedFromHome) {
                 downloadCatalog = catalog
@@ -89,10 +102,10 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
             }
         } catch (cancel: CancellationException) { throw cancel }
         catch (failure: Exception) {
-            downloadRequestedFromHome = false
-            error = "Метаданные: " + (failure.message ?: "Не удалось открыть раздачу")
+            remoteFailed = true
+            error = failure.message ?: "Не удалось открыть раздачу"
         }
-        finally { loading = false }
+        finally { loading = false; retryStage = null }
     }
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {
@@ -172,7 +185,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         val term = homeQuery.trim()
         if (term.length < 3) return
         selected = null; catalog = null; remote = null; input = null
-        query = ""; kind = null; error = null; downloadRequestedFromHome = false
+        query = ""; kind = null; error = null; remoteFailed = false; downloadRequestedFromHome = false
         submittedQuery = term; refresh++; siteSearchOpen = false; showAudioPlayer = false
     }
 
@@ -271,7 +284,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             }
                         }
                         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                        retryStage?.let { Text("Повторное подключение: " + it, style = MaterialTheme.typography.labelMedium) }
+                        if (!remoteFailed || remote == null) error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                     if (list != null) {
                         TorrentCatalogList(
@@ -319,7 +333,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                             header = {
                                 CommonHeader()
                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                    Text(if (submittedQuery.isBlank()) "Новые раздачи · Rutor" else "Результаты · Rutor", style = MaterialTheme.typography.titleMedium)
+                                    Text(if (submittedQuery.isBlank()) "Топ раздач · Rutor" else "Результаты · Rutor", style = MaterialTheme.typography.titleMedium)
                                     TextButton(enabled = !homeLoading, onClick = { refresh++ }) { Text("Обновить") }
                                 }
                                 OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
@@ -328,7 +342,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = consent && !homeLoading && homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") }
                                     TextButton(enabled = !homeLoading && submittedQuery.isNotBlank(), onClick = {
-                                        homeQuery = ""; submittedQuery = ""; refresh++
+                                        homeQuery = ""; submittedQuery = ""; remote = null; remoteFailed = false; error = null; refresh++
                                     }) { Text("Главная") }
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -337,7 +351,11 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                     FilterChip(homeKind == TorrentMediaKind.AUDIO, { homeKind = TorrentMediaKind.AUDIO }, label = { Text("Музыка") })
                                 }
                                 if (homeLoading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                                homeError?.let { Text(it, color = MaterialTheme.colorScheme.error) }
+                                homeError?.let {
+                                    Text(if (home.isNotEmpty()) "Не удалось обновить. Показан предыдущий список." else it,
+                                        color = MaterialTheme.colorScheme.error)
+                                    TextButton(enabled = !homeLoading, onClick = { refresh++ }) { Text("Повторить обновление") }
+                                }
                                 if (!homeLoading && homeError == null && visible.isEmpty()) Text("Ничего не найдено")
                             }
                         ) {
@@ -348,11 +366,29 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                     colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
                                     modifier = Modifier.padding(vertical = 2.dp),
                                     headlineContent = { Text(entry.title, style = MaterialTheme.typography.bodyMedium) },
-                                    supportingContent = { Text("TORRENT · " +
-                                        (if (entry.kind == TorrentMediaKind.VIDEO) "Видео" else "Музыка") +
-                                        " · " + entry.size + " · Сиды/личи сайта: " + entry.swarm) },
+                                    supportingContent = {
+                                        Column {
+                                            Text("TORRENT · " +
+                                                (if (entry.kind == TorrentMediaKind.VIDEO) "Видео" else "Музыка") +
+                                                " · " + entry.size + " · Сиды/личи сайта: " + entry.swarm)
+                                            if (remoteFailed && remote == entry) {
+                                                Text(error ?: "Не удалось открыть раздачу", color = MaterialTheme.colorScheme.error,
+                                                    style = MaterialTheme.typography.labelMedium)
+                                            }
+                                            if (loading && remote == entry) {
+                                                Text(if (retryStage == null) "Загрузка метаданных…" else "Повторное подключение…",
+                                                    style = MaterialTheme.typography.labelMedium)
+                                            }
+                                        }
+                                    },
                                     trailingContent = {
                                         Column {
+                                            if (remoteFailed && remote == entry) {
+                                                TextButton(enabled = consent && !loading &&
+                                                    (!downloadRequestedFromHome || canDownload), onClick = { remoteGeneration++ }) {
+                                                    Text("Повторить")
+                                                }
+                                            }
                                             TextButton(enabled = consent && !loading, onClick = {
                                                 downloadRequestedFromHome = false
                                                 input = null; catalog = null; selected = null; remote = entry; remoteGeneration++

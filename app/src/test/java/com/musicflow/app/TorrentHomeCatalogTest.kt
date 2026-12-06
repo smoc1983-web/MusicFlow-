@@ -4,6 +4,23 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TorrentHomeCatalogTest {
+    @Test fun topPagePreservesRankingAndMusicAfterLargeVideoSection() {
+        assertEquals("https://rutor.info/top", TorrentHomeCatalog.TOP_URL)
+        val rows = (1..205).joinToString("") {
+            """<tr><td><a href="/torrent/$it/video">Original film $it WEB-DL 1080p</a></td><td>1 GB</td><td>5 2</td></tr>"""
+        }
+        val html = """<h2>Топ за сутки</h2><table>$rows</table>
+            <h2>Музыка</h2><table>
+            <tr><td><a href="/torrent/206/album">Original album МР3</a></td><td>90 MB</td><td>3 1</td></tr>
+            <tr><td><a href="/torrent/1/video">Original film 1 WEB-DL 1080p</a></td><td>1 GB</td><td>5 2</td></tr>
+            <tr><td><a href="/torrent/207/game">PC RePack MP4</a></td><td>1 GB</td><td>9 9</td></tr>
+            </table>"""
+        val parsed = TorrentHomeCatalog.parseHome(html)
+        assertEquals(206, parsed.size)
+        assertEquals("Original film 1 WEB-DL 1080p", parsed.first().title)
+        assertEquals(TorrentMediaKind.AUDIO, parsed.last().kind)
+    }
+
     @Test fun mediaOnlyAndDuplicateFiltering() {
         val html = """
             <table>

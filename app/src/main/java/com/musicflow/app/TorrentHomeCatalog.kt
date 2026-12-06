@@ -1,6 +1,13 @@
 package com.musicflow.app
 
 import java.io.IOException
+import java.io.InterruptedIOException
+import java.net.ConnectException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.delay
 import java.net.URI
 import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
@@ -18,23 +25,26 @@ internal data class TorrentHomeEntry(val title: String, val url: String,
 /** Read-only metadata catalogue. Transfers require explicit user selection and permission. */
 internal object TorrentHomeCatalog {
     private const val HOME = "https://rutor.info/"
+    const val TOP_URL = "https://rutor.info/top"
     private val pageHosts = setOf("rutor.info", "www.rutor.info")
     private val metadataHosts = pageHosts + "d.rutor.info"
     private const val COVER_LIMIT = 1024 * 1024
-    private val coverSlots = Semaphore(3)
+    private val coverSlots = Semaphore(2)
     private val covers = object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 32
     }
     private val imageHost = Regex("""(?:i\d+\.)?fastpic\.(?:org|ru)""")
     private const val HTML_LIMIT = 4 * 1024 * 1024
     private val video = Regex("""(?i)\b(?:WEB[- .]?DL(?:Rip)?|WEB[- .]?Rip|BDRip|BDRemux|Blu[- ]?ray|HDRip|HDTV(?:Rip)?|IPTV(?:Rip)?|DVDRip|SATRip|TVRip|VHSRip|CAMRip|DVD[59]|MKV|MP4|2160p|1080[pi]|720p)\b""")
-    private val audio = Regex("""(?i)\b(?:MP3|FLAC|AAC|M4A|WAV|OGG|OPUS)\b""")
+    private val audio = Regex("""(?i)\b(?:MP3|МР3|FLAC|AAC|M4A|WAV|OGG|OPUS)\b""")
     private val excluded = Regex("""(?i)\b(?:RePack|Portable|aPC|PC|APK|FB2|EPUB|PDF|DJVU|Windows|Android)\b""")
     private val sizePattern = Regex("""(?i)\d+(?:[.,]\d+)?\s*(?:GB|MB|TB|KB)""")
     private val detailPath = Regex("""/torrent/\d+(?:/[^/]*)?/?""")
     private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
         .readTimeout(20, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS)
         .followRedirects(false).followSslRedirects(false).build()
+    private val coverClient = client.newBuilder().connectTimeout(6, TimeUnit.SECONDS)
+        .readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
 
     private fun allowed(raw: String, hosts: Set<String>): String? {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return null
@@ -44,18 +54,18 @@ internal object TorrentHomeCatalog {
         return "https://" + uri.host + path + (uri.rawQuery?.let { "?" + it } ?: "")
     }
 
-    private fun get(url: String, hosts: Set<String>, max: Int): ByteArray {
+    private fun get(url: String, hosts: Set<String>, max: Int, transport: OkHttpClient = client): ByteArray {
         var safe = allowed(url, hosts) ?: throw IOException("Недопустимый адрес")
         repeat(5) {
             val request = Request.Builder().url(safe).header("User-Agent", "MusicFlow/0.7.82").build()
-            client.newCall(request).execute().use { response ->
+            transport.newCall(request).execute().use { response ->
                 if (response.code in setOf(301, 302, 303, 307, 308)) {
                     val location = response.header("Location") ?: throw IOException("Пустое перенаправление")
                     val target = runCatching { URI(safe).resolve(location).toString() }.getOrNull()
                         ?: throw IOException("Некорректное перенаправление")
                     safe = allowed(target, hosts) ?: throw IOException("Перенаправление на посторонний сайт")
                 } else {
-                    if (!response.isSuccessful) throw IOException("Каталог: HTTP " + response.code)
+                    if (!response.isSuccessful) throw TorrentHttpFailure(response.code)
                     val body = response.body ?: throw IOException("Пустой ответ")
                     require(body.contentLength() <= max.toLong()) { "Ответ слишком большой" }
                     return body.byteStream().use { input ->
@@ -106,11 +116,11 @@ internal object TorrentHomeCatalog {
             val swarm = cells.lastOrNull()?.text().orEmpty()
             val url = allowed(link.absUrl("href"), pageHosts) ?: return@mapNotNull null
             TorrentHomeEntry(title, url, kind, size, swarm)
-        }.distinctBy { it.url }.take(200)
+        }.distinctBy { it.url }.take(400)
     }
 
     fun load(): List<TorrentHomeEntry> {
-        val bytes = get(HOME, pageHosts, HTML_LIMIT)
+        val bytes = get(TOP_URL, pageHosts, HTML_LIMIT)
         return parseHome(bytes.toString(Charsets.UTF_8)).also {
             if (it.isEmpty()) throw IOException("Нет распознанных аудио и видео в каталоге")
         }
@@ -141,9 +151,9 @@ internal object TorrentHomeCatalog {
             val result = try {
                 val page = allowed(entry.url, pageHosts) ?: return@withPermit null
                 if (!URI(page).path.matches(detailPath)) return@withPermit null
-                val html = get(page, pageHosts, HTML_LIMIT).toString(Charsets.UTF_8)
+                val html = get(page, pageHosts, HTML_LIMIT, coverClient).toString(Charsets.UTF_8)
                 val image = coverLink(html, page) ?: return@withPermit null
-                get(image, setOf(URI(image).host), COVER_LIMIT)
+                get(image, setOf(URI(image).host), COVER_LIMIT, coverClient)
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
               catch (_: Exception) { null }
             if (result != null) synchronized(covers) { covers[entry.url] = result }
@@ -163,12 +173,55 @@ internal object TorrentHomeCatalog {
         }
 
     /** Fetch only the .torrent metadata after deliberate, authorized selection. */
-    fun open(entry: TorrentHomeEntry): TorrentCatalog {
+    suspend fun open(entry: TorrentHomeEntry, onRetry: (String) -> Unit = {}): TorrentCatalog {
         val page = allowed(entry.url, pageHosts) ?: error("Недопустимая раздача")
         require(URI(page).path.matches(detailPath))
-        val html = get(page, pageHosts, HTML_LIMIT).toString(Charsets.UTF_8)
+        val html = metadataStage("страница раздачи", onRetry) {
+            get(page, pageHosts, HTML_LIMIT).toString(Charsets.UTF_8)
+        }
         val download = metadataLink(html, page) ?: throw IOException("Ссылка на метаданные не найдена")
-        return TorrentCatalog.parse(get(download, metadataHosts,
-            TorrentStreamPolicy.MAX_METADATA_BYTES)).withCoverEntry(entry)
+        val bytes = metadataStage("файл .torrent", onRetry) {
+            get(download, metadataHosts, TorrentStreamPolicy.MAX_METADATA_BYTES)
+        }
+        return TorrentCatalog.parse(bytes).withCoverEntry(entry)
+    }
+}
+
+internal class TorrentHttpFailure(val status: Int) : IOException("HTTP " + status)
+
+internal fun torrentTransientFailure(error: IOException): Boolean = when (error) {
+    is TorrentHttpFailure -> error.status in setOf(408, 502, 503, 504)
+    is SocketTimeoutException, is ConnectException, is UnknownHostException -> true
+    is InterruptedIOException -> error.message?.contains("timeout", ignoreCase = true) == true
+    else -> false
+}
+
+/** Exactly two attempts per idempotent metadata GET; never retry parsing/unsafe redirects/404. */
+internal suspend fun <T> retryTorrentMetadata(
+    onRetry: () -> Unit = {}, pause: suspend () -> Unit = { delay(600) },
+    request: suspend () -> T
+): T {
+    try { return request() }
+    catch (failure: IOException) {
+        currentCoroutineContext().ensureActive()
+        if (!torrentTransientFailure(failure)) throw failure
+        onRetry()
+        pause()
+        currentCoroutineContext().ensureActive()
+        return request()
+    }
+}
+
+private suspend fun <T> metadataStage(stage: String, onRetry: (String) -> Unit, request: suspend () -> T): T {
+    try { return retryTorrentMetadata(onRetry = { onRetry(stage) }, request = request) }
+    catch (failure: IOException) {
+        val reason = when {
+            failure is SocketTimeoutException || failure is InterruptedIOException && torrentTransientFailure(failure) ->
+                "Сервер не ответил вовремя"
+            failure is TorrentHttpFailure -> "Сервер вернул HTTP " + failure.status
+            failure is UnknownHostException || failure is ConnectException -> "Нет соединения с сервером"
+            else -> failure.message ?: "Не удалось получить данные"
+        }
+        throw IOException("$reason ($stage)", failure)
     }
 }
