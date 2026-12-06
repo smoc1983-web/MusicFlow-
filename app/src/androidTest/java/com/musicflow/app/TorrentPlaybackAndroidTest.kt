@@ -195,4 +195,140 @@ class TorrentPlaybackAndroidTest {
     @Test fun legacyMkvViaTracker() = checkMedia("video.mkv",60000,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
     @Test fun anacrolixMkvViaTracker() = checkMedia("video.mkv",60000,go=true,viaTracker=true,pieceSize=8*1024*1024,limit=512*1024)
     @Test fun anacrolixMp4SustainedPlayback() = checkMedia("video.mp4",30000,go=true,viaTracker=true,pieceSize=1024*1024,limit=256*1024)
+
+    /** Actual private multi-file torrent, service-owned player and system media controller. */
+    @Test fun torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks() {
+        val root = File.createTempFile("album-seed-", ".tmp", context.cacheDir).apply { delete(); mkdir() }
+        val album = File(root, "ProofAlbum").apply { mkdir() }
+        val names = listOf("01.wav", "02.wav")
+        val audio = instrumentation.context.assets.open("torrent-fixtures/audio.wav").use { it.readBytes() }
+        names.forEach { File(album,it).writeBytes(audio) }
+        val seedPort = AtomicInteger(0)
+        val tracker = MockWebServer().apply {
+            dispatcher = object : Dispatcher() {
+                override fun dispatch(request: RecordedRequest): MockResponse {
+                    val port = seedPort.get()
+                    val requester = request.requestUrl?.queryParameter("port")?.toIntOrNull()
+                    val body = Buffer().writeUtf8("d8:completei1e10:incompletei1e8:intervali1e5:peers")
+                    if (port == 0 || port == requester) body.writeUtf8("0:")
+                    else body.writeUtf8("6:").write(byteArrayOf(127,0,0,1,(port shr 8).toByte(),port.toByte()))
+                    return MockResponse().setBody(body.writeUtf8("e"))
+                }
+            }
+            start(InetAddress.getByName("127.0.0.1"),0)
+        }
+        val piece = 65536
+        val all = audio + audio
+        val hashes = ByteArrayOutputStream()
+        var offset = 0
+        while (offset < all.size) {
+            val end = minOf(all.size,offset+piece)
+            hashes.write(MessageDigest.getInstance("SHA-1").digest(all.copyOfRange(offset,end)))
+            offset = end
+        }
+        val url = "http://127.0.0.1:" + tracker.port + "/announce"
+        val bytes = ByteArrayOutputStream().apply {
+            write(("d8:announce" + url.length + ":" + url + "4:infod5:filesl").toByteArray())
+            for (name in names) write(("d6:lengthi" + audio.size + "e4:pathl" + name.length + ":" + name + "ee").toByteArray())
+            write(("e4:name10:ProofAlbum12:piece lengthi" + piece + "e6:pieces" + hashes.size() + ":").toByteArray())
+            write(hashes.toByteArray())
+            write("7:privatei1eee".toByteArray())
+        }.toByteArray()
+        val seeder = SessionManager()
+        val consent = TorrentPreferences.hasConsent(context)
+        val device = androidx.test.uiautomator.UiDevice.getInstance(instrumentation)
+        var future: com.google.common.util.concurrent.ListenableFuture<androidx.media3.session.MediaController>? = null
+        fun <T> main(block: () -> T): T {
+            val value = java.util.concurrent.atomic.AtomicReference<T>()
+            val error = java.util.concurrent.atomic.AtomicReference<Throwable>()
+            instrumentation.runOnMainSync { try { value.set(block()) } catch (e: Throwable) { error.set(e) } }
+            error.get()?.let { throw AssertionError(it) }
+            return value.get()
+        }
+        try {
+            val catalog = TorrentCatalog.parse(bytes)
+            assertEquals(names, catalog.files.map { it.name })
+            val settings = SettingsPack()
+            settings.setEnableDht(false)
+            settings.setEnableLsd(false)
+            settings.listenInterfaces("127.0.0.1:0")
+            settings.setBoolean(settings_pack.bool_types.enable_upnp.swigValue(), false)
+            settings.setBoolean(settings_pack.bool_types.enable_natpmp.swigValue(), false)
+            settings.setBoolean(settings_pack.bool_types.allow_multiple_connections_per_ip.swigValue(), true)
+            seeder.start(SessionParams(settings))
+            seeder.download(catalog.info, root, null, null, null, TorrentFlags.SEED_MODE)
+            waitFor("album seed") {
+                val h = seeder.find(catalog.info.infoHash())
+                if (h != null) { h.unsetFlags(TorrentFlags.AUTO_MANAGED); h.resume() }
+                seeder.swig().listen_port() > 0 && h?.status()?.isSeeding == true
+            }
+            seedPort.set(seeder.swig().listen_port())
+            TorrentPreferences.setConsent(context,true)
+            instrumentation.startActivitySync(android.content.Intent(context, MainActivity::class.java)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            main { TorrentAudioPlayback.start(context,catalog,catalog.files.first(),localOnly=true) }
+            // Verify playback/notification BEFORE binding a controller, to avoid hiding
+            // an unregistered MediaSessionService behind a test-only controller connection.
+            waitFor("service starts album without screen-owned controller",120000) {
+                main {
+                    val player = TorrentAudioPlayback.queue.value?.player
+                    player?.playerError?.let { throw AssertionError(it) }
+                    player?.isPlaying == true && player.currentPosition >= 1000
+                }
+            }
+            val notifications = context.getSystemService(android.app.NotificationManager::class.java)
+            waitFor("foreground media notification",20000) {
+                notifications.activeNotifications.any {
+                    it.notification.extras?.containsKey(android.app.Notification.EXTRA_MEDIA_SESSION) == true &&
+                        it.notification.flags and android.app.Notification.FLAG_FOREGROUND_SERVICE != 0 &&
+                        it.notification.extras.getCharSequence(android.app.Notification.EXTRA_TITLE)?.toString() == names[0]
+                }
+            }
+            val token = androidx.media3.session.SessionToken(context,
+                android.content.ComponentName(context,TorrentAudioService::class.java))
+            val connected = main { androidx.media3.session.MediaController.Builder(context,token).buildAsync() }
+            future = connected
+            val controller = connected.get(30,java.util.concurrent.TimeUnit.SECONDS)
+            assertTrue(main { controller.isCommandAvailable(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM) })
+            val before = main { controller.currentPosition }
+            assertTrue(device.pressHome())
+            device.sleep()
+            try { Thread.sleep(15000) } finally { device.wakeUp() }
+            waitFor("audio advances with Activity background and screen off",15000) {
+                main {
+                    controller.playerError?.let { throw AssertionError(it) }
+                    controller.isPlaying && controller.currentPosition >= before + 10000
+                }
+            }
+            main { controller.pause() }
+            waitFor("media controller pause") { main { !controller.isPlaying } }
+            val pausedAt = main { controller.currentPosition }
+            Thread.sleep(1000)
+            assertTrue(main { kotlin.math.abs(controller.currentPosition-pausedAt) < 500 })
+            main { controller.play() }
+            waitFor("media controller resume") { main { controller.isPlaying } }
+            main { controller.seekToNextMediaItem() }
+            waitFor("second track actually plays",120000) {
+                main {
+                    controller.playerError?.let { throw AssertionError(it) }
+                    controller.currentMediaItemIndex == 1 && controller.isPlaying && controller.currentPosition >= 1000
+                }
+            }
+            main { controller.seekToPreviousMediaItem() }
+            waitFor("previous track actually plays",120000) {
+                main {
+                    controller.playerError?.let { throw AssertionError(it) }
+                    controller.currentMediaItemIndex == 0 && controller.isPlaying && controller.currentPosition >= 1000
+                }
+            }
+            assertTrue(tracker.requestCount > 0)
+        } finally {
+            future?.let { f -> main { androidx.media3.session.MediaController.releaseFuture(f) } }
+            main { TorrentAudioPlayback.stop(context) }
+            TorrentPreferences.setConsent(context,consent)
+            seeder.stop()
+            tracker.shutdown()
+            root.deleteRecursively()
+        }
+    }
 }

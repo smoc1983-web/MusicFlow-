@@ -25,16 +25,17 @@ import java.util.concurrent.atomic.AtomicReference
 
 internal data class TorrentAudioQueue(val catalog: TorrentCatalog, val files: List<TorrentMediaFile>,
     val player: ExoPlayer)
-internal data class TorrentAudioRequest(val catalog: TorrentCatalog, val file: TorrentMediaFile)
+internal data class TorrentAudioRequest(val catalog: TorrentCatalog, val file: TorrentMediaFile, val localOnly: Boolean)
 
 internal object TorrentAudioPlayback {
     private val pending = AtomicReference<TorrentAudioRequest?>(null)
     private val mutableQueue = MutableStateFlow<TorrentAudioQueue?>(null)
     val queue = mutableQueue.asStateFlow()
-    fun start(context: Context, catalog: TorrentCatalog, file: TorrentMediaFile) {
+    fun start(context: Context, catalog: TorrentCatalog, file: TorrentMediaFile, localOnly: Boolean = false) {
         require(file.kind == TorrentMediaKind.AUDIO && file in catalog.files)
         check(TorrentPreferences.hasConsent(context))
-        val request = TorrentAudioRequest(catalog, file)
+        require(!localOnly || (context.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0)
+        val request = TorrentAudioRequest(catalog, file, localOnly)
         pending.set(request)
         try {
             context.startService(Intent(context, TorrentAudioService::class.java).setAction("musicflow.torrent.PLAY"))
@@ -70,13 +71,14 @@ class TorrentAudioService : MediaSessionService() {
         mediaSession = MediaSession.Builder(this, player)
             .setId("musicflow-torrent-audio")
             .setSessionActivity(activity)
-            .build()
+            .build().also { addSession(it) }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action != "musicflow.torrent.PLAY") return super.onStartCommand(intent, flags, startId)
+        val defaultResult = super.onStartCommand(intent, flags, startId)
+        if (intent?.action != "musicflow.torrent.PLAY") return defaultResult
         val request = TorrentAudioPlayback.takeRequest()
         val player = mediaSession?.player as? ExoPlayer
         if (request == null || player == null || !TorrentPreferences.hasConsent(this)) {
@@ -93,7 +95,7 @@ class TorrentAudioService : MediaSessionService() {
                 .setMediaMetadata(MediaMetadata.Builder().setTitle(file.name)
                     .setAlbumTitle(request.catalog.name).build()).build()
             ProgressiveMediaSource.Factory(DataSource.Factory {
-                TorrentAudioDataSource(applicationContext, request.catalog, file, uri)
+                TorrentAudioDataSource(applicationContext, request.catalog, file, uri, request.localOnly)
             }).createMediaSource(item)
         }
         player.setMediaSources(sources, index, 0L)
@@ -106,6 +108,7 @@ class TorrentAudioService : MediaSessionService() {
     override fun onDestroy() {
         TorrentAudioPlayback.publish(null)
         mediaSession?.let { session ->
+            removeSession(session)
             session.player.release()
             session.release()
         }
@@ -117,7 +120,7 @@ class TorrentAudioService : MediaSessionService() {
 /** Each actually opened media source owns its P2P session; queued tracks do not pre-open 73 sessions. */
 @OptIn(UnstableApi::class)
 private class TorrentAudioDataSource(private val context: Context, private val catalog: TorrentCatalog,
-    private val file: TorrentMediaFile, private val uri: Uri) : BaseDataSource(true) {
+    private val file: TorrentMediaFile, private val uri: Uri, private val localOnly: Boolean) : BaseDataSource(true) {
     private var session: TorrentMediaSession? = null
     private var position = 0L
     private var remaining = 0L
@@ -125,7 +128,7 @@ private class TorrentAudioDataSource(private val context: Context, private val c
     override fun open(dataSpec: DataSpec): Long {
         transferInitializing(dataSpec)
         if (dataSpec.uri != uri || dataSpec.position !in 0L..file.size) throw IOException("Invalid torrent range")
-        val created = GoTorrentPlaybackSession.start(context.cacheDir, catalog, file)
+        val created = GoTorrentPlaybackSession.start(context.cacheDir, catalog, file, localOnly = localOnly)
         session = created
         position = dataSpec.position
         remaining = if (dataSpec.length == C.LENGTH_UNSET.toLong()) file.size - position

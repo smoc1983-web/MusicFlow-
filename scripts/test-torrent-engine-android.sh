@@ -4,12 +4,12 @@ set -euo pipefail
 out=app/build/torrent-engine-comparison
 mkdir -p "$out"
 class=com.musicflow.app.TorrentPlaybackAndroidTest
-required="$class#anacrolixAudioViaTracker,$class#anacrolixMkvViaTracker,$class#anacrolixMp4SustainedPlayback,$class#videoStartsBeforeCompleteAndSeeks,$class#audioStartsBeforeCompleteAndSeeks,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest"
+required="$class#anacrolixAudioViaTracker,$class#anacrolixMkvViaTracker,$class#anacrolixMp4SustainedPlayback,$class#videoStartsBeforeCompleteAndSeeks,$class#audioStartsBeforeCompleteAndSeeks,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest,$class#torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks,com.musicflow.app.PlaybackBackgroundSoakTest"
 reference="$class#legacyAudioViaTracker,$class#legacyMkvViaTracker"
 run_suite() {
   local name="$1" selection="$2" rc=0
   mkdir -p "$out/$name"
-  timeout 900s gradle --no-daemon :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selection" || rc=$?
+  timeout 1500s gradle --no-daemon :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selection" || rc=$?
   printf '%s\n' "$rc" > "$out/$name/exit-code.txt"
   if [[ -d app/build/outputs/androidTest-results/connected ]]; then
     cp -a app/build/outputs/androidTest-results/connected "$out/$name/xml"
@@ -29,11 +29,11 @@ import pathlib, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
 tests = [case for p in root.rglob("TEST-*.xml") for case in ET.parse(p).getroot().iter("testcase")]
 names = {case.attrib.get("name", "") for case in tests}
-expected = {"anacrolixAudioViaTracker", "anacrolixMkvViaTracker", "anacrolixMp4SustainedPlayback", "rememberChoiceOnlyWhenContinuing", "preferencesPersistAndCanReset", "videoStartsBeforeCompleteAndSeeks", "audioStartsBeforeCompleteAndSeeks"}
+expected = {"torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks", "mediaSessionKeepsPlayingForTwoMinutesWithActivityInBackground", "anacrolixAudioViaTracker", "anacrolixMkvViaTracker", "anacrolixMp4SustainedPlayback", "rememberChoiceOnlyWhenContinuing", "preferencesPersistAndCanReset", "videoStartsBeforeCompleteAndSeeks", "audioStartsBeforeCompleteAndSeeks"}
 assert expected <= names, f"Missing required methods: {expected - names}"
-assert len(tests) == 10, f"Expected exactly 10 required tests; got {len(tests)}"
+assert len(tests) == 12, f"Expected exactly 12 required tests; got {len(tests)}"
 assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in tests), "Required test did not pass"
-print("All 10 required Android tests passed")
+print("All 12 required Android tests passed")
 PY
 {
   echo "### Torrent engine test outcomes"
