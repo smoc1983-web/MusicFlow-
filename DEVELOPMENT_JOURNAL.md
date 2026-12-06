@@ -979,3 +979,5 @@
 - 2026-12-06 — CI 47630322215 failure, no jobs: malformed generated YAML duplicated workflow tail due to string replacement. Corrected shell quote and duplicate tail, added ABI checks; no runtime comparison result yet. New run triggered by workflow correction.
 
 - 2026-12-06 — CI 47630369441 failed at Android NDK setup: sdkmanager not on runner PATH (log job 146021280718). Go engine compilation and Android tests not reached. Added explicit setup-android action and SDK/NDK installation without relying on runner PATH defaults. New CI triggered; no APK or selection yet.
+
+- 2026-12-06 — CI 47630432941 failed in setup-android@v3 (job 146021481378): action tries to install obsolete SDK package `tools`, which no longer exists; engine compile and comparative Android tests skipped. Replaced that action with explicit discovery of preinstalled sdkmanager in cmdline-tools/latest (versioned fallback), explicit SDK/NDK installation and persistent environment paths. No application source or signing changes. No comparative result or release yet.
