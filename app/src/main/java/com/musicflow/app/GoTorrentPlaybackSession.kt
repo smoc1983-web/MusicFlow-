@@ -10,7 +10,7 @@ import java.io.File
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Experimental independent P2P engine. libtorrent4j is used only for catalog validation and CI reference. */
+/** Anacrolix-only P2P engine. */
 internal class GoTorrentPlaybackSession private constructor(
     private val engine: Session,
     private val root: File,
@@ -69,7 +69,7 @@ internal class GoTorrentPlaybackSession private constructor(
             val root = File.createTempFile("anacrolix-", ".tmp", cacheRoot)
             check(root.delete() && root.mkdir())
             try {
-                val piece = catalog.info.pieceLength().toLong()
+                val piece = catalog.pieceLength.toLong()
                 val readahead = maxOf(piece, if (media.kind == TorrentMediaKind.VIDEO) 16L * 1024 * 1024 else 2L * 1024 * 1024)
                 val engine = Mfengine.openSession(catalog.metadata, root.absolutePath, media.path, media.size,
                     localOnly, downloadLimit.toLong(), readahead)

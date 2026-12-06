@@ -86,7 +86,7 @@ internal object TorrentDownloads {
     private fun saveFile(context: Context, catalog: TorrentCatalog, file: TorrentMediaFile,
         session: TorrentMediaSession, progress: (Long) -> Unit) {
         val resolver = context.contentResolver
-        val path = TorrentDownloadPolicy.relativeDirectory(catalog.name, catalog.info.numFiles() > 1, file)
+        val path = TorrentDownloadPolicy.relativeDirectory(catalog.name, catalog.multiFile, file)
         val mime = MimeTypeMap.getSingleton().getMimeTypeFromExtension(file.name.substringAfterLast('.').lowercase())
             ?: if (file.kind == TorrentMediaKind.AUDIO) "audio/mpeg" else "video/mp4"
         val values = ContentValues().apply {

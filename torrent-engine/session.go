@@ -3,7 +3,6 @@
 package mfengine
 
 import (
-    "bytes"
     "context"
     "encoding/json"
     "errors"
@@ -14,7 +13,6 @@ import (
     "time"
 
     "github.com/anacrolix/torrent"
-    "github.com/anacrolix/torrent/metainfo"
     "golang.org/x/time/rate"
 )
 
@@ -42,29 +40,13 @@ func OpenSession(metadata []byte, root string, path string, length int64,
         length > 8<<30 || readahead <= 0 || readahead > 32<<20 {
         return nil, errors.New("invalid torrent limits")
     }
-    meta, err := metainfo.Load(bytes.NewReader(metadata))
-    if err != nil { return nil, err }
-    info, err := meta.UnmarshalInfo()
-    if err != nil { return nil, err }
-    if !info.HasV1() || info.PieceLength <= 0 || info.PieceLength > 8<<20 ||
-        !validComponent(info.BestName()) {
-        return nil, errors.New("unsupported torrent metadata")
-    }
-    files := info.UpvertedFiles()
-    if len(files) == 0 || len(files) > 1000 { return nil, errors.New("invalid file count") }
-    paths := map[string]bool{}
+    meta, catalog, err := decodeCatalog(metadata)
+    if err != nil { return nil,err }
     found := false
-    for _, file := range files {
-        if file.Length < 0 { return nil, errors.New("invalid file length") }
-        for _, component := range file.BestPath() {
-            if !validComponent(component) { return nil, errors.New("unsafe torrent path") }
-        }
-        full := strings.Join(append([]string{info.BestName()}, file.BestPath()...), "/")
-        if len(full) > 1024 || paths[full] { return nil, errors.New("duplicate or long torrent path") }
-        paths[full] = true
-        if full == path && file.Length == length { found = true }
+    for _, file := range catalog.Files {
+        if file.Path == path && file.Size == length { found=true; break }
     }
-    if !found { return nil, errors.New("selected file does not match metadata") }
+    if !found { return nil,errors.New("selected file does not match metadata") }
 
     cfg := torrent.NewDefaultClientConfig()
     cfg.DataDir = root
