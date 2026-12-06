@@ -114,63 +114,12 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview.dev' versionCode='784' versionName='0.7.84-dev'"
-          if unzip -Z1 "$apk" | grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so
-          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgojni.so
-          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libgojni.so
-          unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libc++_shared.so
-          unzip -Z1 "$apk" | grep -Fx lib/x86_64/libc++_shared.so
-          unzip -Z1 "$apk" | grep -Fx assets/third_party/torrent-engine/linked-modules.json
-          python3 scripts/check-musicflow-apk-size.py "$apk" | tee app/libs/mfengine-apk-size.txt
-          readelf="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-readelf"
-          for abi in arm64-v8a x86_64; do
-            for lib in libgojni.so libc++_shared.so; do
-              unzip -p "$apk" "lib/$abi/$lib" > "/tmp/$abi-$lib"
-              "$readelf" -d "/tmp/$abi-$lib"
-              "$readelf" -lW "/tmp/$abi-$lib"
-              python3 scripts/check-torrent-elf.py "/tmp/$abi-$lib"
-            done
-          done
-      - uses: actions/upload-artifact@v4
-        with:
-          name: MusicFlow-0.7.84-TEST-preflight
-          path: |
-            app/build/outputs/apk/debug/app-debug.apk
-            app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
-            app/build/test-results/testDebugUnitTest/
-            app/libs/mfengine-dependencies.txt
-            app/libs/mfengine-go.mod
-            app/libs/mfengine-go.sum
-            app/libs/mfengine-apk-size.txt
-            app/libs/mfengine-license-evidence/
-          if-no-files-found: error
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Required Anacrolix regression including background and scroll
-        uses: reactivecircus/android-emulator-runner@v2
-        with:
-          api-level: 35
-          target: google_apis
-          arch: x86_64
-          profile: pixel_6
-          disable-animations: true
-          emulator-boot-timeout: 600
-          script: bash scripts/test-torrent-engine-android.sh
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: MusicFlow-0.7.84-torrent-android-results
-          path: |
-            app/build/outputs/androidTest-results/connected/
-            app/build/reports/androidTests/connected/
-            app/build/torrent-engine-comparison/
-          if-no-files-found: warn
-; then
+          unzip -Z1 "$apk" > /tmp/musicflow-apk-entries.txt
+          if grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so$' /tmp/musicflow-apk-entries.txt; then
             echo "Legacy torrent library still packaged"; exit 1
           fi
-          if gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath | grep -F 'org.libtorrent4j:'; then
+          gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > /tmp/musicflow-runtime-dependencies.txt
+          if grep -F 'org.libtorrent4j:' /tmp/musicflow-runtime-dependencies.txt; then
             echo "Legacy torrent dependency still present"; exit 1
           fi
           unzip -Z1 "$apk" | grep -Fx lib/arm64-v8a/libgojni.so
@@ -206,7 +155,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - name: Required Anacrolix regression and separately recorded legacy benchmark
+      - name: Required Anacrolix regression including background and scroll
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
