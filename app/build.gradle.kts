@@ -12,8 +12,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 785
-        versionName = "0.7.85"
+        versionCode = 786
+        versionName = "0.7.86"
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
     // Local debug builds keep working when the release key is unavailable.
@@ -32,6 +32,13 @@ android {
             // Debug builds must never replace a signed production package.
             applicationIdSuffix = ".dev"
             versionNameSuffix = "-dev"
+            // First-stage selective shrink: preserve every non-icon class/member and all JNI names.
+            isMinifyEnabled = true
+            proguardFiles("proguard-test-compact.pro")
+            // Unit/connected test runs use the same compact DEX as the phone APK.
+            if (providers.gradleProperty("musicflowTestArm64").orNull == "true") {
+                ndk { abiFilters.add("arm64-v8a") }
+            }
         }
         getByName("release") {
             isMinifyEnabled = false
