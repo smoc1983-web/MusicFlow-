@@ -1,0 +1,88 @@
+name: Publish stable MusicFlow 0.7.85 TEST
+on:
+  push:
+    branches: [dev/musicflow-ui-v0785]
+    paths:
+      - '.github/workflows/publish-v0785-stable-test.yml'
+      - '.github/release-assets/v0785-test/signed-delta.b64'
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: musicflow-v0785-test-publish
+  cancel-in-progress: false
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: b770cdacc4c6a959aed820afe54152835fc24c7c
+      SOURCE_RUN: '47670665331'
+      SOURCE_ARTIFACT: MusicFlow-0.7.85-TEST-preflight
+      UNSIGNED_SHA: 2f5bdc85fbb1932946a92cdaadafe4314bdd0f9bcd64ca6c9dd03c9733884f00
+      PATCH_SHA: 69ab3a5da3587fdf689e5c627c78cca88dd46b03349510edfe38914959cff650
+      SIGNED_SHA: 375d777a8669c44c2b0922f30c8abbb42fc59e4eac0857ed79d942953644fa7c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm exact tested source and download APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$SOURCE_SHA" HEAD -- app/ build.gradle.kts settings.gradle.kts gradle.properties scripts/ torrent-engine/ .github/workflows/musicflow-v0785-ui.yml
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)" = "$SOURCE_SHA"
+          if gh release view v0.7.85-test -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          mkdir -p "$RUNNER_TEMP/input" out
+          gh run download "$SOURCE_RUN" -R "$GITHUB_REPOSITORY" -n "$SOURCE_ARTIFACT" --dir "$RUNNER_TEMP/input"
+          echo "$UNSIGNED_SHA  $RUNNER_TEMP/input/build/outputs/apk/debug/app-debug.apk" | sha256sum -c -
+      - name: Reconstruct signed TEST APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v zstd || { sudo apt-get update -qq && sudo apt-get install -y zstd; }
+          base64 -d '.github/release-assets/v0785-test/signed-delta.b64' > "$RUNNER_TEMP/delta.zst"
+          echo "$PATCH_SHA  $RUNNER_TEMP/delta.zst" | sha256sum -c -
+          zstd -q -d --long=28 --patch-from="$RUNNER_TEMP/input/build/outputs/apk/debug/app-debug.apk" "$RUNNER_TEMP/delta.zst" -o out/MusicFlow-TEST_0.7.85.apk
+          echo "$SIGNED_SHA  out/MusicFlow-TEST_0.7.85.apk" | sha256sum -c -
+      - name: Verify TEST identity, alignment and stable signing certificate
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=out/MusicFlow-TEST_0.7.85.apk
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$apk" > "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: 5b021afbd43d8c4fc1de501bd5e000c8d0286da573a700121ace77339f199835' "$RUNNER_TEMP/cert.txt"
+          "$tools/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview.dev' versionCode='785' versionName='0.7.85-dev'"
+          (cd out && sha256sum MusicFlow-TEST_0.7.85.apk > SHA256SUMS.txt)
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: false
+      - name: Collect exact linked third-party sources and runtime notices
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"; fi
+          test -x "$manager"
+          "$manager" --sdk_root="$sdk" "ndk;28.2.13676358"
+          export GOSUMDB=sum.golang.org
+          python3 .github/release-assets/v0785-test/package-source.py "$RUNNER_TEMP/input" "$sdk/ndk/28.2.13676358" out/MusicFlow-TEST_0.7.85-third-party-sources.zip "$SOURCE_SHA"
+          (cd out && sha256sum MusicFlow-TEST_0.7.85.apk MusicFlow-TEST_0.7.85-third-party-sources.zip > SHA256SUMS.txt)
+      - name: Publish new TEST prerelease and verify asset
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.7.85-test -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          gh release create v0.7.85-test out/MusicFlow-TEST_0.7.85.apk out/MusicFlow-TEST_0.7.85-third-party-sources.zip out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title "MusicFlow TEST 0.7.85" --notes "Новая нижняя навигация, торрент-мини-плеер, возврат из шторки, встроенные обложки MP3 и постеры каталога, непрозрачный Obsidian. 237 JUnit и 13 обязательных Android-тестов успешно. Размер APK 72,52 МБ. Реальные постеры и новый дизайн на телефоне требуют проверки. Сторонние исходники и лицензии — приложенный архив."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.85-test" > "$RUNNER_TEMP/release.json"
+          jq -e --arg digest "sha256:$SIGNED_SHA" '.draft == false and .prerelease == true and any(.assets[]; .name == "MusicFlow-TEST_0.7.85.apk" and .digest == $digest)' "$RUNNER_TEMP/release.json"
