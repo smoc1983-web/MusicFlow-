@@ -23,6 +23,22 @@ class TorrentHomeCatalogTest {
         assertEquals("7 12", rows[0].swarm)
     }
 
+    @Test fun realPosterHostAndLazyImageAreAcceptedButIconsAndUntrustedHostsAreNot() {
+        val page = "https://rutor.info/torrent/12/demo"
+        val html = """<img src="https://cdnbunny.org/icon.png">
+            <img src="https://i129.fastpic.org.evil.example/fake.jpg">
+            <img data-src="https://i129.fastpic.org/big/2026/1206/poster.jpg">
+            <img src="https://i116.fastpic.org/screenshot.jpg">"""
+        assertEquals("https://i129.fastpic.org/big/2026/1206/poster.jpg", TorrentHomeCatalog.coverLink(html, page))
+        assertNull(TorrentHomeCatalog.coverLink("""<img src="http://127.0.0.1/a.jpg"><img src="https://i129.fastpic.org/a.svg">""", page))
+    }
+
+    @Test fun explicitPosterMetadataWinsOverLaterImages() {
+        assertEquals("https://i129.fastpic.org/cover.png", TorrentHomeCatalog.coverLink(
+            """<meta property="og:image" content="//i129.fastpic.org/cover.png"><img src="https://i116.fastpic.org/frame.jpg">""",
+            "https://rutor.info/torrent/12/demo"))
+    }
+
     @Test fun metadataHostIsRestrictedAndHttpsIsRequiredForRequest() {
         val page = "https://rutor.info/torrent/1/demo"
         val html = """<a href="https://example.org/f.torrent">Скачать f.torrent</a>

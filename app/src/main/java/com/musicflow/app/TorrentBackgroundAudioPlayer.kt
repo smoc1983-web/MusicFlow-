@@ -20,6 +20,7 @@ import kotlinx.coroutines.delay
 internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -> Unit,
     onStop: () -> Unit, onDownload: ((TorrentMediaFile) -> Unit)?, modifier: Modifier = Modifier) {
     val player = queue.player
+    val metadata = rememberTorrentMetadata(player)
     var index by remember(player) { mutableIntStateOf(player.currentMediaItemIndex) }
     var pos by remember(player) { mutableLongStateOf(player.currentPosition.coerceAtLeast(0L)) }
     var duration by remember(player) { mutableLongStateOf(player.duration.coerceAtLeast(0L)) }
@@ -40,9 +41,16 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
     }
     val current = queue.files.getOrNull(index) ?: return
     Card(modifier.fillMaxWidth()) {
-        Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Музыка · Anacrolix", style = MaterialTheme.typography.labelMedium)
-            Text(current.name, style = MaterialTheme.typography.titleLarge)
+        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                TorrentCover(queue.catalog.coverEntry, metadata.artworkData, Modifier.size(96.dp), audio = true)
+                Spacer(Modifier.width(12.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("Музыка · Anacrolix", style = MaterialTheme.typography.labelMedium)
+                    Text(metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: current.name,
+                        style = MaterialTheme.typography.titleMedium, maxLines = 3)
+                }
+            }
             Text(queue.catalog.name, style = MaterialTheme.typography.bodyMedium, maxLines = 2)
             if (buffering) { LinearProgressIndicator(Modifier.fillMaxWidth()); Text("Буферизация…") }
             Slider(value = dragging ?: (if (duration > 0) pos.toFloat()/duration else 0f).coerceIn(0f,1f),

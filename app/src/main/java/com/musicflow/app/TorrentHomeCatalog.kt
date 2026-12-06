@@ -7,6 +7,10 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.jsoup.Jsoup
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 
 internal data class TorrentHomeEntry(val title: String, val url: String,
     val kind: TorrentMediaKind, val size: String, val swarm: String)
@@ -16,6 +20,12 @@ internal object TorrentHomeCatalog {
     private const val HOME = "https://rutor.info/"
     private val pageHosts = setOf("rutor.info", "www.rutor.info")
     private val metadataHosts = pageHosts + "d.rutor.info"
+    private const val COVER_LIMIT = 1024 * 1024
+    private val coverSlots = Semaphore(3)
+    private val covers = object : LinkedHashMap<String, ByteArray>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, ByteArray>?) = size > 32
+    }
+    private val imageHost = Regex("""(?:i\d+\.)?fastpic\.(?:org|ru)""")
     private const val HTML_LIMIT = 4 * 1024 * 1024
     private val video = Regex("""(?i)\b(?:WEB[- .]?DL(?:Rip)?|WEB[- .]?Rip|BDRip|BDRemux|Blu[- ]?ray|HDRip|HDTV(?:Rip)?|IPTV(?:Rip)?|DVDRip|SATRip|TVRip|VHSRip|CAMRip|DVD[59]|MKV|MP4|2160p|1080[pi]|720p)\b""")
     private val audio = Regex("""(?i)\b(?:MP3|FLAC|AAC|M4A|WAV|OGG|OPUS)\b""")
@@ -106,6 +116,41 @@ internal object TorrentHomeCatalog {
         }
     }
 
+    /** Prefer explicit poster metadata, then the first supported image in the description.
+     * Ignore navigation icons, ads, SVG and unknown hosts. No arbitrary redirect targets.
+     */
+    fun coverLink(html: String, page: String): String? {
+        val doc = Jsoup.parse(html, page)
+        val candidates = doc.select("meta[property=og:image], meta[name=twitter:image]").map { it.absUrl("content") } +
+            doc.select("img[src], img[data-src]").flatMap { listOf(it.absUrl("data-src"), it.absUrl("src")) }
+        return candidates.firstNotNullOfOrNull { candidate ->
+            val uri = runCatching { URI(candidate) }.getOrNull() ?: return@firstNotNullOfOrNull null
+            val host = uri.host ?: return@firstNotNullOfOrNull null
+            if (!imageHost.matches(host) || !uri.path.orEmpty().matches(Regex("""(?i).+\.(?:jpe?g|png|webp)""")))
+                return@firstNotNullOfOrNull null
+            allowed(candidate, setOf(host))
+        }
+    }
+
+    fun cachedCover(entry: TorrentHomeEntry?): ByteArray? =
+        synchronized(covers) { entry?.let { covers[it.url] } }
+
+    suspend fun cover(entry: TorrentHomeEntry): ByteArray? = withContext(Dispatchers.IO) {
+        coverSlots.withPermit {
+            synchronized(covers) { covers[entry.url] }?.let { return@withPermit it }
+            val result = try {
+                val page = allowed(entry.url, pageHosts) ?: return@withPermit null
+                if (!URI(page).path.matches(detailPath)) return@withPermit null
+                val html = get(page, pageHosts, HTML_LIMIT).toString(Charsets.UTF_8)
+                val image = coverLink(html, page) ?: return@withPermit null
+                get(image, setOf(URI(image).host), COVER_LIMIT)
+            } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+              catch (_: Exception) { null }
+            if (result != null) synchronized(covers) { covers[entry.url] = result }
+            result
+        }
+    }
+
     fun metadataLink(html: String, page: String): String? =
         Jsoup.parse(html, page).select("a[href]").firstNotNullOfOrNull { link ->
             val url = allowed(link.absUrl("href"), metadataHosts)
@@ -124,6 +169,6 @@ internal object TorrentHomeCatalog {
         val html = get(page, pageHosts, HTML_LIMIT).toString(Charsets.UTF_8)
         val download = metadataLink(html, page) ?: throw IOException("Ссылка на метаданные не найдена")
         return TorrentCatalog.parse(get(download, metadataHosts,
-            TorrentStreamPolicy.MAX_METADATA_BYTES))
+            TorrentStreamPolicy.MAX_METADATA_BYTES)).withCoverEntry(entry)
     }
 }

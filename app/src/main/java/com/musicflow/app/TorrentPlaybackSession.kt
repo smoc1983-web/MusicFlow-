@@ -12,8 +12,10 @@ import java.io.IOException
 
 internal class TorrentCatalog private constructor(
     val name: String, val key: String, val pieceLength: Int, val multiFile: Boolean,
-    internal val metadata: ByteArray, val files: List<TorrentMediaFile>
+    internal val metadata: ByteArray, val files: List<TorrentMediaFile>,
+    val coverEntry: TorrentHomeEntry? = null
 ) {
+    fun withCoverEntry(entry: TorrentHomeEntry) = TorrentCatalog(name, key, pieceLength, multiFile, metadata, files, entry)
     companion object {
         fun parse(bytes: ByteArray): TorrentCatalog {
             require(bytes.size in 1..TorrentStreamPolicy.MAX_METADATA_BYTES)

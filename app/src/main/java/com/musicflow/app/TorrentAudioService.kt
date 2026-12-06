@@ -27,6 +27,12 @@ internal data class TorrentAudioQueue(val catalog: TorrentCatalog, val files: Li
     val player: ExoPlayer)
 internal data class TorrentAudioRequest(val catalog: TorrentCatalog, val file: TorrentMediaFile, val localOnly: Boolean)
 
+internal const val OPEN_TORRENT_AUDIO = "com.musicflow.app.OPEN_TORRENT_AUDIO"
+
+internal fun torrentAudioActivityIntent(context: Context) =
+    Intent(context, MainActivity::class.java).setAction(OPEN_TORRENT_AUDIO)
+        .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+
 internal object TorrentAudioPlayback {
     private val pending = AtomicReference<TorrentAudioRequest?>(null)
     private val mutableQueue = MutableStateFlow<TorrentAudioQueue?>(null)
@@ -66,7 +72,7 @@ class TorrentAudioService : MediaSessionService() {
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 setHandleAudioBecomingNoisy(true)
             }
-        val activity = PendingIntent.getActivity(this, 841, Intent(this, MainActivity::class.java),
+        val activity = PendingIntent.getActivity(this, 841, torrentAudioActivityIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         mediaSession = MediaSession.Builder(this, player)
             .setId("musicflow-torrent-audio")
