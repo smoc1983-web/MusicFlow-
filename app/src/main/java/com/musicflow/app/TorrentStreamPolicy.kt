@@ -20,6 +20,10 @@ internal object TorrentStreamPolicy {
     private val video = setOf("mp4", "mkv", "webm", "mov", "m4v")
     private val audio = setOf("mp3", "flac", "aac", "m4a", "wav", "ogg", "opus")
 
+    // Selecting a file in the experimental torrent catalogue is an explicit new play.
+    // In-session pause/seek remains available; never restore a previous EOF into it.
+    fun initialPosition(torrent: Boolean, saved: Long): Long = if (torrent) 0L else saved.coerceAtLeast(0L)
+
     fun kind(path: String): TorrentMediaKind? = when (path.substringAfterLast('.', "").lowercase()) {
         in video -> TorrentMediaKind.VIDEO
         in audio -> TorrentMediaKind.AUDIO

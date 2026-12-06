@@ -52,6 +52,12 @@ internal class TorrentCatalog private constructor(
     }
 }
 
+/** Use the same bounded startup buffer in the actual player and the controlled proof. */
+@androidx.annotation.OptIn(UnstableApi::class)
+internal fun torrentLoadControl() = androidx.media3.exoplayer.DefaultLoadControl.Builder()
+    .setBufferDurationsMs(1000,2500,250,500)
+    .setTargetBufferBytes(512 * 1024).build()
+
 internal data class TorrentStreamStats(val peers: Int, val bytesPerSecond: Int, val received: Long, val total: Long)
 
 /** A single selected file in a temporary private directory. No media-library export. */

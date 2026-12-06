@@ -22,6 +22,12 @@ class TorrentStreamPolicyTest {
         assertNull(TorrentStreamPolicy.kind("application.apk"))
     }
 
+    @Test fun explicitTorrentSelectionStartsAtBeginningButOrdinaryCinemaResumes() {
+        assertEquals(0L, TorrentStreamPolicy.initialPosition(true, 90000L))
+        assertEquals(0L, TorrentStreamPolicy.initialPosition(true, 12000L))
+        assertEquals(12000L, TorrentStreamPolicy.initialPosition(false, 12000L))
+    }
+
     @Test fun dangerousPathsRejected() {
         listOf("../escape.mp4", "/absolute.mp4", "folder/../../escape", "C:/file.mp4",
             "folder\\file.mp4", "folder//file.mp4", "folder/./file.mp4").forEach {

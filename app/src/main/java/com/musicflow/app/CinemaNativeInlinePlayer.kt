@@ -151,13 +151,14 @@ internal fun CinemaNativeInlinePlayer(
         val http = DefaultHttpDataSource.Factory()
         if (page != null) http.setDefaultRequestProperties(mapOf("Referer" to page))
         ExoPlayer.Builder(context, renderers)
+            .apply { if (torrentFactory != null) setLoadControl(torrentLoadControl()) }
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
             )
             .build().apply {
                 setMediaItem(MediaItem.fromUri(streamUrl))
                 prepare()
-                CinemaLabSources.progress(context, sourceKey)
+                TorrentStreamPolicy.initialPosition(torrentFactory != null, CinemaLabSources.progress(context, sourceKey))
                     .takeIf { it > 0L }?.let { seekTo(it) }
                 playWhenReady = true
             }
@@ -549,6 +550,12 @@ internal fun CinemaNativeInlinePlayer(
                 Modifier.fillMaxWidth().height(218.dp)) {
                 controllerVisible = it
             }
+            if (torrentFactory != null) TextButton(onClick = {
+                errorText = null
+                player.seekTo(0L)
+                if (player.playbackState == Player.STATE_IDLE) player.prepare()
+                player.play()
+            }) { Text("С начала") }
             errorText?.let { message ->
                 Text(message, color = Color(0xFFFFB9B8),
                     style = MaterialTheme.typography.bodySmall)

@@ -91,9 +91,7 @@ class TorrentPlaybackAndroidTest {
             session = active
             instrumentation.runOnMainSync {
                 player = ExoPlayer.Builder(context)
-                    .setLoadControl(DefaultLoadControl.Builder()
-                        .setBufferDurationsMs(1000,2500,250,500)
-                        .setTargetBufferBytes(512 * 1024).build())
+                    .setLoadControl(torrentLoadControl())
                     .setMediaSourceFactory(DefaultMediaSourceFactory(active.dataSourceFactory()))
                     .build().apply {
                         setMediaItem(MediaItem.fromUri(active.uri))
@@ -124,6 +122,14 @@ class TorrentPlaybackAndroidTest {
             val expected = ByteArray(wanted)
             java.io.RandomAccessFile(source,"r").use { it.seek(offset); it.readFully(expected) }
             assertArrayEquals(expected,actual)
+            // Repeat explicit file selection with a saved position from the previous play.
+            instrumentation.runOnMainSync {
+                player!!.setMediaItem(MediaItem.fromUri(active.uri))
+                player!!.seekTo(TorrentStreamPolicy.initialPosition(true,seekMs))
+                player!!.prepare()
+                player!!.play()
+            }
+            waitFor("repeat playback from beginning") { playingPosition() in 500L..5000L }
         } finally {
             instrumentation.runOnMainSync { player?.release() }
             session?.close()
