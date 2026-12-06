@@ -101,20 +101,21 @@ class TorrentPlaybackAndroidTest {
                         play()
                     }
             }
-            fun position(): Long {
-                var value = 0L
+            fun playingPosition(): Long {
+                var value = -1L
                 instrumentation.runOnMainSync {
                     player?.playerError?.let { throw AssertionError(it) }
-                    value = player!!.currentPosition
+                    if (player!!.isPlaying) value = player!!.currentPosition
                 }
                 return value
             }
-            waitFor("actual playback") { position() >= 500 }
+            waitFor("actual playback") { playingPosition() >= 500 }
             val partial = active.stats()
+            android.util.Log.i("TorrentProof", filename + " at initial playback: " + partial)
             assertTrue("Must start before full torrent download: " + partial,
                 partial.received > 0 && partial.received < partial.total)
             instrumentation.runOnMainSync { player!!.seekTo(seekMs) }
-            waitFor("playback after seeking") { position() > seekMs + 500 }
+            waitFor("playback after seeking") { playingPosition() > seekMs + 500 }
             // Cross-check bytes at a nonzero offset against the original seed.
             val offset = source.length()/2
             val wanted = minOf(4096, TorrentStreamPolicy.bytesInPiece(0,offset,catalog.info.pieceLength()))

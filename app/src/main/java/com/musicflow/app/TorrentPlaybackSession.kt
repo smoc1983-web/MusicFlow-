@@ -7,6 +7,9 @@ import androidx.media3.datasource.BaseDataSource
 import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import org.libtorrent4j.*
+import org.libtorrent4j.swig.address
+import org.libtorrent4j.swig.error_code
+import org.libtorrent4j.swig.ip_filter
 import org.libtorrent4j.swig.settings_pack
 import org.libtorrent4j.swig.torrent_flags_t
 import java.io.File
@@ -70,7 +73,7 @@ internal class TorrentPlaybackSession private constructor(
 
     fun stats(): TorrentStreamStats = synchronized(lock) {
         if (closed.get()) return@synchronized TorrentStreamStats(0, 0, 0L, media.size)
-        val status = handle.status()
+        val status = handle.status(true)
         TorrentStreamStats(status.numPeers(), status.downloadRate(), status.totalWantedDone(), media.size)
     }
 
@@ -148,6 +151,17 @@ internal class TorrentPlaybackSession private constructor(
                 }
                 if (downloadLimit > 0) settings.downloadRateLimit(downloadLimit)
                 manager.start(SessionParams(settings))
+                if (localOnly && downloadLimit > 0) {
+                    // libtorrent exempts LAN peers from global limits by default.
+                    // Assign the global (id 0) peer class to loopback before adding
+                    // the torrent, otherwise the partial-download proof is invalid.
+                    val filter = ip_filter()
+                    val ec = error_code()
+                    val loopback = address.from_string("127.0.0.1", ec)
+                    check(ec.value() == 0) { ec.message() }
+                    filter.add_rule(loopback, loopback, 1L)
+                    manager.swig().set_peer_class_filter(filter)
+                }
                 val priorities = Priority.array(Priority.IGNORE, catalog.info.numFiles())
                 priorities[media.index] = Priority.DEFAULT
                 manager.download(catalog.info, root, null, priorities, peers, torrent_flags_t())
