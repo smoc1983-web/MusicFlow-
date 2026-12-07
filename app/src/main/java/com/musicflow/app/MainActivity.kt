@@ -118,11 +118,12 @@ class MainActivity : ComponentActivity() {
             var themeStyle by remember {
                 val preferences = getSharedPreferences("musicflow", MODE_PRIVATE)
                 val oldKey = preferences.getString("ui_theme", null)
-                val selected = MusicFlowStyle.fromSaved(oldKey)
-                // One-time canonical migration. Legacy theme names never leak back
-                // into the new picker and Obsidian is the default for old installs.
-                if (oldKey != selected.name) {
-                    preferences.edit().putString("ui_theme", selected.name).apply()
+                val seasonalApplied = preferences.getBoolean("christmas_fireplace_789_applied", false)
+                val selected = MusicFlowStyle.firstLaunchStyle(oldKey, seasonalApplied)
+                // Persist both values together. Future launches preserve a manual choice.
+                if (!seasonalApplied || oldKey != selected.name) {
+                    preferences.edit().putString("ui_theme", selected.name)
+                        .putBoolean("christmas_fireplace_789_applied", true).apply()
                 }
                 mutableStateOf(selected)
             }
@@ -166,7 +167,14 @@ class MainActivity : ComponentActivity() {
                     isAppearanceLightNavigationBars = palette.isLight
                 }
             }
-            MaterialTheme(colorScheme = scheme) {
+            MaterialTheme(colorScheme = if (palette.isFestive) scheme.copy(
+                secondaryContainer = Color(0xFF754018),
+                onSecondaryContainer = palette.foreground,
+                primaryContainer = Color(0xFF633514),
+                onPrimaryContainer = palette.foreground,
+                tertiaryContainer = palette.surface,
+                onTertiaryContainer = palette.foreground
+            ) else scheme) {
                 CompositionLocalProvider(LocalMusicFlowPalette provides palette) {
                     Surface(color = palette.background) {
                         Box(Modifier.fillMaxSize()) {
@@ -704,16 +712,20 @@ private fun MusicScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
+    if (palette.isFestive) ChristmasBackdrop(Modifier.align(Alignment.TopEnd))
     Column(
         Modifier.fillMaxSize()
-            .background(palette.background)
+            .background(if (palette.isFestive) Color.Transparent else palette.background)
             .padding(horizontal = 12.dp)
     ) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Text("MusicFlow", style = MaterialTheme.typography.titleLarge,
-                color = palette.foreground, fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f))
+            Box(Modifier.weight(1f)) {
+                Text("MusicFlow", style = MaterialTheme.typography.titleLarge,
+                    color = palette.foreground, fontWeight = FontWeight.Bold)
+                if (palette.isFestive) ChristmasHat(Modifier.align(Alignment.TopStart)
+                    .offset(x = (-4).dp, y = (-9).dp).size(20.dp))
+            }
             if (PlayerMinimizePolicy.canShowNowPlaying(
                     hasTrack = trackTitle.isNotBlank(),
                     isTelevision = currentMediaId.startsWith("ruvideo:")
@@ -1265,7 +1277,7 @@ private fun MusicScreen(
     if (showThemePicker) {
         AlertDialog(
             onDismissRequest = { showThemePicker = false },
-            title = { Text("Liquid Glass · оформление MusicFlow") },
+            title = { Text("Оформление MusicFlow") },
             text = {
                 Column(Modifier.verticalScroll(rememberScrollState())) {
                     MusicFlowStyle.entries.forEach { style ->

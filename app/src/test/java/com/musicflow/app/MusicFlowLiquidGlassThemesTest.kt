@@ -7,13 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class MusicFlowLiquidGlassThemesTest {
-    @Test fun exactlyFiveNewLiquidGlassStylesReplaceTenLegacyThemes() {
+    @Test fun fiveLiquidGlassStylesAndSeasonalThemeRemainAvailable() {
         val keys = MusicFlowStyle.entries.map { it.name }
         assertEquals(
             listOf("OBSIDIAN_GLASS", "ARCTIC_CRYSTAL", "PEARL_VISION",
-                "EMERALD_FLOW", "SOLAR_GLASS"), keys
+                "EMERALD_FLOW", "SOLAR_GLASS", "CHRISTMAS_FIREPLACE"), keys
         )
-        assertEquals(5, keys.distinct().size)
+        assertEquals(6, keys.distinct().size)
         assertFalse(keys.any { it.startsWith("AB_") })
     }
 
@@ -34,6 +34,16 @@ class MusicFlowLiquidGlassThemesTest {
             assertEquals(saved, MusicFlowStyle.OBSIDIAN_GLASS,
                 MusicFlowStyle.fromSaved(saved))
         }
+    }
+
+    @Test fun christmasIsAppliedOnceAndManualSelectionSurvivesRestarts() {
+        assertEquals(MusicFlowStyle.CHRISTMAS_FIREPLACE, MusicFlowStyle.firstLaunchStyle(null, false))
+        MusicFlowStyle.entries.forEach { style ->
+            assertEquals(MusicFlowStyle.CHRISTMAS_FIREPLACE, MusicFlowStyle.firstLaunchStyle(style.name, false))
+            assertEquals(style, MusicFlowStyle.firstLaunchStyle(style.name, true))
+        }
+        assertTrue(musicFlowPalette(MusicFlowStyle.CHRISTMAS_FIREPLACE).isFestive)
+        assertFalse(musicFlowPalette(MusicFlowStyle.OBSIDIAN_GLASS).isFestive)
     }
 
     @Test fun newThemeSelectionRoundTripsThroughPreferences() {

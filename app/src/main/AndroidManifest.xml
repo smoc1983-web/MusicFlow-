@@ -25,8 +25,8 @@
     </queries>
     <application
         android:label="MusicFlow"
-        android:icon="@mipmap/ic_launcher_graphite_v19"
-        android:roundIcon="@mipmap/ic_launcher_graphite_v19"
+        android:icon="@mipmap/ic_launcher_christmas"
+        android:roundIcon="@mipmap/ic_launcher_christmas"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="true"
         android:allowBackup="true">

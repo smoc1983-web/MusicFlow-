@@ -315,6 +315,7 @@ internal fun FullPlayerDialog(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(palette.gradientTop, palette.background, palette.gradientBottom)
             ))) {
+                if (palette.isFestive && !immersive) ChristmasBackdrop(Modifier.align(Alignment.TopEnd))
                 if (immersive && page == PlayerPage.NOW_PLAYING) {
                     if (!resolvedArtwork.isNullOrBlank()) {
                         Image(
@@ -461,7 +462,7 @@ internal fun FullPlayerDialog(
                                             Row(
                                                 Modifier.fillMaxWidth()
                                                     .clip(RoundedCornerShape(10.dp))
-                                                    .background(if (isActive) Color(0xFF4A325E) else palette.surface)
+                                                    .background(if (isActive) seasonalColor(Color(0xFF4A325E), Color(0xFF69401D)) else palette.surface)
                                                     .clickable(enabled = pendingTrack == null) {
                                                         if (isActive) {
                                                             if (player.playerError != null) player.prepare()
@@ -612,7 +613,7 @@ internal fun FullPlayerDialog(
                     if (isRadio) {
                         Row(
                             Modifier.fillMaxWidth()
-                                .background(Color(0xFF161A29))
+                                .background(seasonalColor(Color(0xFF161A29), Color(0xFF261A13)))
                                 .padding(vertical = 14.dp),
                             horizontalArrangement = Arrangement.spacedBy(32.dp,
                                 Alignment.CenterHorizontally),

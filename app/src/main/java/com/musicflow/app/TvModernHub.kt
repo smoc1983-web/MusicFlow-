@@ -36,8 +36,10 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-private val TvAccent = Color(0xFFAD83FF)
-private val TvAccentPanel = Color(0xFF30273E)
+private val TvAccent: Color
+    @Composable get() = seasonalColor(Color(0xFFAD83FF), Color(0xFFFFB45E))
+private val TvAccentPanel: Color
+    @Composable get() = seasonalColor(Color(0xFF30273E), Color(0xFF37251B))
 
 @Composable
 internal fun TvHubModeTabs(mode: TvHubMode, onSelect: (TvHubMode) -> Unit) {
@@ -336,7 +338,8 @@ private fun TvHero(
     Surface(color = TvAccentPanel, shape = RoundedCornerShape(21.dp)) {
         Column(Modifier.fillMaxWidth()
             .background(Brush.verticalGradient(
-                listOf(Color(0xFF372448), Color(0xFF161922))))
+                listOf(seasonalColor(Color(0xFF372448), Color(0xFF51321F)),
+                    seasonalColor(Color(0xFF161922), Color(0xFF1C1410)))))
             .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -346,13 +349,13 @@ private fun TvHero(
                     Text(channel.title, maxLines = 2,
                         style = MaterialTheme.typography.headlineSmall,
                         fontWeight = FontWeight.Bold)
-                    Text(channel.group, color = Color(0xFFCBC4D9),
+                    Text(channel.group, color = seasonalColor(Color(0xFFCBC4D9), Color(0xFFD8BCA2)),
                         style = MaterialTheme.typography.bodySmall)
                 }
             }
             Text(programme?.title ?: "Телепрограмма не предоставлена источником",
                 style = MaterialTheme.typography.bodySmall,
-                color = Color(0xFFDFD3ED))
+                color = seasonalColor(Color(0xFFDFD3ED), Color(0xFFF0D5B6)))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Button(onClick = onPlay) {
                     Icon(Icons.Filled.PlayArrow, contentDescription = null)
@@ -465,7 +468,7 @@ private fun TvRow(
 @Composable
 private fun TvLogo(channel: TvChannel, size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp))
-        .background(Color(0xFF282532)), contentAlignment = Alignment.Center) {
+        .background(seasonalColor(Color(0xFF282532), Color(0xFF30211A))), contentAlignment = Alignment.Center) {
         if (channel.logo.isNullOrBlank()) {
             Icon(Icons.Filled.Tv, contentDescription = null, tint = TvAccent)
         } else {

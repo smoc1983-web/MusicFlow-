@@ -4,7 +4,7 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 
 /**
- * Only the five Liquid Glass choices are user-visible. Previously persisted AB_*
+ * The five Liquid Glass choices and the seasonal theme are user-visible. Previously persisted AB_*
  * values are accepted exclusively at this boundary and migrated on next launch.
  */
 internal enum class MusicFlowStyle(val title: String, val subtitle: String) {
@@ -12,10 +12,15 @@ internal enum class MusicFlowStyle(val title: String, val subtitle: String) {
     ARCTIC_CRYSTAL("Arctic Crystal", "Ледяное стекло · серебро и голубой"),
     PEARL_VISION("Pearl Vision", "Светлый перламутр · пастельные блики"),
     EMERALD_FLOW("Emerald Flow", "Изумрудное стекло · бирюзовое свечение"),
-    SOLAR_GLASS("Solar Glass", "Тёплое стекло · янтарь и коралл");
+    SOLAR_GLASS("Solar Glass", "Тёплое стекло · янтарь и коралл"),
+    CHRISTMAS_FIREPLACE("Новогодний камин", "Тёплое стекло · огонь, снег и гирлянды");
 
     companion object {
         val DEFAULT: MusicFlowStyle = OBSIDIAN_GLASS
+
+        /** Apply the seasonal theme exactly once, including existing installations. */
+        fun firstLaunchStyle(saved: String?, seasonalApplied: Boolean): MusicFlowStyle =
+            if (seasonalApplied) fromSaved(saved) else CHRISTMAS_FIREPLACE
 
         /** Old names never appear in the picker, but user preferences still load. */
         fun fromSaved(value: String?): MusicFlowStyle = when (value) {
@@ -37,10 +42,11 @@ internal data class MusicFlowPalette(
     val muted: Color,
     val gradientTop: Color,
     val gradientBottom: Color,
-    val isLight: Boolean = false
+    val isLight: Boolean = false,
+    val isFestive: Boolean = false
 )
 
-/** Native translucent surfaces: no wallpaper images or proprietary blur shaders. */
+/** Native translucent surfaces; seasonal artwork is separately drawn behind the UI. */
 internal fun musicFlowPalette(style: MusicFlowStyle): MusicFlowPalette = when (style) {
     MusicFlowStyle.OBSIDIAN_GLASS -> MusicFlowPalette(
         background = Color(0xFF10131D),
@@ -87,6 +93,16 @@ internal fun musicFlowPalette(style: MusicFlowStyle): MusicFlowPalette = when (s
         muted = Color(0xFFE6C6C6),
         gradientTop = Color(0xFF60404C),
         gradientBottom = Color(0xFF12090F)
+    )
+    MusicFlowStyle.CHRISTMAS_FIREPLACE -> MusicFlowPalette(
+        background = Color(0xFF110E0C),
+        surface = Color(0xF231241F),
+        accent = Color(0xFFFFB45E),
+        foreground = Color(0xFFFFF3E2),
+        muted = Color(0xFFD8BCA2),
+        gradientTop = Color(0xFF59301C),
+        gradientBottom = Color(0xFF100D0C),
+        isFestive = true
     )
 }
 

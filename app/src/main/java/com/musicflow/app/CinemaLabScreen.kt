@@ -46,10 +46,14 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
-private val CinemaPurple = Color(0xFFBB9BFF)
-private val CinemaDark = Color(0xFF151923)
-private val CinemaTile = Color(0xFF23283A)
-private val CinemaTextMuted = Color(0xFFB5B6C5)
+private val CinemaPurple: Color
+    @Composable get() = seasonalColor(Color(0xFFBB9BFF), Color(0xFFFFB45E))
+private val CinemaDark: Color
+    @Composable get() = seasonalColor(Color(0xFF151923), Color(0xFF18110E))
+private val CinemaTile: Color
+    @Composable get() = seasonalColor(Color(0xFF23283A), Color(0xFF32241F))
+private val CinemaTextMuted: Color
+    @Composable get() = seasonalColor(Color(0xFFB5B6C5), Color(0xFFD8BCA2))
 
 @Composable
 internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
@@ -910,7 +914,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
 
 @Composable
 private fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
-    Box(modifier.clip(RoundedCornerShape(12.dp)).background(Color(0xFF343248)),
+    Box(modifier.clip(RoundedCornerShape(12.dp)).background(seasonalColor(Color(0xFF343248), Color(0xFF4D3022))),
         contentAlignment = Alignment.Center) {
         if (!url.isNullOrBlank()) {
             Image(
