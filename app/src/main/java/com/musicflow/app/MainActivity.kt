@@ -168,7 +168,7 @@ class MainActivity : ComponentActivity() {
                 }
             }
             MaterialTheme(colorScheme = if (palette.isFestive) scheme.copy(
-                secondaryContainer = Color(0xFF754018),
+                secondaryContainer = Color(0xFF824517),
                 onSecondaryContainer = palette.foreground,
                 primaryContainer = Color(0xFF633514),
                 onPrimaryContainer = palette.foreground,
@@ -712,7 +712,7 @@ private fun MusicScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-    if (palette.isFestive) ChristmasBackdrop(Modifier.align(Alignment.TopEnd))
+    if (palette.isFestive) ChristmasRoomBackground()
     Column(
         Modifier.fillMaxSize()
             .background(if (palette.isFestive) Color.Transparent else palette.background)
@@ -1256,7 +1256,7 @@ private fun MusicScreen(
         TvMiniPlayer(
             player = player,
             channelTitle = trackTitle,
-            modifier = Modifier.padding(bottom = 64.dp),
+            modifier = Modifier.padding(bottom = if (palette.isFestive) 82.dp else 64.dp),
             onExpand = {
                 openTvFullscreen()
             },

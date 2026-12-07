@@ -21,6 +21,7 @@ internal fun Modifier.musicFlowGlass(
     radius: Dp = 14.dp,
     active: Boolean = false
 ): Modifier {
+    if (palette.isFestive) return christmasGlass(radius, active)
     val shape = RoundedCornerShape(radius)
     if (palette.surface.alpha == 1f) return this.clip(shape).background(palette.surface)
         .border(1.dp, if (active) palette.accent else palette.muted.copy(alpha = 0.16f), shape)

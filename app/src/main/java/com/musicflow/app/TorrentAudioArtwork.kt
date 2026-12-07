@@ -92,8 +92,10 @@ internal fun TorrentAudioMiniPlayer(queue: TorrentAudioQueue, onExpand: () -> Un
         onDispose { player.removeListener(listener) }
     }
     val current = queue.files.getOrNull(index) ?: return
-    Surface(modifier.fillMaxWidth().testTag("torrent-mini-player"), shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surface, tonalElevation = 2.dp) {
+    val palette = LocalMusicFlowPalette.current
+    Surface(modifier.fillMaxWidth().seasonalGlass(16.dp, playing).testTag("torrent-mini-player"), shape = RoundedCornerShape(16.dp),
+        color = if (palette.isFestive) androidx.compose.ui.graphics.Color.Transparent else MaterialTheme.colorScheme.surface,
+        tonalElevation = if (palette.isFestive) 0.dp else 2.dp) {
         Row(Modifier.padding(6.dp), verticalAlignment = Alignment.CenterVertically) {
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
                 TorrentCover(queue.catalog.coverEntry, metadata.artworkData,

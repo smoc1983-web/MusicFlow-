@@ -43,7 +43,11 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
         }
     }
     val current = queue.files.getOrNull(index) ?: return
-    Card(modifier.fillMaxWidth()) {
+    val palette = LocalMusicFlowPalette.current
+    Card(modifier.fillMaxWidth().seasonalGlass(14.dp),
+        colors = if (palette.isFestive) CardDefaults.cardColors(
+            containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = palette.foreground)
+        else CardDefaults.cardColors()) {
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TorrentCover(queue.catalog.coverEntry, metadata.artworkData, Modifier.size(96.dp), audio = true)

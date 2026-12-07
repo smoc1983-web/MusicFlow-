@@ -13,6 +13,7 @@ import androidx.compose.ui.unit.dp
 internal fun Modifier.musicFlowMenuSurface(
     palette: MusicFlowPalette
 ): Modifier {
+    if (palette.isFestive) return christmasGlass(22.dp, false)
     val shape = RoundedCornerShape(22.dp)
     return this
         .clip(shape)

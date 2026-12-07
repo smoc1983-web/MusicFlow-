@@ -475,7 +475,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     // Remember the scroll state outside the visibility branch so returning
     // from a video restores the same catalogue position and query.
     val catalogListState = key(catalogScrollIdentity) { rememberLazyListState() }
-    CinemaPlayerCatalogLayout(modifier.fillMaxWidth().background(CinemaDark),
+    CinemaPlayerCatalogLayout(modifier.fillMaxWidth().background(seasonalColor(CinemaDark, Color.Transparent)),
         playerExpanded = playing != null && playerExpanded,
         player = {
         playing?.let { (item, url) ->
@@ -1011,9 +1011,9 @@ private fun CinemaBrowseRow(
     onFavorite: () -> Unit
 ) {
     Surface(
-        color = CinemaTile,
+        color = seasonalColor(CinemaTile, Color.Transparent),
         shape = RoundedCornerShape(17.dp),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth().seasonalGlass(17.dp)
     ) {
         Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
@@ -1047,9 +1047,9 @@ private fun CinemaSeriesGroupRow(
     onClick: () -> Unit
 ) {
     Surface(
-        color = CinemaTile,
+        color = seasonalColor(CinemaTile, Color.Transparent),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().seasonalGlass(18.dp).clickable(onClick = onClick)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(11.dp),

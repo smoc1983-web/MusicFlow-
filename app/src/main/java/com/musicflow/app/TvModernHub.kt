@@ -311,8 +311,8 @@ private fun TvCount(
     label: String, count: Int, modifier: Modifier, onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.clickable(onClick = onClick),
-        color = TvAccentPanel,
+        modifier = modifier.seasonalGlass(14.dp).clickable(onClick = onClick),
+        color = seasonalColor(TvAccentPanel, Color.Transparent),
         shape = RoundedCornerShape(14.dp)
     ) {
         Column(Modifier.padding(10.dp)) {
@@ -436,9 +436,9 @@ private fun TvRow(
     isSaved: Boolean
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onPlay),
+        modifier = Modifier.fillMaxWidth().seasonalGlass(14.dp, isCurrent).clickable(onClick = onPlay),
         shape = RoundedCornerShape(14.dp),
-        color = if (isCurrent) TvAccentPanel else MaterialTheme.colorScheme.surfaceContainer
+        color = seasonalColor(if (isCurrent) TvAccentPanel else MaterialTheme.colorScheme.surfaceContainer, Color.Transparent)
     ) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 9.dp, vertical = 7.dp),
             verticalAlignment = Alignment.CenterVertically) {

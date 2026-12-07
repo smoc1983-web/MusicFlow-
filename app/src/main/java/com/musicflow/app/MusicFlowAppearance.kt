@@ -95,8 +95,8 @@ internal fun musicFlowPalette(style: MusicFlowStyle): MusicFlowPalette = when (s
         gradientBottom = Color(0xFF12090F)
     )
     MusicFlowStyle.CHRISTMAS_FIREPLACE -> MusicFlowPalette(
-        background = Color(0xFF110E0C),
-        surface = Color(0xF231241F),
+        background = Color(0xFF1A110D),
+        surface = Color(0xF238271E),
         accent = Color(0xFFFFB45E),
         foreground = Color(0xFFFFF3E2),
         muted = Color(0xFFD8BCA2),

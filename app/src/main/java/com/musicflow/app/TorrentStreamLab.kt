@@ -218,7 +218,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     }
     BackHandler(enabled = embedded) { back() }
     @Composable fun Content() {
-        Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.background) {
+        Surface(modifier = Modifier.fillMaxSize(), color = seasonalColor(MaterialTheme.colorScheme.background, androidx.compose.ui.graphics.Color.Transparent)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -363,8 +363,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                 ListItem(
                                     leadingContent = { TorrentCover(entry, modifier = Modifier.width(72.dp)
                                         .height(if (entry.kind == TorrentMediaKind.AUDIO) 72.dp else 100.dp)) },
-                                    colors = ListItemDefaults.colors(containerColor = MaterialTheme.colorScheme.surface),
-                                    modifier = Modifier.padding(vertical = 2.dp),
+                                    colors = ListItemDefaults.colors(containerColor = seasonalColor(MaterialTheme.colorScheme.surface, androidx.compose.ui.graphics.Color.Transparent)),
+                                    modifier = Modifier.padding(vertical = 2.dp).seasonalGlass(12.dp),
                                     headlineContent = { Text(entry.title, style = MaterialTheme.typography.bodyMedium) },
                                     supportingContent = {
                                         Column {

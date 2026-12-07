@@ -315,7 +315,7 @@ internal fun FullPlayerDialog(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(palette.gradientTop, palette.background, palette.gradientBottom)
             ))) {
-                if (palette.isFestive && !immersive) ChristmasBackdrop(Modifier.align(Alignment.TopEnd))
+                if (palette.isFestive && !immersive) ChristmasRoomBackground()
                 if (immersive && page == PlayerPage.NOW_PLAYING) {
                     if (!resolvedArtwork.isNullOrBlank()) {
                         Image(

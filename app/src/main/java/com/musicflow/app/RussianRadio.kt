@@ -201,9 +201,9 @@ internal fun RussianRadioScreen(
                     else station
                 val active = station.mediaId == activeId
                 Surface(
-                    color = palette.surface,
+                    color = if (palette.isFestive) androidx.compose.ui.graphics.Color.Transparent else palette.surface,
                     shape = RoundedCornerShape(13.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    modifier = Modifier.fillMaxWidth().seasonalGlass(13.dp, active)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
