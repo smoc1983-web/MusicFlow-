@@ -321,7 +321,17 @@ private fun MusicScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(torrentReturn) {
-        if (torrentReturn > 0) { tab = 0; expandedPlayer = false }
+        if (torrentReturn > 0) {
+            tab = 0
+            localVideo = null
+            expandedPlayer = false
+            showThemePicker = false
+            showAppearanceMenu = false
+            showAboutDialog = false
+            showSleepTimerDialog = false
+            sectionMenu = false
+            torrentWarning = false
+        }
     }
 
     fun fetch(query: String = "") {

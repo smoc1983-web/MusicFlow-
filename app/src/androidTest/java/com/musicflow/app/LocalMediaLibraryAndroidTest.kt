@@ -2,6 +2,9 @@ package com.musicflow.app
 
 import android.content.ContentValues
 import android.net.Uri
+import android.graphics.SurfaceTexture
+import android.view.Surface
+import java.util.concurrent.atomic.AtomicBoolean
 import android.os.Build
 import android.os.SystemClock
 import android.provider.MediaStore
@@ -57,11 +60,20 @@ class LocalMediaLibraryAndroidTest {
     }
 
     private fun verifyPlayback(entry: LocalMediaEntry, music: Boolean) {
+        val rendered = AtomicBoolean(false)
+        val texture = if (music) null else main { SurfaceTexture(0).apply { detachFromGLContext() } }
+        val surface = texture?.let { Surface(it) }
         val player = main {
             ExoPlayer.Builder(context).setMediaSourceFactory(
                 if (music) musicPlaybackSourceFactory(context)
                 else DefaultMediaSourceFactory(DefaultDataSource.Factory(context))
             ).build().apply {
+                if (surface != null) {
+                    setVideoSurface(surface)
+                    addListener(object : Player.Listener {
+                        override fun onRenderedFirstFrame() { rendered.set(true) }
+                    })
+                }
                 val item = if (music) {
                     val track = entry.track()
                     MediaItem.Builder().setMediaId(track.id).setUri(track.stream).build()
@@ -76,16 +88,21 @@ class LocalMediaLibraryAndroidTest {
             while (SystemClock.elapsedRealtime()<deadline) {
                 val passed = main {
                     player.playerError?.let { throw AssertionError(it) }
-                    player.isPlaying && player.currentPosition >= 500
+                    player.isPlaying && player.currentPosition >= 500 &&
+                        (music || (rendered.get() && player.videoSize.width > 0 && player.videoSize.height > 0))
                 }
-                if (passed) {
-                    if (!music) assertTrue(main { player.videoSize.width > 0 && player.videoSize.height > 0 })
-                    return
-                }
+                if (passed) return
                 SystemClock.sleep(100)
             }
             fail("Local content URI did not play: " + entry.name)
-        } finally { main { player.release() } }
+        } finally {
+            main {
+                player.clearVideoSurface()
+                player.release()
+                surface?.release()
+                texture?.release()
+            }
+        }
     }
 
     @Test fun completedTorrentDownloadsAreSeparatedAndPlayableOffline() {

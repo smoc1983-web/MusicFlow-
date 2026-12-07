@@ -98,13 +98,15 @@ internal fun TorrentAudioMiniPlayer(queue: TorrentAudioQueue, onExpand: () -> Un
                 TorrentCover(queue.catalog.coverEntry, metadata.artworkData,
                     Modifier.size(48.dp).clickable(onClick = onExpand), audio = true)
                 Spacer(Modifier.width(8.dp))
-                Column(Modifier.weight(1f).semantics { contentDescription = "Открыть торрент-плеер" }
-                    .clickable(onClick = onExpand)) {
+                Column(Modifier.weight(1f).clickable(onClick = onExpand)) {
                     Text(metadata.title?.toString()?.takeIf { it.isNotBlank() } ?: current.name,
                         maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.titleSmall)
                     Text(queue.catalog.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                         style = MaterialTheme.typography.labelSmall)
                 }
+            }
+            IconButton(onClick = onExpand) {
+                Icon(Icons.Filled.KeyboardArrowUp, "Открыть торрент-плеер")
             }
             IconButton(onClick = {
                 if (playing) player.pause() else {
