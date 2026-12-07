@@ -99,7 +99,8 @@ internal fun FullPlayerDialog(
         return
     }
     val palette = LocalMusicFlowPalette.current
-    val resolvedArtwork by rememberCoverArt(artist, title, artwork)
+    val isLocal = player.currentMediaItem?.mediaId?.startsWith("local:") == true
+    val resolvedArtwork = if (isLocal) artwork else rememberCoverArt(artist, title, artwork).value
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }

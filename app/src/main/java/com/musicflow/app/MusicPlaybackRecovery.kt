@@ -81,7 +81,7 @@ internal class MusicPlaybackRecovery(
         val item = player.currentMediaItem ?: return
         // IPTV has different buffering semantics and must never be restarted here.
         val uri = item.localConfiguration?.uri ?: return
-        if (item.mediaId.startsWith("ruvideo:") || uri.scheme == "chart") return
+        if (item.mediaId.startsWith("ruvideo:") || item.mediaId.startsWith("local:") || uri.scheme == "chart") return
         val generation = playlistGeneration
         startupJob = scope.launch {
             delay(12_000L)
@@ -102,6 +102,7 @@ internal class MusicPlaybackRecovery(
     override fun onPlayerError(error: PlaybackException) {
         startupJob?.cancel()
         val failed = player.currentMediaItem ?: return
+        if (failed.mediaId.startsWith("local:")) return
         val extras = failed.mediaMetadata.extras ?: return
         val streams = decodeStreams(extras.getString(MUSIC_STREAMS))
         val uri = failed.localConfiguration?.uri ?: return

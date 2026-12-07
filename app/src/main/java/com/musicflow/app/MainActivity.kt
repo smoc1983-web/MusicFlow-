@@ -292,6 +292,10 @@ private fun MusicScreen(
     var sortMode by remember { mutableStateOf(SortMode.RELEVANCE) }
     // Unified MusicFlow opens the usual music home. Cinema TEST v12 is available as "Кино".
     var tab by rememberSaveable { mutableIntStateOf(0) }
+    var localMusic by rememberSaveable { mutableStateOf(false) }
+    var localCinema by rememberSaveable { mutableStateOf(false) }
+    var localVideo by remember { mutableStateOf<LocalMediaEntry?>(null) }
+    var localVideoExpanded by remember { mutableStateOf(true) }
     var sectionMenu by remember { mutableStateOf(false) }
     var torrentWarning by remember { mutableStateOf(false) }
     val torrentQueue by TorrentAudioPlayback.queue.collectAsState()
@@ -794,7 +798,19 @@ private fun MusicScreen(
             }
         }
         Spacer(Modifier.height(5.dp))
-        if (tab == 0) {
+        if (tab == 0 || tab == 7) {
+            val local = if (tab == 0) localMusic else localCinema
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterChip(selected = !local, onClick = { if (tab == 0) localMusic = false else { localCinema = false; localVideo = null } }, label = { Text("Онлайн") })
+                FilterChip(selected = local, onClick = { if (tab == 0) localMusic = true else localCinema = true }, label = { Text(if (tab == 0) "Моя музыка" else "Мои фильмы") })
+            }
+        }
+        if (tab == 0 && localMusic) {
+            LocalMediaScreen(LocalMediaKind.AUDIO, Modifier.weight(1f), onPlay = { rows, index ->
+                TorrentAudioPlayback.stop(context)
+                queueAndPlay(rows.map { it.track() },index)
+            })
+        } else if (tab == 0) {
             MusicHomeScreen(
                 onSearch = { suggested ->
                     tab = 1
@@ -809,6 +825,21 @@ private fun MusicScreen(
             )
         } else if (tab == 3) {
             RuVideoHubTvScreen(player = player, modifier = Modifier.weight(1f))
+        } else if (tab == 7 && localCinema) {
+            val video = localVideo
+            if (video != null) {
+                CinemaNativeInlinePlayer(title=video.name, sourceKey="local:" + video.uri,
+                    streamUrl=video.uri, localFile=true, expanded=localVideoExpanded,
+                    modifier=Modifier.weight(1f), onExpandedChange={ localVideoExpanded=it },
+                    onClose={ localVideo=null })
+            } else {
+                LocalMediaScreen(LocalMediaKind.VIDEO, Modifier.weight(1f), onPlay={ rows,index ->
+                    player?.pause()
+                    TorrentAudioPlayback.stop(context)
+                    localVideo=rows[index]
+                    localVideoExpanded=true
+                }, onDownloads={ tab=8 })
+            }
         } else if (tab == 7) {
             CinemaLabScreen(modifier = Modifier.weight(1f))
         } else if (tab == 9) {
@@ -1007,7 +1038,7 @@ private fun MusicScreen(
         }
         if (trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
             (currentTorrent == null || playing)) {
-            val miniCover by rememberCoverArt(trackArtist, trackTitle, currentArtwork)
+            val miniCover = if (currentMediaId.startsWith("local:")) currentArtwork else rememberCoverArt(trackArtist, trackTitle, currentArtwork).value
             val isRadio = currentMediaId.startsWith("radio:")
             val radioCover by produceState<String?>(currentArtwork, currentMediaId, currentArtwork) {
                 value = currentArtwork
@@ -1183,6 +1214,7 @@ private fun MusicScreen(
             Spacer(Modifier.height(4.dp))
         }
         MusicFlowPrimaryNavigation(tab, onSelect = { next ->
+            if (next != 7) localVideo = null
             if (next == 9) openTorrent() else tab = next
         })
     }

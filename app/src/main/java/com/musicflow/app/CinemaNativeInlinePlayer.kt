@@ -95,6 +95,7 @@ internal fun CinemaNativeInlinePlayer(
     torrentNavigation: TorrentPlayerNavigation? = null,
     torrentAudioOnly: Boolean = false,
     onTorrentDownload: (() -> Unit)? = null,
+    localFile: Boolean = false,
     seriesShow: CinemaTvShow? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
@@ -283,7 +284,7 @@ internal fun CinemaNativeInlinePlayer(
         onClose()
     }
     BackHandler(enabled = fullScreen || expanded) {
-        if (fullScreen) collapseVideo() else onExpandedChange(false)
+        if (fullScreen) collapseVideo() else if (localFile) closeVideo() else onExpandedChange(false)
     }
 
     LaunchedEffect(player) {
@@ -534,7 +535,7 @@ internal fun CinemaNativeInlinePlayer(
 
     fun downloadCurrentMovie() {
         // The same choice dialog is used from both compact and fullscreen cinema.
-        if (torrentFactory != null) return
+        if (torrentFactory != null || localFile) return
         showDownloadsLibrary = false
         showVideoDownloadQuality = true
     }
@@ -565,7 +566,7 @@ internal fun CinemaNativeInlinePlayer(
                         Icon(Icons.Filled.List, "Сезоны и серии", tint = Color.White)
                     }
                 }
-                if (torrentFactory == null) {
+                if (torrentFactory == null && !localFile) {
                     IconButton(onClick = ::downloadCurrentMovie) {
                         Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
                     }
@@ -744,7 +745,7 @@ internal fun CinemaNativeInlinePlayer(
                         AudioPicker()
                         SubtitleToggle()
                         PlayerEqualizerButton(tint = Color.White)
-                        if (torrentFactory == null) {
+                        if (torrentFactory == null && !localFile) {
                             IconButton(onClick = ::downloadCurrentMovie) {
                                 Icon(Icons.Filled.Download, "Скачать фильм", tint = Color.White)
                             }
