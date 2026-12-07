@@ -151,7 +151,7 @@ internal fun FullPlayerDialog(
     // Load only when requested, rather than issuing expensive catalog lookups for
     // every displayed card and risking a false album association.
     LaunchedEffect(page, title, artist, albumHint) {
-        if (page != PlayerPage.ALBUM) return@LaunchedEffect
+        if (isLocal || page != PlayerPage.ALBUM) return@LaunchedEffect
         if (albumInfo?.let { listing ->
                 musicKey(listing.title) == musicKey(albumHint.orEmpty()) &&
                     listing.tracks.any {
@@ -377,7 +377,7 @@ internal fun FullPlayerDialog(
                                     expanded = playerActionsMenu,
                                     onDismissRequest = { playerActionsMenu = false }
                                 ) {
-                                    DropdownMenuItem(text = { Text("Альбом") }, onClick = {
+                                    if (!isLocal) DropdownMenuItem(text = { Text("Альбом") }, onClick = {
                                         playerActionsMenu = false
                                         page = PlayerPage.ALBUM
                                     })
@@ -586,7 +586,7 @@ internal fun FullPlayerDialog(
                                     Text(artist, color = palette.muted,
                                         style = MaterialTheme.typography.bodyMedium,
                                         maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    TextButton(onClick = { page = PlayerPage.ALBUM }) {
+                                    TextButton(onClick = { page = if (isLocal) PlayerPage.QUEUE else PlayerPage.ALBUM }) {
                                         Text(
                                             if (albumHint.isNullOrBlank())
                                                 "Альбом · Все композиции"

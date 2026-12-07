@@ -287,7 +287,7 @@ jobs:
           cp app/build/official-sources/MusicFlow-third-party-sources.zip "out/MusicFlow_$VERSION-third-party-sources.zip"
           (cd out && sha256sum *.apk *.zip > SHA256SUMS.txt)
           if gh release view "v$VERSION" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
-          gh release create "v$VERSION" "$apk" "out/MusicFlow_$VERSION-third-party-sources.zip" out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "MusicFlow $VERSION" --notes "Официальное обновление ARM64. Торренты, Rutor Top, обработка тайм-аутов, обложки, фоновое воспроизведение, пять разделов. Проверено 13 обязательных Android-тестов. Источники и лицензии в приложенном архиве."
+          gh release create "v$VERSION" "$apk" "out/MusicFlow_$VERSION-third-party-sources.zip" out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest --title "MusicFlow $VERSION" --notes "Официальное обновление ARM64. Торренты, Rutor Top, обработка тайм-аутов, обложки, фоновое воспроизведение, пять разделов. Проверено 14 обязательных Android-тестов. Источники и лицензии в приложенном архиве."
           digest="sha256:$(sha256sum "$apk" | cut -d' ' -f1)"
           gh api "repos/$GITHUB_REPOSITORY/releases/tags/v$VERSION" | jq -e --arg d "$digest" --arg n "MusicFlow_$VERSION.apk" '.draft == false and .prerelease == false and any(.assets[]; .name == $n and .digest == $d)'
       - uses: actions/upload-artifact@v4

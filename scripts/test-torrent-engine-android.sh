@@ -4,7 +4,7 @@ set -euo pipefail
 out=app/build/torrent-engine-comparison
 mkdir -p "$out"
 class=com.musicflow.app.TorrentPlaybackAndroidTest
-required="$class#anacrolixAudioViaTracker,$class#anacrolixMkvViaTracker,$class#anacrolixMp4SustainedPlayback,$class#videoStartsBeforeCompleteAndSeeks,$class#audioStartsBeforeCompleteAndSeeks,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest,$class#torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks,com.musicflow.app.PlaybackBackgroundSoakTest,com.musicflow.app.TorrentCatalogScrollAndroidTest"
+required="$class#anacrolixAudioViaTracker,$class#anacrolixMkvViaTracker,$class#anacrolixMp4SustainedPlayback,$class#videoStartsBeforeCompleteAndSeeks,$class#audioStartsBeforeCompleteAndSeeks,com.musicflow.app.TorrentVpnWarningAndroidTest,com.musicflow.app.TorrentPlayerNavigationAndroidTest,$class#torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks,com.musicflow.app.PlaybackBackgroundSoakTest,com.musicflow.app.TorrentCatalogScrollAndroidTest,com.musicflow.app.LocalMediaLibraryAndroidTest"
 run_suite() {
   local name="$1" selection="$2" rc=0
   mkdir -p "$out/$name"
@@ -26,11 +26,11 @@ import pathlib, sys, xml.etree.ElementTree as ET
 root = pathlib.Path(sys.argv[1])
 tests = [case for p in root.rglob("TEST-*.xml") for case in ET.parse(p).getroot().iter("testcase")]
 names = {case.attrib.get("name", "") for case in tests}
-expected = {"headerScrollsAwayAndPositionSurvivesPlayerReturn", "torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks", "mediaSessionKeepsPlayingForTwoMinutesWithActivityInBackground", "anacrolixAudioViaTracker", "anacrolixMkvViaTracker", "anacrolixMp4SustainedPlayback", "rememberChoiceOnlyWhenContinuing", "preferencesPersistAndCanReset", "videoStartsBeforeCompleteAndSeeks", "audioStartsBeforeCompleteAndSeeks"}
+expected = {"headerScrollsAwayAndPositionSurvivesPlayerReturn", "torrentAlbumPlaysInBackgroundAndMediaControllerChangesTracks", "mediaSessionKeepsPlayingForTwoMinutesWithActivityInBackground", "anacrolixAudioViaTracker", "anacrolixMkvViaTracker", "anacrolixMp4SustainedPlayback", "rememberChoiceOnlyWhenContinuing", "preferencesPersistAndCanReset", "videoStartsBeforeCompleteAndSeeks", "audioStartsBeforeCompleteAndSeeks", "completedTorrentDownloadsAreSeparatedAndPlayableOffline"}
 assert expected <= names, f"Missing required methods: {expected - names}"
-assert len(tests) == 13, f"Expected exactly 13 required tests; got {len(tests)}"
+assert len(tests) == 14, f"Expected exactly 14 required tests; got {len(tests)}"
 assert not any(c.find("failure") is not None or c.find("error") is not None or c.find("skipped") is not None for c in tests), "Required test did not pass"
-print("All 13 required Android tests passed")
+print("All 14 required Android tests passed")
 PY
 {
   echo "### Torrent engine test outcomes"
