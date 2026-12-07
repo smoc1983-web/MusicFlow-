@@ -8,8 +8,22 @@ required="$class#anacrolixAudioViaTracker,$class#anacrolixMkvViaTracker,$class#a
 run_suite() {
   local name="$1" selection="$2" rc=0
   mkdir -p "$out/$name"
+  # Reports from an older execution must never satisfy the current gate.
+  rm -rf "$out/$name/xml" "$out/$name/report" app/build/outputs/androidTest-results/connected app/build/reports/androidTests/connected
   timeout 1500s gradle --no-daemon :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$selection" || rc=$?
   printf '%s\n' "$rc" > "$out/$name/exit-code.txt"
+  if [[ "$rc" != 0 ]]; then
+    {
+      echo '=== Device state after failed test run ==='
+      adb devices -l || true
+      echo '=== Host memory / disk ==='
+      free -m || true
+      df -h || true
+    } | tee "$out/$name/host-diagnostics.txt"
+    if adb get-state 2>/dev/null | grep -qx device; then
+      timeout 30s adb logcat -d -b crash > "$out/$name/device-crash.log" 2>&1 || true
+    fi
+  fi
   if [[ -d app/build/outputs/androidTest-results/connected ]]; then
     cp -a app/build/outputs/androidTest-results/connected "$out/$name/xml"
   fi

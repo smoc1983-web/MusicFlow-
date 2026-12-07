@@ -1,7 +1,9 @@
 """Static UI integration checks. Android compilation and device tests are separate."""
 from pathlib import Path
+import re
 base = Path("app/src/main/java/com/musicflow/app")
 main = (base / "MainActivity.kt").read_text(encoding="utf-8")
+nav = (base / "MusicFlowPrimaryNavigation.kt").read_text(encoding="utf-8")
 home = (base / "ZaycevHome.kt").read_text(encoding="utf-8")
 cover = (base / "CoverLookup.kt").read_text(encoding="utf-8")
 player = (base / "FullPlayerDialog.kt").read_text(encoding="utf-8")
@@ -9,8 +11,17 @@ tv = (base / "RuVideoHubTv.kt").read_text(encoding="utf-8")
 full = (base / "TvFullscreenActivity.kt").read_text(encoding="utf-8")
 mini = (base / "TvMiniPlayer.kt").read_text(encoding="utf-8")
 gradle = Path("app/build.gradle.kts").read_text(encoding="utf-8")
-assert 'listOf(0 to "Музыка", 2 to "Избранное", 6 to "Радио",' in main
-assert '5 to "История", 3 to "ТВ")' in main
+# The navigation was moved into its own composable. The old destinations
+# remain available from the section selector instead of the primary bar.
+sections = re.search(r'musicFlowPrimarySections\s*=\s*listOf\((.*?)\)', nav, re.S)
+assert sections, "Primary navigation definition missing"
+assert re.findall(r'(\d+)\s+to\s+"([^"]+)"', sections.group(1)) == [
+    ("0", "Музыка"), ("6", "Радио"), ("7", "Кино"), ("3", "ТВ"), ("9", "Торренты")
+], "Primary navigation must expose all five distinct destinations"
+assert 'listOf(2 to "Избранное", 5 to "История", 8 to "Загрузки")' in main
+assert "MusicFlowPrimaryNavigation(tab, onSelect" in main
+assert "onClick = { onSelect(id) }" in nav
+assert 'testTag("primary-navigation")' in nav
 assert 'contentDescription = "Поиск"' in main
 assert 'Text("Что послушаем?' not in home
 assert 'Text("Подборки"' in home and 'Text("Жанры")' in home
@@ -31,5 +42,9 @@ assert "onExpand: () -> Unit" in mini
 assert "1200x1200bb" in cover and "front-1200" in cover
 assert "needsUpgrade(provided)" in cover
 assert "Brush.verticalGradient" in player
-assert 'versionName = "0.7.40"' in gradle
-print("MusicFlow v0.7.12 UI and TV mini-player integration PASS")
+version = re.search(r'versionName\s*=\s*"(\d+)\.(\d+)\.(\d+)"', gradle)
+code = re.search(r'versionCode\s*=\s*(\d+)', gradle)
+assert version and code, "Missing numeric version identity"
+major, minor, patch = map(int, version.groups())
+assert int(code.group(1)) == major * 10000 + minor * 100 + patch, "Version identity mismatch"
+print(f"MusicFlow {version.group(0)}: UI and TV mini-player integration PASS")
