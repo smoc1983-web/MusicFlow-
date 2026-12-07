@@ -306,6 +306,7 @@ private fun MusicScreen(
     var showAppearanceMenu by remember { mutableStateOf(false) }
     var showAboutDialog by remember { mutableStateOf(false) }
     var showSleepTimerDialog by remember { mutableStateOf(false) }
+    var showTrackResumeDialog by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
     var problem by remember { mutableStateOf<String?>(null) }
@@ -329,6 +330,7 @@ private fun MusicScreen(
             showAppearanceMenu = false
             showAboutDialog = false
             showSleepTimerDialog = false
+            showTrackResumeDialog = false
             sectionMenu = false
             torrentWarning = false
         }
@@ -744,6 +746,10 @@ private fun MusicScreen(
                         showAppearanceMenu = false
                         showThemePicker = true
                     })
+                    DropdownMenuItem(text = { Text("Начало воспроизведения") }, onClick = {
+                        showAppearanceMenu = false
+                        showTrackResumeDialog = true
+                    })
                     DropdownMenuItem(text = { Text("Таймер сна") }, onClick = {
                         showAppearanceMenu = false
                         showSleepTimerDialog = true
@@ -1151,7 +1157,7 @@ private fun MusicScreen(
                             )
                         }
                     } else {
-                    IconButton(onClick = { player?.seekToNextMediaItem() }) {
+                    IconButton(onClick = { player?.let { TrackResumeSettings.select(context,it,it.nextMediaItemIndex) } }) {
                         Icon(
                             androidx.compose.material.icons.Icons.Filled.SkipNext,
                             contentDescription = "Следующий трек",
@@ -1252,6 +1258,7 @@ private fun MusicScreen(
     if (showAboutDialog) {
         MusicFlowAboutDialog(onDismiss = { showAboutDialog = false })
     }
+    if (showTrackResumeDialog) TrackResumeDialog(onDismiss = { showTrackResumeDialog = false })
     if (showSleepTimerDialog) {
         MusicFlowSleepTimerDialog(onDismiss = { showSleepTimerDialog = false })
     }

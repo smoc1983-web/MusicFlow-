@@ -8,7 +8,9 @@ internal object ResumePositionPolicy {
     private const val MIN_RESUME_MS = 10_000L
     private const val MAX_RESUME_MS = 24L * 60L * 60L * 1000L
 
-    fun resumePosition(id: String, positionMs: Long, durationMs: Long, wasSeekable: Boolean): Long {
+    fun resumePosition(id: String, positionMs: Long, durationMs: Long, wasSeekable: Boolean,
+        resumeEnabled: Boolean = true): Long {
+        if (!resumeEnabled) return 0L
         if (id.isBlank() || id.startsWith("radio:") || id.startsWith("ruvideo:") ||
             id.startsWith("vk:") || positionMs !in MIN_RESUME_MS..MAX_RESUME_MS) return 0L
 

@@ -76,6 +76,7 @@ internal fun TorrentCover(entry: TorrentHomeEntry?, embedded: ByteArray? = null,
 @Composable
 internal fun TorrentAudioMiniPlayer(queue: TorrentAudioQueue, onExpand: () -> Unit,
     onStop: () -> Unit, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val player = queue.player
     val metadata = rememberTorrentMetadata(player)
     var index by remember(player) { mutableIntStateOf(player.currentMediaItemIndex) }
@@ -115,7 +116,7 @@ internal fun TorrentAudioMiniPlayer(queue: TorrentAudioQueue, onExpand: () -> Un
                     player.play()
                 }
             }) { Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (playing) "Пауза торрента" else "Играть торрент") }
-            IconButton(onClick = { player.seekToNextMediaItem() }, enabled = index + 1 < queue.files.size) {
+            IconButton(onClick = { TrackResumeSettings.select(context,player,player.nextMediaItemIndex) }, enabled = index + 1 < queue.files.size) {
                 Icon(Icons.Filled.SkipNext, "Следующий торрент-трек")
             }
             IconButton(onClick = onStop) { Icon(Icons.Filled.Close, "Остановить торрент") }

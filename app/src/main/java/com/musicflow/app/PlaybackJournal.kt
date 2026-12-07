@@ -32,6 +32,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
 
     private fun seekDeferredIfPossible() {
         val request = deferredResume ?: return
+        if (!TrackResumeSettings.enabled(application)) { deferredResume = null; return }
         val currentId = player.currentMediaItem?.mediaId.orEmpty()
         if (currentId != request.id) {
             deferredResume = null
@@ -57,10 +58,11 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
     }
 
     private fun playable(uri: String, id: String): Boolean =
-        (uri.startsWith("https://") || uri.startsWith("http://") ||
+        (id.startsWith("local:") && uri.startsWith("content://") && id == "local:$uri") ||
+        ((uri.startsWith("https://") || uri.startsWith("http://") ||
             (id.startsWith("chart:") && ChartPlaylistQueue.parse(uri) != null) ||
             (id.startsWith("zaycev:") && Regex("""zaycev://track/\d{1,16}""").matches(uri))) &&
-            (isSupportedMusicId(id) || id.startsWith("radio:") || id.startsWith("ruvideo:") || id.startsWith("soak:"))
+            (isSupportedMusicId(id) || id.startsWith("radio:") || id.startsWith("ruvideo:") || id.startsWith("soak:")))
 
     internal fun resumePosition(id: String, durationMs: Long): Long {
         val key = id.take(160)
@@ -70,7 +72,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
             id,
             preferences.getLong("resume_" + key, 0L),
             length,
-            preferences.getBoolean("seekable_" + key, false)
+            preferences.getBoolean("seekable_" + key, false), TrackResumeSettings.enabled(application)
         )
     }
 
@@ -210,7 +212,10 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
         oldPosition: Player.PositionInfo,
         newPosition: Player.PositionInfo,
         reason: Int
-    ) = persist()
+    ) {
+        TrackResumeSettings.departure(application,oldPosition,newPosition,reason)
+        persist()
+    }
 
     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) = persist()
 
@@ -257,7 +262,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                 id,
                 prefs.getLong("resume_" + key, 0L),
                 length,
-                prefs.getBoolean("seekable_" + key, false)
+                prefs.getBoolean("seekable_" + key, false), TrackResumeSettings.enabled(context)
             )
         }
 

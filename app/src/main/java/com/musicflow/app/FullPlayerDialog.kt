@@ -99,6 +99,9 @@ internal fun FullPlayerDialog(
         return
     }
     val palette = LocalMusicFlowPalette.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showTrackResumeDialog by remember { mutableStateOf(false) }
+    if (showTrackResumeDialog) TrackResumeDialog(onDismiss = { showTrackResumeDialog = false })
     val isLocal = player.currentMediaItem?.mediaId?.startsWith("local:") == true
     val resolvedArtwork = if (isLocal) artwork else rememberCoverArt(artist, title, artwork).value
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
@@ -203,14 +206,14 @@ internal fun FullPlayerDialog(
         val canMove = if (direction > 0) player.hasNextMediaItem()
             else player.hasPreviousMediaItem()
         if (canMove) {
-            if (direction > 0) player.seekToNextMediaItem()
-            else player.seekToPreviousMediaItem()
+            TrackResumeSettings.select(context,player,
+                if (direction > 0) player.nextMediaItemIndex else player.previousMediaItemIndex)
             player.play()
             return
         }
         // The chart itself is a playlist. At its boundaries, never look up a
         // different album and accidentally jump outside the chart.
-        if (player.currentMediaItem?.mediaMetadata?.extras
+        if (isLocal || player.currentMediaItem?.mediaMetadata?.extras
                 ?.getBoolean(MUSIC_CHART_PLAYLIST, false) == true) {
             albumMessage = if (direction > 0) "Это последняя песня ТОПа."
             else "Это первая песня ТОПа."
@@ -381,6 +384,10 @@ internal fun FullPlayerDialog(
                                         playerActionsMenu = false
                                         page = PlayerPage.ALBUM
                                     })
+                                    DropdownMenuItem(text = { Text("Начало воспроизведения") }, onClick = {
+                                        playerActionsMenu = false
+                                        showTrackResumeDialog = true
+                                    })
                                     DropdownMenuItem(text = { Text("Очередь") }, onClick = {
                                         playerActionsMenu = false
                                         page = PlayerPage.QUEUE
@@ -505,7 +512,7 @@ internal fun FullPlayerDialog(
                                                         Color(0xFF493463) else palette.surface
                                                 )
                                                 .clickable {
-                                                    player.seekToDefaultPosition(index)
+                                                    TrackResumeSettings.select(context,player,index)
                                                     player.play()
                                                     page = PlayerPage.NOW_PLAYING
                                                 }.padding(10.dp)

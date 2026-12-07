@@ -19,6 +19,9 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -> Unit,
     onStop: () -> Unit, onDownload: ((TorrentMediaFile) -> Unit)?, modifier: Modifier = Modifier) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var showTrackResumeDialog by remember { mutableStateOf(false) }
+    if (showTrackResumeDialog) TrackResumeDialog(onDismiss = { showTrackResumeDialog = false })
     val player = queue.player
     val metadata = rememberTorrentMetadata(player)
     var index by remember(player) { mutableIntStateOf(player.currentMediaItemIndex) }
@@ -72,14 +75,15 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
                 Text(if (duration > 0) (duration/1000).toString()+" сек." else "—")
             }
             TorrentPlayerTrackControls(TorrentPlayerNavigation(index,queue.files.size,
-                if (index > 0) ({ player.seekToPreviousMediaItem() }) else null,
-                if (index + 1 < queue.files.size) ({ player.seekToNextMediaItem() }) else null,
+                if (index > 0) ({ TrackResumeSettings.select(context,player,player.previousMediaItemIndex) }) else null,
+                if (index + 1 < queue.files.size) ({ TrackResumeSettings.select(context,player,player.nextMediaItemIndex) }) else null,
                 onList, null), Modifier.fillMaxWidth())
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (onDownload != null) IconButton(onClick = { onDownload(current) }) {
                     Icon(Icons.Filled.Download,"Скачать трек")
                 }
                 TextButton(onClick = onStop) { Text("Остановить") }
+                TextButton(onClick = { showTrackResumeDialog = true }) { Text("Начало трека") }
             }
             error?.let { Text(it,color = MaterialTheme.colorScheme.error)
                 TextButton(onClick = { player.prepare(); player.play() }) { Text("Повторить") } }

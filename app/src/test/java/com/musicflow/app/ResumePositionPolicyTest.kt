@@ -4,6 +4,13 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class ResumePositionPolicyTest {
+    @Test fun startFromBeginningOverridesSavedProgressForEveryAudioSource() {
+        for (id in listOf("zaycev:3","local:content://media/external/audio/media/9","torrent:hash:2")) {
+            assertEquals(90_000L, ResumePositionPolicy.resumePosition(id,90_000L,300_000L,true,true))
+            assertEquals(0L, ResumePositionPolicy.resumePosition(id,90_000L,300_000L,true,false))
+        }
+    }
+
     @Test fun unknownDurationMayResumeWhenSourceWasSeekable() {
         assertEquals(75_000L, ResumePositionPolicy.resumePosition("mailru:9", 75_000L, 0L, true))
         assertEquals(75_000L, ResumePositionPolicy.resumePosition("zaycev:3", 75_000L, -1L, true))

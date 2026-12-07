@@ -18,6 +18,13 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.io.IOException
@@ -62,6 +69,7 @@ internal object TorrentAudioPlayback {
 @OptIn(UnstableApi::class)
 class TorrentAudioService : MediaSessionService() {
     private var mediaSession: MediaSession? = null
+    private val progressScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     override fun onCreate() {
         super.onCreate()
         val player = ExoPlayer.Builder(this)
@@ -72,6 +80,25 @@ class TorrentAudioService : MediaSessionService() {
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 setHandleAudioBecomingNoisy(true)
             }
+        player.addListener(object : Player.Listener {
+            override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
+                newPosition: Player.PositionInfo, reason: Int) {
+                TrackResumeSettings.departure(this@TorrentAudioService,oldPosition,newPosition,reason)
+                TrackResumeSettings.record(this@TorrentAudioService,player)
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                TrackResumeSettings.record(this@TorrentAudioService,player)
+            }
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                TrackResumeSettings.record(this@TorrentAudioService,player)
+            }
+        })
+        progressScope.launch {
+            while (isActive) {
+                delay(5000L)
+                TrackResumeSettings.record(this@TorrentAudioService,player)
+            }
+        }
         val activity = PendingIntent.getActivity(this, 841, torrentAudioActivityIntent(this),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         mediaSession = MediaSession.Builder(this, player)
@@ -104,7 +131,9 @@ class TorrentAudioService : MediaSessionService() {
                 TorrentAudioDataSource(applicationContext, request.catalog, file, uri, request.localOnly)
             }).createMediaSource(item)
         }
-        player.setMediaSources(sources, index, 0L)
+        TrackResumeSettings.record(this,player)
+        val id = "torrent:" + request.catalog.key + ":" + request.file.index
+        player.setMediaSources(sources, index, TrackResumeSettings.position(this,id))
         TorrentAudioPlayback.publish(TorrentAudioQueue(request.catalog, files, player))
         player.prepare()
         player.play()
@@ -112,8 +141,10 @@ class TorrentAudioService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        progressScope.cancel()
         TorrentAudioPlayback.publish(null)
         mediaSession?.let { session ->
+            TrackResumeSettings.record(this,session.player)
             removeSession(session)
             session.player.release()
             session.release()
