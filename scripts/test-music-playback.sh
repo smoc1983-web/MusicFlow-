@@ -4,8 +4,19 @@ adb install -r -t app/build/outputs/apk/debug/app-debug.apk
 adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
 report=$(mktemp)
 trap 'rm -f "$report"' EXIT
-adb shell am instrument -w -e class \
-    'com.musicflow.app.MusicSourcesEmulatorTest#searchAndPlaybackOfAllRegisteredSources' \
-    com.musicflow.preview.dev.test/androidx.test.runner.AndroidJUnitRunner > "$report"
+
+run_suite() {
+    local selection="$1" expected="$2"
+    adb shell am instrument -w -e class "com.musicflow.app.$selection" \
+        com.musicflow.preview.dev.test/androidx.test.runner.AndroidJUnitRunner > "$report"
+    if ! grep -F "OK ($expected)" "$report"; then
+        grep -E '^([0-9]+\) |Tests run:|FAILURES|INSTRUMENTATION_FAILED|Process crashed)' "$report" || true
+        return 1
+    fi
+}
+
+run_suite MusicRecoveryAndroidTest "3 tests"
+result=0
+run_suite 'MusicSourcesEmulatorTest#searchAndPlaybackOfAllRegisteredSources' "1 test" || result=$?
 adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'source=(mailru|zaycev) ' || true
-grep -E '^OK \(1 test\)' "$report"
+exit "$result"

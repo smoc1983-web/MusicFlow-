@@ -3,7 +3,7 @@ package com.musicflow.app
 import android.content.Context
 import androidx.annotation.OptIn
 import androidx.media3.common.util.UnstableApi
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CoroutineScope
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.DefaultHttpDataSource
@@ -13,7 +13,10 @@ import kotlinx.coroutines.runBlocking
 
 /** One playback resolver for the main service and independent diagnostic player. */
 @OptIn(UnstableApi::class)
-internal fun musicPlaybackSourceFactory(context: Context): DefaultMediaSourceFactory {
+internal fun musicPlaybackSourceFactory(
+    context: Context,
+    owner: CoroutineScope? = null
+): DefaultMediaSourceFactory {
     val http = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(TvPlaybackTuning.CONNECT_TIMEOUT_MS)
         .setReadTimeoutMs(TvPlaybackTuning.READ_TIMEOUT_MS)
@@ -25,8 +28,14 @@ internal fun musicPlaybackSourceFactory(context: Context): DefaultMediaSourceFac
             // deferred chart entry when Next/Previous or autoplay reaches it.
             val request = ChartPlaylistQueue.parse(spec.uri.toString())
                 ?: throw java.io.IOException("Invalid chart track")
-            val track = runBlocking(Dispatchers.IO) {
-                findRecording(request.artist, request.title, request.durationSec).firstOrNull()
+            val track = try {
+                runBlocking {
+                    resolvePlayableAlbumTrack(request.artist, request.title,
+                        AlbumAlternatives.matching(request.artist, request.title, request.durationSec),
+                        request.durationSec, owner)
+                }
+            } catch (interrupted: InterruptedException) {
+                throw java.io.InterruptedIOException("Music lookup cancelled")
             } ?: throw java.io.IOException("Unavailable chart audio")
             val chosen = android.net.Uri.parse(track.stream)
             val playbackUri = when (chosen.scheme) {

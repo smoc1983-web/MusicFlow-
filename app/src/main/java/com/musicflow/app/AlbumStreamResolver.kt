@@ -12,12 +12,14 @@ internal suspend fun resolvePlayableAlbumTrack(
     durationSec: Long = 0,
     owner: CoroutineScope? = null
 ): Track? {
-    val known = knownTracks.filter { recordingMatches(it, artist, title, durationSec) }
+    val known = knownTracks.filter {
+        !it.stream.startsWith("chart:") && recordingMatches(it, artist, title, durationSec)
+    }
     if (known.isNotEmpty()) return combineMusicTracks(emptyList(), known).first()
     if (owner == null) {
         return combineMusicTracks(emptyList(), findRecording(artist, title, durationSec)).firstOrNull()
     }
-    // The dialog owns the remaining requests. Starting playback need not await
+    // The caller owns the remaining requests. Starting playback need not await
     // the slower catalog. Late results are available to service recovery.
     val first = CompletableDeferred<Track?>()
     val job = owner.launch {
@@ -52,7 +54,7 @@ internal fun albumQueue(
         val artist = song.artist.ifBlank { album.artist }
         val seconds = song.durationMs / 1000
         val known = if (index == selectedIndex) selected else available.firstOrNull {
-            recordingMatches(it, artist, song.title, seconds)
+            !it.stream.startsWith("chart:") && recordingMatches(it, artist, song.title, seconds)
         }
         // Reuse the deferred lookup used by chart playback. No metadata previews.
         val track = known ?: Track(

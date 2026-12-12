@@ -59,7 +59,6 @@ internal class MusicPlaybackRecovery(
         }
         pendingRecoveryToken = null
         playlistGeneration++
-        startupJob?.cancel()
         startupRetried = false
         cancelRecovery()
         attempted.clear()

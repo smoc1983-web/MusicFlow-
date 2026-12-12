@@ -60,11 +60,9 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
     }
 
     private fun playable(uri: String, id: String): Boolean =
-        (id.startsWith("local:") && uri.startsWith("content://") && id == "local:$uri") ||
-        ((uri.startsWith("https://") || uri.startsWith("http://") ||
-            (id.startsWith("chart:") && ChartPlaylistQueue.parse(uri) != null) ||
-            (id.startsWith("zaycev:") && Regex("""zaycev://track/\d{1,16}""").matches(uri))) &&
-            (isSupportedMusicId(id) || id.startsWith("radio:") || id.startsWith("ruvideo:") || id.startsWith("soak:")))
+        validSavedTrack(id, uri) ||
+            ((id.startsWith("radio:") || id.startsWith("ruvideo:") || id.startsWith("soak:")) &&
+                (uri.startsWith("https://") || uri.startsWith("http://")))
 
     internal fun resumePosition(id: String, durationMs: Long): Long {
         val key = id.take(160)

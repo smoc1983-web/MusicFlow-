@@ -49,47 +49,13 @@ class PlaybackBackgroundSoakTest {
         return condition()
     }
 
-    private fun createLocalWave(): File {
-        val rate = 8000
-        val seconds = 240
-        val dataLength = rate * 2 * seconds
-        val file = File(app.cacheDir, "musicflow-background-soak.wav")
-        FileOutputStream(file).buffered().use { out ->
-            fun putInt(n: Int) {
-                out.write(n and 255)
-                out.write((n ushr 8) and 255)
-                out.write((n ushr 16) and 255)
-                out.write((n ushr 24) and 255)
-            }
-            fun putShort(n: Int) {
-                out.write(n and 255)
-                out.write((n ushr 8) and 255)
-            }
-            out.write("RIFF".toByteArray(Charsets.US_ASCII))
-            putInt(36 + dataLength)
-            out.write("WAVEfmt ".toByteArray(Charsets.US_ASCII))
-            putInt(16)
-            putShort(1) // PCM
-            putShort(1) // mono
-            putInt(rate)
-            putInt(rate * 2)
-            putShort(2)
-            putShort(16)
-            out.write("data".toByteArray(Charsets.US_ASCII))
-            putInt(dataLength)
-            val chunk = ByteArray(8_000)
-            repeat(dataLength / chunk.size) { out.write(chunk) }
-        }
-        return file
-    }
-
     @Test fun mediaSessionKeepsPlayingForTwoMinutesWithActivityInBackground() {
         MusicFlowSleepTimerStore.cancel(app)
         app.getSharedPreferences("musicflow_player_state_v1", Context.MODE_PRIVATE)
             .edit().remove("resume_" + testMediaId)
             .remove("length_" + testMediaId)
             .remove("seekable_" + testMediaId).commit()
-        val wave = createLocalWave()
+        val wave = createTestWave(app.cacheDir)
         val token = SessionToken(app, ComponentName(app, PlaybackService::class.java))
         val future = main { MediaController.Builder(app, token).buildAsync() }
         try {
@@ -141,4 +107,38 @@ class PlaybackBackgroundSoakTest {
             wave.delete()
         }
     }
+}
+
+internal fun createTestWave(directory: File): File {
+    val rate = 8000
+    val seconds = 240
+    val dataLength = rate * 2 * seconds
+    val file = File.createTempFile("musicflow-test-", ".wav", directory)
+    FileOutputStream(file).buffered().use { out ->
+        fun putInt(n: Int) {
+            out.write(n and 255)
+            out.write((n ushr 8) and 255)
+            out.write((n ushr 16) and 255)
+            out.write((n ushr 24) and 255)
+        }
+        fun putShort(n: Int) {
+            out.write(n and 255)
+            out.write((n ushr 8) and 255)
+        }
+        out.write("RIFF".toByteArray(Charsets.US_ASCII))
+        putInt(36 + dataLength)
+        out.write("WAVEfmt ".toByteArray(Charsets.US_ASCII))
+        putInt(16)
+        putShort(1) // PCM
+        putShort(1) // mono
+        putInt(rate)
+        putInt(rate * 2)
+        putShort(2)
+        putShort(16)
+        out.write("data".toByteArray(Charsets.US_ASCII))
+        putInt(dataLength)
+        val chunk = ByteArray(8_000)
+        repeat(dataLength / chunk.size) { out.write(chunk) }
+    }
+    return file
 }

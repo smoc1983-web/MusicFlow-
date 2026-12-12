@@ -42,7 +42,7 @@ class PlaybackService : MediaSessionService() {
         AppDiagnostics.info("PlaybackService", "service started")
         // HLS segments from slow IPTV providers need longer connect/read windows.
         // DefaultDataSource retains Android local/content asset support.
-        val mediaSourceFactory = musicPlaybackSourceFactory(this)
+        val mediaSourceFactory = musicPlaybackSourceFactory(this, recoveryScope)
         val pcmEq = PcmEqAudioProcessor(AudioEqSettings.load(this))
         audioEqualizer = pcmEq
         val renderers = object : DefaultRenderersFactory(this) {

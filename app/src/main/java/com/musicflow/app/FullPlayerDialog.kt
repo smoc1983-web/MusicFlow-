@@ -75,6 +75,7 @@ internal fun FullPlayerDialog(
     artist: String,
     artwork: String?,
     playing: Boolean,
+    canPause: Boolean,
     playbackStatus: String?,
     positionMs: Long,
     durationMs: Long,
@@ -227,8 +228,8 @@ internal fun FullPlayerDialog(
         // different album and accidentally jump outside the chart.
         if (isLocal || player.currentMediaItem?.mediaMetadata?.extras
                 ?.getBoolean(MUSIC_CHART_PLAYLIST, false) == true) {
-            albumMessage = if (direction > 0) "Это последняя песня ТОПа."
-            else "Это первая песня ТОПа."
+            albumMessage = if (direction > 0) "Это последняя композиция очереди."
+            else "Это первая композиция очереди."
             return
         }
         // Single-track queues, including recommendations and album selections,
@@ -637,7 +638,7 @@ internal fun FullPlayerDialog(
                         ) {
                             FilledIconButton(
                                 onClick = {
-                                    if (player.playWhenReady && (player.playerError == null || MusicPlaybackRecovery.message.value != null)) player.pause()
+                                    if (canPause) player.pause()
                                     else {
                                         if (player.playbackState == Player.STATE_IDLE ||
                                             player.playbackState == Player.STATE_ENDED ||
@@ -652,8 +653,8 @@ internal fun FullPlayerDialog(
                                 )
                             ) {
                                 Icon(
-                                    if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                                    if (playing) "Пауза" else "Воспроизвести",
+                                    if (canPause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                                    if (canPause) "Пауза" else "Воспроизвести",
                                     modifier = Modifier.size(32.dp)
                                 )
                             }
@@ -727,7 +728,7 @@ internal fun FullPlayerDialog(
                             }
                             FilledIconButton(
                                 onClick = {
-                                    if (player.playWhenReady && (player.playerError == null || MusicPlaybackRecovery.message.value != null)) player.pause()
+                                    if (canPause) player.pause()
                                     else {
                                         if (player.playbackState == Player.STATE_IDLE ||
                                             player.playerError != null) player.prepare()
@@ -740,9 +741,9 @@ internal fun FullPlayerDialog(
                                     contentColor = Color(0xFF170E25)
                                 )
                             ) {
-                                Icon(if (playing) Icons.Filled.Pause
+                                Icon(if (canPause) Icons.Filled.Pause
                                     else Icons.Filled.PlayArrow,
-                                    if (playing) "Пауза" else "Воспроизвести",
+                                    if (canPause) "Пауза" else "Воспроизвести",
                                     modifier = Modifier.size(30.dp))
                             }
                             IconButton(onClick = {

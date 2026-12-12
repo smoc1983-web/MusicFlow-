@@ -314,6 +314,7 @@ private fun MusicScreen(
     var expandedPlayer by remember { mutableStateOf(false) }
     var queueCatalog by remember { mutableStateOf<List<Track>>(emptyList()) }
     val recoveryMessage by MusicPlaybackRecovery.message.collectAsState()
+    var canPause by remember { mutableStateOf(false) }
     var playerStatus by remember { mutableStateOf<String?>(null) }
     val playbackStatus = recoveryMessage ?: playerStatus
     var playing by remember { mutableStateOf(false) }
@@ -444,12 +445,32 @@ private fun MusicScreen(
         trackArtist = item?.mediaMetadata?.artist?.toString().orEmpty()
     }
 
+    fun syncPlaybackState(active: androidx.media3.common.Player) {
+        playing = active.isPlaying
+        canPause = active.playWhenReady && active.playbackState != androidx.media3.common.Player.STATE_ENDED &&
+            (active.playerError == null || MusicPlaybackRecovery.message.value != null)
+        playerStatus = when {
+            active.playerError != null -> "Поток недоступен"
+            active.playbackState == androidx.media3.common.Player.STATE_ENDED -> "Воспроизведение завершено"
+            !active.playWhenReady -> "На паузе"
+            active.playbackState == androidx.media3.common.Player.STATE_BUFFERING -> "Подключение…"
+            active.isPlaying -> "Сейчас играет"
+            else -> null
+        }
+    }
+
+    LaunchedEffect(player, recoveryMessage) {
+        player?.let { syncPlaybackState(it) }
+    }
     DisposableEffect(player) {
         val active = player
         if (active == null) {
             onDispose { }
         } else {
             val listener = object : androidx.media3.common.Player.Listener {
+                override fun onEvents(player: androidx.media3.common.Player, events: androidx.media3.common.Player.Events) {
+                    syncPlaybackState(player)
+                }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                     updateActiveMedia(mediaItem)
                 }
@@ -493,20 +514,7 @@ private fun MusicScreen(
 
     LaunchedEffect(player) {
         while (player != null) {
-            playing = player.isPlaying
-            playerStatus = when {
-                player.playerError != null -> "Поток недоступен"
-                player.playbackState == androidx.media3.common.Player.STATE_BUFFERING -> "Подключение…"
-                player.isPlaying -> "Сейчас играет"
-                player.playbackState == androidx.media3.common.Player.STATE_ENDED -> "Воспроизведение завершено"
-                !player.playWhenReady -> "На паузе"
-                else -> null
-            }
-            currentMediaId = player.currentMediaItem?.mediaId.orEmpty()
-            currentArtwork = player.currentMediaItem?.mediaMetadata?.artworkUri?.toString()
             radioShuffleEnabled = player.shuffleModeEnabled
-            trackTitle = player.currentMediaItem?.mediaMetadata?.title?.toString() ?: ""
-            trackArtist = player.currentMediaItem?.mediaMetadata?.artist?.toString() ?: ""
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             delay(650)
@@ -1122,7 +1130,7 @@ private fun MusicScreen(
                         }
                     }
                     IconButton(onClick = {
-                        if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) player.pause()
+                        if (canPause) player?.pause()
                         else {
                             if (player?.playerError != null ||
                                 player?.playbackState == androidx.media3.common.Player.STATE_IDLE)
@@ -1131,9 +1139,9 @@ private fun MusicScreen(
                         }
                     }) {
                         Icon(
-                            if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) androidx.compose.material.icons.Icons.Filled.Pause
+                            if (canPause) androidx.compose.material.icons.Icons.Filled.Pause
                             else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                            contentDescription = if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) "Пауза" else "Воспроизвести",
+                            contentDescription = if (canPause) "Пауза" else "Воспроизвести",
                             tint = palette.foreground
                         )
                     }
@@ -1314,6 +1322,7 @@ private fun MusicScreen(
             artist = trackArtist,
             artwork = currentArtwork,
             playing = playing,
+            canPause = canPause,
             playbackStatus = playbackStatus,
             positionMs = positionMs,
             durationMs = durationMs,
