@@ -189,7 +189,7 @@ jobs:
           avd-name: musicflow-album
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           emulator-boot-timeout: 600
           # Keep the same logical phone viewport with fewer pixels for software rendering.
           script: |
@@ -221,7 +221,7 @@ jobs:
           avd-name: musicflow-ui
           force-avd-creation: true
           disable-animations: true
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           emulator-boot-timeout: 600
           # Keep the same logical phone viewport with fewer pixels for software rendering.
           script: |
