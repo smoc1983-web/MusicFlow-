@@ -58,7 +58,7 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
     }
     val all = remember(entries,temporary) { LocalMediaPolicy.merge(entries+temporary) }
     val shown = remember(all,kind,filter,query) { LocalMediaPolicy.visible(all,kind,filter,query) }
-    val groups = shown.groupBy { LocalMediaPolicy.group(it,filter) }
+    val groups = remember(shown, filter) { shown.groupBy { LocalMediaPolicy.group(it,filter) } }
     val granted = LocalMediaLibrary.hasPermission(context,kind)
     LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(bottom = 8.dp)) {
@@ -87,7 +87,11 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
             if (!busy && shown.isEmpty()) Text("Файлы не найдены. Разрешите доступ или выберите файлы вручную.")
         }
         groups.forEach { (group,rows) ->
-            if (group.isNotBlank()) item(key="group:$group") { Text(group,style=MaterialTheme.typography.titleMedium) }
+            if (group.isNotBlank()) item(key="group:$group") {
+                val label = if (filter == LocalMediaFilter.ALBUMS)
+                    LocalMediaPolicy.albumLabel(rows.first()) else group
+                Text(label, style = MaterialTheme.typography.titleMedium)
+            }
             items(rows,key={it.key}) { entry ->
                 ListItem(headlineContent={ Text(entry.name) },
                     supportingContent={ Text(listOf(entry.artist,entry.album,entry.folder,

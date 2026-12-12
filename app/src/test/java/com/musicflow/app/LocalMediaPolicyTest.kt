@@ -2,6 +2,14 @@ package com.musicflow.app
 import org.junit.Assert.*
 import org.junit.Test
 class LocalMediaPolicyTest {
+    @Test fun sameAlbumNameFromDifferentArtistsStaysSeparate() {
+        val first = LocalMediaEntry("1", "content://media/1", "One", LocalMediaKind.AUDIO,
+            artist = "Queen", album = "Greatest Hits")
+        val second = first.copy(key = "2", artist = "ABBA")
+        assertNotEquals(LocalMediaPolicy.group(first, LocalMediaFilter.ALBUMS),
+            LocalMediaPolicy.group(second, LocalMediaFilter.ALBUMS))
+    }
+
     @Test fun typesAreSeparated() {
         assertEquals(LocalMediaKind.AUDIO,LocalMediaPolicy.kind("Song.FLAC","application/octet-stream"))
         assertEquals(LocalMediaKind.VIDEO,LocalMediaPolicy.kind("movie.mkv","application/x-matroska"))

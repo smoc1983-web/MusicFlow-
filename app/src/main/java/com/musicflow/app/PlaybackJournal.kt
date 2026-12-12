@@ -23,6 +23,8 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
         .getSharedPreferences("musicflow_player_state_v1", Context.MODE_PRIVATE)
     private val listened = ListeningProgressTracker()
     private var queueDirty = true
+    private var savedRange = IntRange.EMPTY
+    private var savedIndices = emptyList<Int>()
     private data class DeferredResume(
         val id: String,
         val positionMs: Long,
@@ -79,7 +81,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
     fun restore() {
         runCatching {
             val array = JSONArray(preferences.getString("queue", "[]"))
-            val queue = (0 until minOf(array.length(), 120)).mapNotNull { index ->
+            val queue = (0 until minOf(array.length(), QUEUE_SNAPSHOT_SIZE)).mapNotNull { index ->
                 val obj = array.optJSONObject(index) ?: return@mapNotNull null
                 val id = obj.optString("id")
                 val uri = obj.optString("uri")
@@ -99,7 +101,7 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                         .setArtist(obj.optString("artist").take(180))
                         .setAlbumTitle(obj.optString("album").takeIf { it.isNotBlank() })
                         .setArtworkUri(obj.optString("artwork")
-                            .takeIf { it.startsWith("https://") }?.let(Uri::parse))
+                            .takeIf { it.startsWith("https://") || (id.startsWith("local:") && it.startsWith("content://")) }?.let(Uri::parse))
                         .setExtras(extra)
                         .build())
                     .build()
@@ -109,7 +111,8 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                 ?: Player.REPEAT_MODE_OFF
             player.shuffleModeEnabled = preferences.getBoolean("shuffle", false)
             if (queue.isNotEmpty()) {
-                val selected = preferences.getInt("index", 0).coerceIn(0, queue.lastIndex)
+                val selected = restoredQueueIndex(queue.map { it.mediaId },
+                    preferences.getString("selectedId", null), preferences.getInt("index", 0))
                 val id = queue[selected].mediaId
                 val position = resumePosition(
                     id, queue[selected].mediaMetadata.extras?.getLong(MUSIC_DURATION_SECONDS, 0L)?.times(1000L) ?: 0L
@@ -150,13 +153,17 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
             }
 
             val editor = preferences.edit()
-            if (queueDirty) {
+            val selectedIndex = player.currentMediaItemIndex.coerceAtLeast(0)
+            if (queueDirty || (current != null && selectedIndex !in savedRange)) {
                 val queue = JSONArray()
-                for (index in 0 until minOf(player.mediaItemCount, 120)) {
+                val range = queueSnapshotRange(player.mediaItemCount, selectedIndex)
+                val indices = mutableListOf<Int>()
+                for (index in range) {
                     val item = player.getMediaItemAt(index)
                     val id = item.mediaId
                     val uri = item.localConfiguration?.uri?.toString().orEmpty()
                     if (!playable(uri, id)) continue
+                    indices.add(index)
                     val extras = item.mediaMetadata.extras
                     queue.put(JSONObject().apply {
                         put("id", id)
@@ -173,10 +180,13 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                     })
                 }
                 editor.putString("queue", queue.toString())
+                savedRange = range
+                savedIndices = indices
                 queueDirty = false
             }
 
-            editor.putInt("index", player.currentMediaItemIndex.coerceAtLeast(0))
+            editor.putInt("index", savedIndices.indexOf(selectedIndex).coerceAtLeast(0))
+                .putString("selectedId", current?.mediaId)
                 .putBoolean("shuffle", player.shuffleModeEnabled)
                 .putInt("repeat", player.repeatMode)
 
@@ -274,8 +284,8 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                 val item = arr.optJSONObject(index) ?: return@mapNotNull null
                 val id = item.optString("id")
                 val uri = item.optString("uri")
-                if ((!isSupportedMusicId(id) && !id.startsWith("radio:")) || !(uri.startsWith("https://") ||
-                        uri.startsWith("http://") || uri.startsWith("zaycev://track/"))) return@mapNotNull null
+                val radio = id.startsWith("radio:") && (uri.startsWith("https://") || uri.startsWith("http://"))
+                if (!radio && !validSavedTrack(id, uri)) return@mapNotNull null
                 Track(
                     id = id,
                     title = item.optString("title"),

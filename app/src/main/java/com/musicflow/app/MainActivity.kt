@@ -228,29 +228,22 @@ class MainActivity : ComponentActivity() {
             val obj = array.optJSONObject(index) ?: return@mapNotNull null
             val id = obj.optString("id")
             val stream = obj.optString("stream")
-            if (id.isBlank() || id.startsWith("archive:") ||
-                stream.contains("api.audius.co", ignoreCase = true) ||
-                stream.contains("discoveryprovider.audius.co", ignoreCase = true) ||
-                !(stream.startsWith("https://") ||
-                    (id.startsWith("zaycev:") &&
-                        Regex("zaycev://track/[0-9]{1,16}").matches(stream)))) null
-            else {
-                // Keep a favorite only when a usable non-retired stream exists.
-                val alternatives = decodeStreams(obj.optString("alternatives"))
-                val retired = !isSupportedMusicId(id)
-                val fallback = if (retired) alternatives.firstOrNull() else null
-                if (retired && fallback == null) null
-                else Track(
-                    fallback?.id ?: id,
-                    obj.optString("title"),
-                    obj.optString("artist"),
-                    obj.optString("artwork").takeIf { it.startsWith("https://") },
-                    fallback?.uri ?: stream,
-                    obj.optLong("durationSec"),
-                    obj.optString("collectionTitle").takeIf { it.isNotBlank() },
-                    if (retired) alternatives.drop(1) else alternatives
-                )
-            }
+            if (id.isBlank() || id.startsWith("archive:")) return@mapNotNull null
+            val alternatives = decodeStreams(obj.optString("alternatives"))
+            val fallback = if (validSavedTrack(id, stream)) null
+                else alternatives.firstOrNull() ?: return@mapNotNull null
+            Track(
+                fallback?.id ?: id,
+                obj.optString("title"),
+                obj.optString("artist"),
+                obj.optString("artwork").takeIf {
+                    it.startsWith("https://") || (id.startsWith("local:") && it.startsWith("content://"))
+                },
+                fallback?.uri ?: stream,
+                obj.optLong("durationSec"),
+                obj.optString("collectionTitle").takeIf { it.isNotBlank() },
+                if (fallback != null) alternatives.drop(1) else alternatives
+            )
         }
     }.getOrDefault(emptyList())
 

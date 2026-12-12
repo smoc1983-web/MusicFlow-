@@ -8,7 +8,7 @@ internal data class LocalMediaEntry(
     val key: String, val uri: String, val name: String, val kind: LocalMediaKind,
     val folder: String = "", val artist: String = "", val album: String = "",
     val durationMs: Long = 0, val bytes: Long = 0, val downloaded: Boolean = false,
-    val artwork: String? = null
+    val artwork: String? = null, val albumKey: String? = null
 ) {
     fun track(): Track {
         require(kind == LocalMediaKind.AUDIO && uri.startsWith("content://"))
@@ -49,8 +49,13 @@ internal object LocalMediaPolicy {
         it.kind == kind && (filter != LocalMediaFilter.DOWNLOADS || it.downloaded) &&
             listOf(it.name,it.artist,it.album,it.folder).any { value -> value.contains(query.trim(), true) }
     }
+    fun albumLabel(entry: LocalMediaEntry): String {
+        val album = entry.album.ifBlank { entry.folder.trimEnd('/').substringAfterLast('/') }
+            .ifBlank { "Без альбома" }
+        return if (entry.artist.isBlank()) album else "$album · ${entry.artist}"
+    }
     fun group(entry: LocalMediaEntry, filter: LocalMediaFilter): String = when (filter) {
-        LocalMediaFilter.ALBUMS -> entry.album.ifBlank { entry.folder.substringAfterLast('/') }.ifBlank { "Без альбома" }
+        LocalMediaFilter.ALBUMS -> entry.albumKey ?: albumLabel(entry)
         LocalMediaFilter.ARTISTS -> entry.artist.ifBlank { "Неизвестный исполнитель" }
         LocalMediaFilter.FOLDERS -> entry.folder.ifBlank { "Выбранные файлы" }
         else -> ""

@@ -68,7 +68,8 @@ internal object LocalMediaLibrary {
                     add(LocalMediaEntry("$vol:$id",uri.toString(),name,kind,folder,
                         c.str("artist").takeUnless { it == "<unknown>" }.orEmpty(),
                         c.str("album").takeUnless { it == "<unknown>" }.orEmpty(),
-                        c.num("duration"),c.num("_size"),LocalMediaPolicy.downloaded(folder),cover))
+                        c.num("duration"),c.num("_size"),LocalMediaPolicy.downloaded(folder),cover,
+                        albumKey = if (albumId > 0) "album:$vol:$albumId" else null))
                 }
             }
         }.orEmpty()
