@@ -1,0 +1,86 @@
+name: Publish MusicFlow 0.7.91 original-signed official
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/publish-v0791-original-signed.yml'
+  workflow_dispatch:
+permissions:
+  contents: write
+  actions: read
+concurrency:
+  group: official-musicflow-v0791-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: bc735ac3715a0328933778a777d731005ce4f374
+      SOURCE_RUN: '48943543353'
+      SOURCE_ARTIFACT: MusicFlow-0.7.91-official-preflight
+      UNSIGNED_SHA: 05301f390f237dffd5b010dc40d67918b70c63166073be700173c23e21008250
+      PATCH_SHA: 3f3c5dbad3fd9bc0f07de4bb5b6cfc19f79ad911f282f86b5a02c8acbcaa0b9f
+      SIGNED_SHA: dbe8d0573ca6052b22fa9335c0a67dc6f54e5b55303c4f2e236223b039d9c238
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify source and successful official preflight
+        shell: bash
+        run: |
+          set -euo pipefail
+          git diff --exit-code "$SOURCE_SHA" HEAD -- app/ build.gradle.kts settings.gradle.kts gradle.properties scripts/ torrent-engine/ .github/workflows/release-signed-musicflow.yml
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .conclusion)" = success
+          test "$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" --jq .head_sha)" = "$SOURCE_SHA"
+          if gh release view v0.7.91 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then echo "Release exists; refusal to overwrite"; exit 1; fi
+          mkdir -p "$RUNNER_TEMP/unsigned" out
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16603454805" | jq -e --arg name "$SOURCE_ARTIFACT" '.name == $name and .workflow_run.id == 48943543353 and .expired == false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16603454805/zip" > "$RUNNER_TEMP/preflight.zip"
+          echo "745ece8b1b75918f9c04a337a0a3897f85c69d1ba524cefaa6da6a2f0a6b4836  $RUNNER_TEMP/preflight.zip" | sha256sum -c -
+          unzip -q "$RUNNER_TEMP/preflight.zip" build/outputs/apk/release/app-release-unsigned.apk build/official-sources/MusicFlow-third-party-sources.zip -d "$RUNNER_TEMP/unsigned"
+          echo "$UNSIGNED_SHA  $RUNNER_TEMP/unsigned/build/outputs/apk/release/app-release-unsigned.apk" | sha256sum -c -
+      - name: Reconstruct original-signed APK and verify byte digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          command -v zstd || { sudo apt-get update -qq && sudo apt-get install -y zstd; }
+          base64 -d .github/release-assets/v0791/signed-delta.b64 > "$RUNNER_TEMP/delta.zst"
+          echo "$PATCH_SHA  $RUNNER_TEMP/delta.zst" | sha256sum -c -
+          zstd -q -d --long=28 --patch-from="$RUNNER_TEMP/unsigned/build/outputs/apk/release/app-release-unsigned.apk" "$RUNNER_TEMP/delta.zst" -o out/MusicFlow_0.7.91.apk
+          echo "$SIGNED_SHA  out/MusicFlow_0.7.91.apk" | sha256sum -c -
+      - name: Verify original certificate, v2/v3, alignment and official identity
+        shell: bash
+        run: |
+          set -euo pipefail
+          yes | sdkmanager "build-tools;36.0.0" >/dev/null || test -x "$ANDROID_HOME/build-tools/36.0.0/apksigner"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          apk=out/MusicFlow_0.7.91.apk
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/apksigner" verify --verbose --print-certs --min-sdk-version 26 "$apk" > "$RUNNER_TEMP/cert.txt"
+          cat "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v2 scheme (APK Signature Scheme v2): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Verified using v3 scheme (APK Signature Scheme v3): true' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Number of signers: 1' "$RUNNER_TEMP/cert.txt"
+          grep -Fx 'Signer #1 certificate SHA-256 digest: c461ee635d5b295ef6c765e1ae533d0079dc6e53cb2632a11a1b445773752410' "$RUNNER_TEMP/cert.txt"
+          "$tools/aapt" dump badging "$apk" | grep -F "name='com.musicflow.preview' versionCode='791' versionName='0.7.91'"
+          test "$(stat -c %s "$apk")" = 36421169
+          "$tools/aapt" dump badging "$apk" > "$RUNNER_TEMP/badging.txt"
+          grep -Fx "native-code: 'arm64-v8a'" "$RUNNER_TEMP/badging.txt"
+          if grep -F application-debuggable "$RUNNER_TEMP/badging.txt"; then exit 1; fi
+          sources="$RUNNER_TEMP/unsigned/build/official-sources/MusicFlow-third-party-sources.zip"
+          unzip -tq "$sources"
+          cp "$sources" out/MusicFlow_0.7.91-third-party-sources.zip
+          (cd out && sha256sum *.apk *.zip > SHA256SUMS.txt)
+      - name: Publish new official release and verify uploaded digest
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view v0.7.91 -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = v0.7.90
+          test -z "$(git ls-remote origin refs/tags/v0.7.91)"
+          gh release create v0.7.91 out/MusicFlow_0.7.91.apk out/MusicFlow_0.7.91-third-party-sources.zip out/SHA256SUMS.txt -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --latest --title "MusicFlow 0.7.91" --notes "Исправлены повторный запуск после зависания, переключение источника при сбое, воспроизведение треков из альбома и восстановление очереди. Улучшены сохранение избранного и группировка локальных альбомов. Официальное обновление для ARM64. Проверены 251 модульный тест, 4 музыкальных и 14 дополнительных сценариев Android. Исходники сторонних компонентов приложены."
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/v0.7.91" > "$RUNNER_TEMP/release.json"
+          jq -e --arg digest "sha256:$SIGNED_SHA" '.draft == false and .prerelease == false and any(.assets[]; .name == "MusicFlow_0.7.91.apk" and .digest == $digest)' "$RUNNER_TEMP/release.json"
