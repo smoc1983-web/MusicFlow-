@@ -182,6 +182,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
+          emulator-build: 15507667  # Stable 36.6.11. Recheck before upgrading beyond 37.3.10.
           target: default
           arch: x86_64
           profile: pixel_6
@@ -199,6 +200,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
+          emulator-build: 15507667  # Stable 36.6.11. Recheck before upgrading beyond 37.3.10.
           target: google_apis
           arch: x86_64
           profile: pixel_6
@@ -212,6 +214,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
+          emulator-build: 15507667  # Stable 36.6.11. Recheck before upgrading beyond 37.3.10.
           target: default
           arch: x86_64
           profile: pixel_6
@@ -225,6 +228,13 @@ jobs:
             adb shell wm size 720x1600
             adb shell wm density 280
             bash scripts/test-torrent-engine-android.sh ui
+      - name: Diagnose runner resource exhaustion and emulator exits
+        if: failure()
+        run: |
+          if test -r /sys/fs/cgroup/memory.events; then
+            cat /sys/fs/cgroup/memory.events
+          fi
+          sudo dmesg | grep -Ei 'qemu-system.*(segfault|trap)|out of memory: killed process .*qemu-system' | tail -10 || true
       - name: Verify all 14 required Android methods across independent reports
         run: |
           set -euo pipefail
