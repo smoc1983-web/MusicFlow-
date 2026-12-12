@@ -305,12 +305,19 @@ class TorrentPlaybackAndroidTest {
             val returnIntent = main { controller.sessionActivity }
             assertNotNull(returnIntent)
             returnIntent!!.send()
-            assertTrue("Torrent mini-player must be reachable after media session return",
-                device.wait(androidx.test.uiautomator.Until.hasObject(
-                    androidx.test.uiautomator.By.desc("Открыть торрент-плеер")), 20000))
+            // The first window after wake-up can still be the launcher. Wait for
+            // MusicFlow to regain focus before querying the Compose accessibility tree.
+            val expand = androidx.test.uiautomator.By.desc("Открыть торрент-плеер")
+            waitFor("Torrent mini-player must be reachable after media session return", 20000) {
+                val focused = main { activity.hasWindowFocus() }
+                if (focused && android.os.Build.VERSION.SDK_INT >= 35) {
+                    instrumentation.uiAutomation.clearCache()
+                }
+                focused && device.hasObject(expand)
+            }
             assertTrue("Embedded cover must be visible in mini player", device.wait(
                 androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.descContains("Обложка торрента")), 15000))
-            device.findObject(androidx.test.uiautomator.By.desc("Открыть торрент-плеер")).click()
+            device.findObject(expand).click()
             assertTrue("Full torrent player must open", device.wait(
                 androidx.test.uiautomator.Until.hasObject(androidx.test.uiautomator.By.text("Музыка · Anacrolix")), 10000))
             assertTrue("Embedded cover must be visible in expanded player", device.wait(
