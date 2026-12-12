@@ -23,14 +23,14 @@ internal class MusicPlaybackRecovery(
     private val scope: CoroutineScope
 ) : Player.Listener {
     companion object {
-        private val status = MutableStateFlow<String?>(null)
-        val message = status.asStateFlow()
+        private val recoveryStatus = MutableStateFlow<String?>(null)
+        val message = recoveryStatus.asStateFlow()
     }
 
     fun cancelRecovery() {
         pending?.cancel()
         startupJob?.cancel()
-        status.value = null
+        recoveryStatus.value = null
     }
 
     private val attempted = mutableSetOf<String>()
@@ -69,7 +69,7 @@ internal class MusicPlaybackRecovery(
 
     override fun onPlaybackStateChanged(playbackState: Int) {
         if (playbackState == Player.STATE_READY || playbackState == Player.STATE_ENDED) {
-            status.value = null
+            recoveryStatus.value = null
         }
         if (playbackState != Player.STATE_BUFFERING) {
             startupJob?.cancel()
@@ -108,7 +108,7 @@ internal class MusicPlaybackRecovery(
             AppDiagnostics.warning("Recovery", "music startup buffering; one automatic retry")
             // prepare() only opens a new loader from IDLE. stop() retains the
             // queue, play intent and position, unlike resetting the media items.
-            status.value = "Повторное подключение…"
+            recoveryStatus.value = "Повторное подключение…"
             player.stop()
             player.prepare()
         }
@@ -148,11 +148,11 @@ internal class MusicPlaybackRecovery(
             "source=${active.source} code=${error.errorCodeName} http=${status ?: 0}")
         attempted.add(active.uri)
         pending?.cancel()
-        status.value = "Поиск доступного потока…"
+        recoveryStatus.value = "Поиск доступного потока…"
         pending = scope.launch {
             if (!retriedCurrent && (temporary || refreshZaycev)) {
                 retriedCurrent = true
-                status.value = "Повторное подключение…"
+                recoveryStatus.value = "Повторное подключение…"
                 delay(850)
                 if (!stillCurrent()) return@launch
                 if (refreshZaycev) ZaycevStreamResolver.invalidate(uri)
@@ -180,7 +180,7 @@ internal class MusicPlaybackRecovery(
             }
             if (!stillCurrent()) return@launch
             if (candidate == null || attempted.size >= 6) {
-                status.value = null
+                recoveryStatus.value = null
                 AppDiagnostics.warning("Recovery", "no matching playable stream remains")
                 // An unavailable item must not stop the entire Zaycev collection.
                 // Keep this limited to an actual next item: never wrap endlessly.
@@ -207,7 +207,7 @@ internal class MusicPlaybackRecovery(
                     putString(MUSIC_SOURCE, selected.source)
                     putInt(recoveryTokenKey, transitionToken)
                 }).build()).build()
-            status.value = "Смена источника…"
+            recoveryStatus.value = "Смена источника…"
             pendingRecoveryToken = transitionToken
             retriedCurrent = false
             try {
@@ -217,7 +217,7 @@ internal class MusicPlaybackRecovery(
                 AppDiagnostics.info("Recovery", "switched source=${selected.source}")
             } catch (failure: Exception) {
                 pendingRecoveryToken = null
-                status.value = null
+                recoveryStatus.value = null
                 AppDiagnostics.failure("Recovery", "fallback playlist update", failure)
             }
         }

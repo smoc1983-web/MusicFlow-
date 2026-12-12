@@ -107,6 +107,15 @@ jobs:
           gradle-version: '8.13'
       - name: Kotlin regression and debug APK
         run: gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+      - name: Summarize Kotlin test results
+        run: |
+          python3 - <<'PY'
+          import pathlib, xml.etree.ElementTree as ET
+          files = pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")
+          cases = [case for path in files for case in ET.parse(path).iter("testcase")]
+          assert cases and all(case.find("error") is None and case.find("failure") is None for case in cases)
+          print("JUnit cases", len(cases), "skipped", sum(case.find("skipped") is not None for case in cases))
+          PY
       - name: Verify debug identity and native ABIs
         shell: bash
         run: |
