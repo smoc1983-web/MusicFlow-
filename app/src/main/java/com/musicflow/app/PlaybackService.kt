@@ -33,6 +33,7 @@ class PlaybackService : MediaSessionService() {
     private var audioEqualizer: PcmEqAudioProcessor? = null
     private var eqPreferences: SharedPreferences? = null
     private var eqPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
+    private var musicRecovery: MusicPlaybackRecovery? = null
     private var journal: PlaybackJournal? = null
 
     override fun onCreate() {
@@ -125,14 +126,14 @@ class PlaybackService : MediaSessionService() {
                 delay(1_000L)
             }
         }
-        player.addListener(MusicPlaybackRecovery(player, recoveryScope))
+        val recovery = MusicPlaybackRecovery(player, recoveryScope)
+        musicRecovery = recovery
+        player.addListener(recovery)
         // Live TV needs its own bounded recovery; audio/music rules are unrelated.
         player.addListener(TvStreamRecovery(player, recoveryScope))
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
-                val kind = player.currentMediaItem?.mediaId?.substringBefore(':')
-                    ?: player.currentMediaItem?.mediaMetadata?.extras?.getString(MUSIC_SOURCE)
-                    ?: "other"
+                val kind = player.currentMediaItem?.let(::playbackSource) ?: "other"
                 val http = generateSequence<Throwable>(error) { it.cause }
                     .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>()
                     .firstOrNull()?.responseCode
@@ -142,7 +143,7 @@ class PlaybackService : MediaSessionService() {
                 )
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                val kind = mediaItem?.mediaId.orEmpty().substringBefore(":").take(24)
+                val kind = mediaItem?.let(::playbackSource) ?: "other"
                 AppDiagnostics.info("Playback", "media item changed; source=" + kind +
                     "; reason=" + reason)
             }
@@ -160,11 +161,22 @@ class PlaybackService : MediaSessionService() {
         session = MediaSession.Builder(this, player).build()
     }
 
+    private fun playbackSource(item: MediaItem): String {
+        val source = item.mediaMetadata.extras?.getString(MUSIC_SOURCE)
+            ?: item.mediaId.substringBefore(':')
+        return when (source) {
+            "zaycev", "mailru", "chart", "local", "radio", "ruvideo" -> source
+            else -> "other"
+        }
+    }
+
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
         journal?.persist()
         journal = null
+        musicRecovery?.cancelRecovery()
+        musicRecovery = null
         recoveryScope.cancel()
         eqPreferenceListener?.let { eqPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
         eqPreferenceListener = null

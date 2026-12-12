@@ -28,3 +28,21 @@ class SavedMusicTest {
         assertTrue(validSavedTrack("mailru:1", "zaycev://track/123"))
     }
 }
+
+class AlbumQueueTest {
+    @Test fun preservesOrderAndDurationAndRejectsWrongRecording() {
+        val songs = listOf("Первый", "Второй", "Третий").mapIndexed { i, title ->
+            AlbumSong(i + 1, title, "Группа", 180_000L)
+        }
+        val album = AlbumListing("Диск", "Группа", "itunes:1234", songs)
+        val selected = Track("zaycev:123", "Второй", "Группа", null, "zaycev://track/123", 180L)
+        val wrong = selected.copy(title = "Первый", artist = "Другая группа")
+        val queue = albumQueue(album, 1, selected, listOf(wrong))
+        assertEquals(1, queue.selectedIndex)
+        assertEquals(songs.map { it.title }, queue.tracks.map { it.title })
+        assertEquals(selected.stream, queue.tracks[1].stream)
+        assertEquals(ChartPlaylistQueue.Lookup("Группа", "Первый", 180L),
+            ChartPlaylistQueue.parse(queue.tracks.first().stream))
+        assertEquals("Диск", queue.tracks.last().collectionTitle)
+    }
+}

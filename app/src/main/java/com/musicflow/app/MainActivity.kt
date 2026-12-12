@@ -313,7 +313,9 @@ private fun MusicScreen(
     var problem by remember { mutableStateOf<String?>(null) }
     var expandedPlayer by remember { mutableStateOf(false) }
     var queueCatalog by remember { mutableStateOf<List<Track>>(emptyList()) }
-    var playbackStatus by remember { mutableStateOf<String?>(null) }
+    val recoveryMessage by MusicPlaybackRecovery.message.collectAsState()
+    var playerStatus by remember { mutableStateOf<String?>(null) }
+    val playbackStatus = recoveryMessage ?: playerStatus
     var playing by remember { mutableStateOf(false) }
     var currentArtwork by remember { mutableStateOf<String?>(null) }
     var radioShuffleEnabled by remember { mutableStateOf(false) }
@@ -341,14 +343,13 @@ private fun MusicScreen(
         val requested = query.trim()
         searchJob?.cancel()
         // Reset the next LazyColumn measurement, not only the old list layout.
-        resultListState.requestScrollToItem(0)
+        if (tab == 1) resultListState.requestScrollToItem(0)
         tracks = emptyList()
         appliedSearch = requested
         problem = null
         busy = requested.isNotEmpty()
         if (!busy) return
         searchJob = scope.launch {
-            if (tab == 1) resultListState.scrollToItem(0)
             var failures = 0
             AppDiagnostics.info("Search", "request started")
             searchMusic(requested) { source, found, error ->
@@ -356,9 +357,6 @@ private fun MusicScreen(
                     failures++
                     AppDiagnostics.failure("Search", "source=$source", error)
                 } else {
-                    // Results arrive independently from different providers and
-                    // can insert new album groups above the first visible item.
-                    resultListState.requestScrollToItem(0)
                     tracks = combineMusicTracks(tracks, found.orEmpty())
                     AppDiagnostics.info("Search", "source=$source matches=" + found.orEmpty().size)
                 }
@@ -372,7 +370,6 @@ private fun MusicScreen(
                 val batch = tracks
                 try {
                     val enriched = AlbumCatalog.enrichTracks(context, batch, requested)
-                    resultListState.requestScrollToItem(0)
                     tracks = combineMusicTracks(tracks, enriched)
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -497,7 +494,7 @@ private fun MusicScreen(
     LaunchedEffect(player) {
         while (player != null) {
             playing = player.isPlaying
-            playbackStatus = when {
+            playerStatus = when {
                 player.playerError != null -> "Поток недоступен"
                 player.playbackState == androidx.media3.common.Player.STATE_BUFFERING -> "Подключение…"
                 player.isPlaying -> "Сейчас играет"
@@ -691,7 +688,7 @@ private fun MusicScreen(
         1 -> filterAndSortTracks(tracks, appliedSearch, searchMode, sortMode)
         else -> tracks
     }
-    LaunchedEffect(tab, appliedSearch, searchMode, sortMode, tracks) {
+    LaunchedEffect(tab, appliedSearch, searchMode, sortMode) {
         if (tab == 1) {
             resultListState.requestScrollToItem(0)
             resultListState.scrollToItem(0)
@@ -1125,7 +1122,7 @@ private fun MusicScreen(
                         }
                     }
                     IconButton(onClick = {
-                        if (player?.playWhenReady == true && player.playerError == null) player.pause()
+                        if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) player.pause()
                         else {
                             if (player?.playerError != null ||
                                 player?.playbackState == androidx.media3.common.Player.STATE_IDLE)
@@ -1134,9 +1131,9 @@ private fun MusicScreen(
                         }
                     }) {
                         Icon(
-                            if (player?.playWhenReady == true && player.playerError == null) androidx.compose.material.icons.Icons.Filled.Pause
+                            if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) androidx.compose.material.icons.Icons.Filled.Pause
                             else androidx.compose.material.icons.Icons.Filled.PlayArrow,
-                            contentDescription = if (player?.playWhenReady == true && player.playerError == null) "Пауза" else "Воспроизвести",
+                            contentDescription = if (player?.playWhenReady == true && (player.playerError == null || recoveryMessage != null)) "Пауза" else "Воспроизвести",
                             tint = palette.foreground
                         )
                     }
@@ -1324,9 +1321,11 @@ private fun MusicScreen(
                 isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId },
             onFavorite = { toggleCurrentFavorite() },
             onStop = { stopMusic() },
-            availableTracks = combineMusicTracks(queueCatalog, tracks + favorites.toList()),
-            onPlayAlbumTrack = { track ->
-                queueAndPlay(listOf(track), 0)
+            availableTracks = remember(queueCatalog, tracks, favorites.toList()) {
+                combineMusicTracks(queueCatalog, tracks + favorites.toList())
+            },
+            onPlayAlbumTrack = { queue ->
+                queueAndPlay(queue.tracks, queue.selectedIndex)
             },
             onClose = { expandedPlayer = false }
         )

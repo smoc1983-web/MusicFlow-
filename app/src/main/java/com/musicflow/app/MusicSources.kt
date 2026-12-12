@@ -111,7 +111,8 @@ internal suspend fun searchMusic(
 internal suspend fun findRecording(
     artist: String,
     title: String,
-    durationSec: Long = 0
+    durationSec: Long = 0,
+    onMatches: (List<Track>) -> Unit = {}
 ): List<Track> {
     var matches = emptyList<Track>()
     withTimeoutOrNull(24_000L) {
@@ -121,7 +122,10 @@ internal suspend fun findRecording(
             accept = { recordingMatches(it, artist, title, durationSec) }
         ) { source, tracks, error ->
             if (error != null) AppDiagnostics.failure("Search", "recording lookup source=$source", error)
-            matches += tracks.orEmpty()
+            if (!tracks.isNullOrEmpty()) {
+                matches = matches + tracks
+                onMatches(matches)
+            }
         }
     }
     return matches

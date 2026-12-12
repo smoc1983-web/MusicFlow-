@@ -57,6 +57,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import coil.compose.rememberAsyncImagePainter
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Locale
@@ -81,7 +82,7 @@ internal fun FullPlayerDialog(
     onFavorite: () -> Unit,
     onStop: () -> Unit,
     availableTracks: List<Track>,
-    onPlayAlbumTrack: (Track) -> Unit,
+    onPlayAlbumTrack: (HomePlaylistQueue) -> Unit,
     onClose: () -> Unit
 ) {
     val isRadio = player.currentMediaItem?.mediaId?.startsWith("radio:") == true
@@ -128,14 +129,21 @@ internal fun FullPlayerDialog(
         }
     }
 
-    LaunchedEffect(player) {
-        while (true) {
+    DisposableEffect(player) {
+        fun refresh(timelineChanged: Boolean) {
             shuffle = player.shuffleModeEnabled
             repeat = player.repeatMode
             currentIndex = player.currentMediaItemIndex
-            queue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
-            delay(500)
+            if (timelineChanged) queue = (0 until player.mediaItemCount).map { player.getMediaItemAt(it) }
         }
+        val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                refresh(events.contains(Player.EVENT_TIMELINE_CHANGED))
+            }
+        }
+        player.addListener(listener)
+        refresh(true)
+        onDispose { player.removeListener(listener) }
     }
     LaunchedEffect(positionMs, sliderDragging, seekPending) {
         if (!sliderDragging && !seekPending) sliderPositionMs = positionMs.coerceAtLeast(0L)
@@ -180,20 +188,24 @@ internal fun FullPlayerDialog(
     }
 
     fun playAlbumSong(song: AlbumSong, album: AlbumListing) {
-        if (pendingTrack != null) return
+        if (pendingTrack != null || pendingNavigation) return
+        val originalId = player.currentMediaItem?.mediaId
         pendingTrack = song.title
         albumMessage = null
         scope.launch {
             try {
                 val track = resolvePlayableAlbumTrack(
-                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000
+                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000, scope
                 )
+                if (player.currentMediaItem?.mediaId != originalId) return@launch
                 if (track != null) {
                     albumInfo = album
-                    onPlayAlbumTrack(track.copy(collectionTitle = album.title))
+                    onPlayAlbumTrack(albumQueue(album, album.tracks.indexOf(song), track, availableTracks))
                 } else {
                     albumMessage = "Для выбранной композиции нет доступного аудиопотока."
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppDiagnostics.failure("Album", "play selection", e)
                 albumMessage = "Не удалось запустить выбранную композицию."
@@ -202,7 +214,7 @@ internal fun FullPlayerDialog(
     }
 
     fun navigate(direction: Int) {
-        if (pendingNavigation) return
+        if (pendingNavigation || pendingTrack != null) return
         val canMove = if (direction > 0) player.hasNextMediaItem()
             else player.hasPreviousMediaItem()
         if (canMove) {
@@ -221,6 +233,7 @@ internal fun FullPlayerDialog(
         }
         // Single-track queues, including recommendations and album selections,
         // navigate the verified album tracklist directly inside this player.
+        val originalId = player.currentMediaItem?.mediaId
         pendingNavigation = true
         albumMessage = null
         scope.launch {
@@ -242,13 +255,16 @@ internal fun FullPlayerDialog(
                         else "Это первая композиция альбома."
                     } else {
                         val track = resolvePlayableAlbumTrack(
-                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000
+                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000, scope
                         )
+                        if (player.currentMediaItem?.mediaId != originalId) return@launch
                         if (track == null) albumMessage =
                             "Следующая композиция не найдена в доступных аудиокаталогах."
-                        else onPlayAlbumTrack(track.copy(collectionTitle = album.title))
+                        else onPlayAlbumTrack(albumQueue(album, index + direction, track, availableTracks))
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: Exception) {
                 AppDiagnostics.failure("Album", "next/previous track", e)
                 albumMessage = "Не удалось переключить композицию."
@@ -483,7 +499,7 @@ internal fun FullPlayerDialog(
                                                         maxLines = 1,
                                                         style = MaterialTheme.typography.bodySmall)
                                                     if (isActive) {
-                                                        Text(if (playing) "♫ Сейчас играет" else "♫ На паузе",
+                                                        Text(playbackStatus.orEmpty(),
                                                             style = MaterialTheme.typography.labelSmall,
                                                             color = palette.accent)
                                                     }
@@ -621,7 +637,7 @@ internal fun FullPlayerDialog(
                         ) {
                             FilledIconButton(
                                 onClick = {
-                                    if (playing) player.pause()
+                                    if (player.playWhenReady && (player.playerError == null || MusicPlaybackRecovery.message.value != null)) player.pause()
                                     else {
                                         if (player.playbackState == Player.STATE_IDLE ||
                                             player.playbackState == Player.STATE_ENDED ||
@@ -711,7 +727,7 @@ internal fun FullPlayerDialog(
                             }
                             FilledIconButton(
                                 onClick = {
-                                    if (playing) player.pause()
+                                    if (player.playWhenReady && (player.playerError == null || MusicPlaybackRecovery.message.value != null)) player.pause()
                                     else {
                                         if (player.playbackState == Player.STATE_IDLE ||
                                             player.playerError != null) player.prepare()

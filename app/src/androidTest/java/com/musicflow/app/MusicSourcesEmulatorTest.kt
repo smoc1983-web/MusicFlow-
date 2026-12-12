@@ -61,29 +61,8 @@ class MusicSourcesEmulatorTest {
     }
 
     /** Direct player avoids starting the service during slow AVD JIT compilation. */
-    private fun newProbePlayer(): ExoPlayer {
-        val http = DefaultHttpDataSource.Factory()
-            .setConnectTimeoutMs(TvPlaybackTuning.CONNECT_TIMEOUT_MS)
-            .setReadTimeoutMs(TvPlaybackTuning.READ_TIMEOUT_MS)
-        val upstream = DefaultDataSource.Factory(context, http)
-        val resolved = ResolvingDataSource.Factory(upstream) { spec ->
-            val host = spec.uri.host.orEmpty().lowercase(java.util.Locale.ROOT)
-            val agent = "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"
-            fun matches(domain: String) = host == domain || host.endsWith(".$domain")
-            when {
-                spec.uri.scheme == "zaycev" -> spec.withUri(ZaycevStreamResolver.resolve(spec.uri))
-                    .withAdditionalHeaders(mapOf("Referer" to "https://zaycev.net/", "User-Agent" to agent))
-                matches("zaycev.net") -> spec.withAdditionalHeaders(mapOf("Referer" to "https://zaycev.net/"))
-                matches("moosic.my.mail.ru") -> spec.withAdditionalHeaders(mapOf(
-                    "Referer" to "https://my.mail.ru/music/", "User-Agent" to agent,
-                    "Accept-Language" to "ru-RU,ru;q=0.9"))
-                else -> spec
-            }
-        }
-        return main {
-            ExoPlayer.Builder(context)
-                .setMediaSourceFactory(DefaultMediaSourceFactory(resolved)).build()
-        }
+    private fun newProbePlayer(): ExoPlayer = main {
+        ExoPlayer.Builder(context).setMediaSourceFactory(musicPlaybackSourceFactory(context)).build()
     }
 
     private fun checkPlayable(track: Track, player: ExoPlayer): String {
@@ -113,7 +92,7 @@ class MusicSourcesEmulatorTest {
                         }
                     return "PLAYBACK_ERROR_" + error.errorCodeName + " causes=" + causes
                 }
-                if (main { player.playbackState == Player.STATE_READY }) return "READY"
+                if (main { player.isPlaying && player.currentPosition >= 500L }) return "PLAYING"
                 Thread.sleep(350L)
             }
             "PLAYBACK_TIMEOUT"
@@ -123,16 +102,19 @@ class MusicSourcesEmulatorTest {
     }
 
     @Test fun searchAndPlaybackOfAllRegisteredSources() {
-        val providers = listOf(
-            "zaycev" to suspend { zaycevTracks("Queen") },
-            "mailru" to suspend { mailRuTracks("Queen") }
-        )
+        val providers = diagnosticMusicSources
         // Search first: record every provider before initializing any playback engine.
         val playable = mutableListOf<Pair<String, List<Track>>>()
         val status = mutableMapOf<String, String>()
-        for ((name, search) in providers) {
+        for (name in providers) {
             val output = try {
-                val result = runBlocking { withTimeout(28_000L) { search() } }
+                val result = runBlocking {
+                    withTimeout(50_000L) {
+                        listOf("Queen", "Кино").flatMap { query ->
+                            searchDiagnosticMusic(name, query).take(2)
+                        }
+                    }
+                }
                 val candidates = result.asSequence().filter {
                     it.stream.isNotBlank() && it.title.isNotBlank()
                 }.distinctBy { it.stream }.take(3).toList()
@@ -142,8 +124,7 @@ class MusicSourcesEmulatorTest {
                         " scheme=" + candidates.first().stream.substringBefore(':')
                 } else "EMPTY results=" + result.size
             } catch (error: Exception) {
-                "ERROR type=" + error.javaClass.simpleName +
-                    " msg=" + error.message.orEmpty().take(75)
+                "ERROR type=" + error.javaClass.simpleName
             }
             status[name] = output
             record("source=" + name + " search=" + output)
@@ -160,7 +141,7 @@ class MusicSourcesEmulatorTest {
                 for ((index, track) in candidates.withIndex()) {
                     val result = checkPlayable(track, player)
                     record("source=" + source + " candidate=" + (index + 1) + " playback=" + result)
-                    if (result == "READY") {
+                    if (result == "PLAYING") {
                         ready++
                         break
                     }
@@ -169,7 +150,7 @@ class MusicSourcesEmulatorTest {
         } finally {
             main { player.release() }
         }
-        assertEquals("Each registered source must reach Media3 READY", providers.size, ready)
+        assertEquals("Each registered source must advance playback", providers.size, ready)
     }
 
     private fun activateAccessibilityControl(text: String?, description: String?): Boolean {

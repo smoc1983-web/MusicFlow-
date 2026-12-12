@@ -12,14 +12,15 @@ import java.util.Locale
  * chart does not fire one hundred searches on the UI thread.
  */
 internal object ChartPlaylistQueue {
-    internal data class Lookup(val artist: String, val title: String)
+    internal data class Lookup(val artist: String, val title: String, val durationSec: Long = 0)
 
     private fun key(song: TopSong): String = musicKey(song.artist) + "|" + musicKey(song.title)
 
-    internal fun uri(song: TopSong): String {
+    internal fun uri(song: TopSong, durationSec: Long = 0): String {
         val artist = URLEncoder.encode(song.artist.take(200), StandardCharsets.UTF_8.name())
         val title = URLEncoder.encode(song.title.take(240), StandardCharsets.UTF_8.name())
-        return "chart://track?artist=$artist&title=$title"
+        val duration = if (durationSec > 0) "&duration=$durationSec" else ""
+        return "chart://track?artist=$artist&title=$title$duration"
     }
 
     internal fun parse(raw: String): Lookup? = runCatching {
@@ -30,12 +31,15 @@ internal object ChartPlaylistQueue {
             .filter { it.contains('=') }
             .associate { it.substringBefore('=') to
                 URLDecoder.decode(it.substringAfter('='), StandardCharsets.UTF_8.name()) }
-        if (parts.size != 2 || parts.keys != setOf("artist", "title")) return@runCatching null
+        if (parts.keys - "duration" != setOf("artist", "title")) return@runCatching null
+        val seconds = parts["duration"]?.let {
+            it.toLongOrNull()?.takeIf { value -> value > 0 } ?: return@runCatching null
+        } ?: 0L
         val artist = parts["artist"].orEmpty().trim()
         val title = parts["title"].orEmpty().trim()
         if (artist.isBlank() || title.isBlank() || artist.length > 200 || title.length > 240 ||
             artist.any { it.code < 32 } || title.any { it.code < 32 }) return@runCatching null
-        Lookup(artist, title)
+        Lookup(artist, title, seconds)
     }.getOrNull()
 
     internal fun build(

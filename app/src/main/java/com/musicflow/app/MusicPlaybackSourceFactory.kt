@@ -26,9 +26,7 @@ internal fun musicPlaybackSourceFactory(context: Context): DefaultMediaSourceFac
             val request = ChartPlaylistQueue.parse(spec.uri.toString())
                 ?: throw java.io.IOException("Invalid chart track")
             val track = runBlocking(Dispatchers.IO) {
-                findRecording(request.artist, request.title).firstOrNull {
-                    recordingMatches(it, request.artist, request.title)
-                }
+                findRecording(request.artist, request.title, request.durationSec).firstOrNull()
             } ?: throw java.io.IOException("Unavailable chart audio")
             val chosen = android.net.Uri.parse(track.stream)
             val playbackUri = when (chosen.scheme) {
