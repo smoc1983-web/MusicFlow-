@@ -182,7 +182,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           avd-name: musicflow-album
@@ -190,7 +190,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           emulator-boot-timeout: 600
-          script: bash scripts/test-torrent-engine-android.sh album
+          # Keep the same logical phone viewport with fewer pixels for software rendering.
+          script: |
+            adb shell wm size 720x1600
+            adb shell wm density 280
+            bash scripts/test-torrent-engine-android.sh album
       - name: Required Anacrolix audio and video regression (fresh emulator)
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -208,7 +212,7 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: google_apis
+          target: default
           arch: x86_64
           profile: pixel_6
           avd-name: musicflow-ui
@@ -216,7 +220,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -feature -Vulkan
           emulator-boot-timeout: 600
-          script: bash scripts/test-torrent-engine-android.sh ui
+          # Keep the same logical phone viewport with fewer pixels for software rendering.
+          script: |
+            adb shell wm size 720x1600
+            adb shell wm density 280
+            bash scripts/test-torrent-engine-android.sh ui
       - name: Verify all 14 required Android methods across independent reports
         run: |
           set -euo pipefail
