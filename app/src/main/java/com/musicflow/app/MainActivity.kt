@@ -295,7 +295,8 @@ private fun MusicScreen(
     var localMusic by rememberSaveable { mutableStateOf(false) }
     var localCinema by rememberSaveable { mutableStateOf(false) }
     var localVideo by remember { mutableStateOf<LocalMediaEntry?>(null) }
-    var localVideoExpanded by remember { mutableStateOf(true) }
+    val onlineExpanded = remember(tab, localCinema) { mutableStateOf(false) }
+    val cinemaFocused = tab == 7 && (if (localCinema) localVideo != null else onlineExpanded.value)
     var sectionMenu by remember { mutableStateOf(false) }
     var torrentWarning by remember { mutableStateOf(false) }
     val torrentQueue by TorrentAudioPlayback.queue.collectAsState()
@@ -719,6 +720,7 @@ private fun MusicScreen(
             .background(if (palette.isFestive) Color.Transparent else palette.background)
             .padding(horizontal = 12.dp)
     ) {
+        if (!cinemaFocused) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -834,6 +836,7 @@ private fun MusicScreen(
                 FilterChip(selected = local, onClick = { if (tab == 0) localMusic = true else localCinema = true }, label = { Text(if (tab == 0) "Моя музыка" else "Мои фильмы") })
             }
         }
+        }
         if (tab == 0 && localMusic) {
             LocalMediaScreen(LocalMediaKind.AUDIO, Modifier.weight(1f), onPlay = { rows, index ->
                 TorrentAudioPlayback.stop(context)
@@ -856,21 +859,19 @@ private fun MusicScreen(
             RuVideoHubTvScreen(player = player, modifier = Modifier.weight(1f))
         } else if (tab == 7 && localCinema) {
             val video = localVideo
-            if (video != null) {
-                CinemaNativeInlinePlayer(title=video.name, sourceKey="local:" + video.uri,
-                    streamUrl=video.uri, localFile=true, expanded=localVideoExpanded,
-                    modifier=Modifier.weight(1f), onExpandedChange={ localVideoExpanded=it },
-                    onClose={ localVideo=null })
-            } else {
-                LocalMediaScreen(LocalMediaKind.VIDEO, Modifier.weight(1f), onPlay={ rows,index ->
+            LocalMediaScreen(LocalMediaKind.VIDEO, Modifier.weight(1f), visible = video == null,
+                onPlay = { rows, index ->
                     player?.pause()
                     TorrentAudioPlayback.stop(context)
-                    localVideo=rows[index]
-                    localVideoExpanded=true
-                }, onDownloads={ tab=8 })
+                    localVideo = rows[index]
+                }, onDownloads = { tab = 8 })
+            if (video != null) {
+                CinemaNativeInlinePlayer(title = video.name, sourceKey = "local:" + video.uri,
+                    streamUrl = video.uri, localFile = true, modifier = Modifier.weight(1f),
+                    onClose = { localVideo = null })
             }
         } else if (tab == 7) {
-            CinemaLabScreen(modifier = Modifier.weight(1f))
+            CinemaLabScreen(modifier = Modifier.weight(1f), expandedState = onlineExpanded)
         } else if (tab == 9) {
             TorrentStreamLab(onDismiss = { tab = 0 }, modifier = Modifier.weight(1f), embedded = true)
         } else if (tab == 8) {
@@ -1064,12 +1065,12 @@ private fun MusicScreen(
         }
         }
         val currentTorrent = torrentQueue
-        if (currentTorrent != null && tab != 9) {
+        if (!cinemaFocused && currentTorrent != null && tab != 9) {
             TorrentAudioMiniPlayer(currentTorrent, onExpand = { tab = 9 },
                 onStop = { TorrentAudioPlayback.stop(context) })
             Spacer(Modifier.height(4.dp))
         }
-        if (trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
+        if (!cinemaFocused && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
             (currentTorrent == null || playing)) {
             val miniCover = if (currentMediaId.startsWith("local:")) currentArtwork else rememberCoverArt(trackArtist, trackTitle, currentArtwork).value
             val isRadio = currentMediaId.startsWith("radio:")

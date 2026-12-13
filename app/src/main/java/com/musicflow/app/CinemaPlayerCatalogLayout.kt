@@ -16,8 +16,9 @@ internal fun CinemaPlayerCatalogLayout(
     player: @Composable ColumnScope.() -> Unit,
     catalog: @Composable ColumnScope.() -> Unit
 ) {
+    val state = androidx.compose.runtime.saveable.rememberSaveableStateHolder()
     Column(modifier.fillMaxSize()) {
         player()
-        if (!playerExpanded) catalog()
+        if (!playerExpanded) state.SaveableStateProvider("catalog") { catalog() }
     }
 }
