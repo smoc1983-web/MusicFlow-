@@ -135,6 +135,33 @@ jobs:
           if-no-files-found: error
           retention-days: 30
 
+      # This development APK is near the single-file transfer limit of the review client.
+      - name: Prepare verifiable review parts
+        if: github.ref_name == 'feature/torrent-portrait-remote-v0.7.93'
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          sha256sum "$apk"
+          split -b 24M "$apk" review-
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'feature/torrent-portrait-remote-v0.7.93'
+        with:
+          name: review-aa
+          path: review-aa
+          retention-days: 2
+
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'feature/torrent-portrait-remote-v0.7.93'
+        with:
+          name: review-ab
+          path: review-ab
+          retention-days: 2
+      - uses: actions/upload-artifact@v4
+        if: github.ref_name == 'feature/torrent-portrait-remote-v0.7.93'
+        with:
+          name: review-ac
+          path: review-ac
+          retention-days: 2
       - name: Enable hardware acceleration for music checks
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -161,7 +188,7 @@ jobs:
           path: vinyl.zip
           retention-days: 1
       - name: Check cinema portrait remote at 1080x2340
-        if: github.ref_name == 'feature/cinema-portrait-remote-v0.7.92'
+        if: github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/torrent-portrait-remote-v0.7.93'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -182,4 +209,27 @@ jobs:
         with:
           name: Cinema-portrait
           path: cinema-proof/*.png
+          retention-days: 7
+      - name: Check torrent portrait remote at 1080x2340
+        if: always() && github.ref_name == 'feature/torrent-portrait-remote-v0.7.93' && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          emulator-build: 15507667
+          target: default
+          arch: x86_64
+          profile: pixel_6
+          avd-name: musicflow-torrent
+          disable-animations: true
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          script: |
+            adb install -r -t app/build/outputs/apk/debug/app-debug.apk
+            adb install -r -t app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            bash scripts/test-torrent-remote.sh
+      - name: Upload torrent screenshots
+        if: always() && hashFiles('torrent-proof/*.png') != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: Torrent-portrait
+          path: torrent-proof/*.png
           retention-days: 7
