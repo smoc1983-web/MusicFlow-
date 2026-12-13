@@ -1,0 +1,47 @@
+name: Verify and export MusicFlow 0.7.93 unsigned APK
+on:
+  push:
+    branches: [ci/export-unsigned-0793]
+    paths: [.github/workflows/verify-unsigned-0793.yml]
+permissions:
+  actions: read
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Verify the original preflight ZIP and export only the unsigned APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/49143188717" | jq -e '.head_branch=="main" and .head_sha=="5e6e8e60126e971d1b28f00b2771fc0bc530690f" and .conclusion=="success"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/16689860653/zip" > preflight.zip
+          echo "1214c41daa3a90534cfd5dfc26b78244b74d7aab36ce94d9fb798c60398679a8  preflight.zip" | sha256sum -c -
+          unzip -p preflight.zip build/outputs/apk/release/app-release-unsigned.apk > unsigned.apk
+          echo "927c93736b69336529454b9c3de59f5b9131c17fb688a58273e9b8254eb49612  unsigned.apk" | sha256sum -c -
+          unzip -p preflight.zip build/official-sources/MusicFlow-third-party-sources.zip > sources.zip
+          test -s sources.zip
+          sha256sum sources.zip
+          python3 - <<'PYTEST'
+          import zipfile,xml.etree.ElementTree as ET
+          z=zipfile.ZipFile("preflight.zip")
+          cases=[c for p in z.namelist() if "/testDebugUnitTest/TEST-" in p and p.endswith(".xml") for c in ET.fromstring(z.read(p)).iter("testcase")]
+          print("JUnit verified",len(cases))
+          assert len(cases)>=259 and not any(c.find(t) is not None for c in cases for t in ("error","failure","skipped"))
+          PYTEST
+          split -b 24M unsigned.apk apk-
+          test ! -f apk-ac
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-793-a
+          path: apk-aa
+          retention-days: 1
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: unsigned-793-b
+          path: apk-ab
+          retention-days: 1
+          if-no-files-found: error
