@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.os.SystemClock
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
@@ -42,7 +43,7 @@ class CinemaRemoteAndroidTest {
                         LocalMusicFlowPalette provides palette,
                         LocalDensity provides Density(density.density, if (large.value) 1.5f else 1f)
                     ) {
-                        Box(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+                        Box(Modifier.fillMaxSize().background(palette.background).statusBarsPadding().navigationBarsPadding()) {
                             ChristmasRoomBackground()
                             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
                                 if (!closed.value) CinemaNativeInlinePlayer(
@@ -53,7 +54,9 @@ class CinemaRemoteAndroidTest {
                                     streamUrl = url, localFile = local, modifier = Modifier.weight(1f),
                                     onClose = { closed.value = true }
                                 )
-                                MusicFlowPrimaryNavigation(7) {}
+                                CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(true)) {
+                                    MusicFlowPrimaryNavigation(7) {}
+                                }
                             }
                         }
                     }
@@ -138,7 +141,6 @@ class CinemaRemoteAndroidTest {
         ui.waitUntil(15_000) { ui.onAllNodesWithText("Качество скачивания видео").fetchSemanticsNodes().isEmpty() }
         ui.onNodeWithText("Загрузки").performScrollTo().performClick()
         await(hasText("Загрузки · ход скачивания"))
-        shot("downloads")
         val manager = context.getSystemService(DownloadManager::class.java)
         ui.waitUntil(60_000) {
             manager.query(DownloadManager.Query().setFilterByStatus(DownloadManager.STATUS_SUCCESSFUL)).use { cursor ->
@@ -149,10 +151,17 @@ class CinemaRemoteAndroidTest {
                 found
             }
         }
+        await(hasText("Файл в папке Загрузки/MusicFlow", substring = true))
+        shot("downloads")
         ui.onNodeWithContentDescription("Вернуться к фильму").performClick()
         ui.runOnIdle { large.value = true }
         ui.onNodeWithText("Загрузки").performScrollTo()
         belowNavigationCheck()
+        val actions = listOf("Озвучка", "Субтитры", "Качество: 540p", "Скачать", "Загрузки")
+            .map { ui.onNodeWithText(it).assertIsDisplayed().fetchSemanticsNode().boundsInRoot }
+        actions.forEachIndexed { index, a ->
+            actions.drop(index + 1).forEach { b -> assertFalse("Overlapping controls", a.overlaps(b)) }
+        }
         shot("large")
     }
 

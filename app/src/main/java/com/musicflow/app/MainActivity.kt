@@ -46,6 +46,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -1231,10 +1232,12 @@ private fun MusicScreen(
             }
             Spacer(Modifier.height(4.dp))
         }
-        MusicFlowPrimaryNavigation(tab, onSelect = { next ->
-            if (next != 7) localVideo = null
-            if (next == 9) openTorrent() else tab = next
-        })
+        CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(cinemaFocused)) {
+            MusicFlowPrimaryNavigation(tab, onSelect = { next ->
+                if (next != 7) localVideo = null
+                if (next == 9) openTorrent() else tab = next
+            })
+        }
     }
     if (torrentWarning) TorrentVpnWarning(
         onCancel = { torrentWarning = false },
@@ -1242,7 +1245,7 @@ private fun MusicScreen(
         onContinue = { torrentWarning = false; tab = 9 }
     )
     // Floating TV controls do not occupy list height. Channel rows scroll below.
-    if (currentMediaId.startsWith("ruvideo:") && player != null) {
+    if (!cinemaFocused && currentMediaId.startsWith("ruvideo:") && player != null) {
         TvMiniPlayer(
             player = player,
             channelTitle = trackTitle,

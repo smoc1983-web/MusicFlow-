@@ -19,10 +19,19 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.media3.common.Player
 import kotlinx.coroutines.delay
+
+// Only the five fixed-width bottom labels need a cap. Keep the requested font
+// scale for the film, settings, and all touch controls above the navigation.
+@Composable
+internal fun cinemaNavigationDensity(expanded: Boolean): Density {
+    val density = LocalDensity.current
+    return if (expanded && density.fontScale > 1.1f) Density(density.density, 1.1f) else density
+}
 
 /** The movie and its controls scroll together inside the space above the app navigation. */
 @Composable
@@ -63,7 +72,7 @@ internal fun CinemaPortraitPlayer(
                 .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 CinemaTransportBar(player, playbackRequested, onFullscreen)
-                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     settings()
                 }
@@ -108,10 +117,11 @@ internal fun RemoteButton(
             Icon(icon, null, Modifier.size(20.dp))
             Spacer(Modifier.width(6.dp))
         }
-        Text(label, fontSize = if (icon == null) 13.sp else 15.sp)
+        Text(label, fontSize = if (icon == null) 14.sp else 15.sp)
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: () -> Unit) {
     val palette = LocalMusicFlowPalette.current
@@ -144,8 +154,13 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
                 }
                 scrub = null
             }, enabled = canSeek, modifier = Modifier.fillMaxWidth().testTag("cinema-scrubber"),
-            colors = SliderDefaults.colors(thumbColor = palette.accent, activeTrackColor = palette.accent,
-                inactiveTrackColor = palette.foreground.copy(alpha = 0.24f)))
+            thumb = { Box(Modifier.size(12.dp).background(palette.accent, CircleShape)) },
+            track = {
+                Box(Modifier.fillMaxWidth().height(4.dp)
+                    .background(palette.foreground.copy(alpha = 0.24f), CircleShape)) {
+                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(palette.accent, CircleShape))
+                }
+            })
         Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(CinemaTransport.time(scrub?.let { (it * duration).toLong() } ?: position),
                 Modifier.testTag("cinema-position"), color = palette.foreground, style = MaterialTheme.typography.labelMedium)
