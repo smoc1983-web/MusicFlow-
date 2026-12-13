@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.FormatListNumbered
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
@@ -323,6 +322,10 @@ private fun MusicScreen(
     var currentMediaId by remember { mutableStateOf("") }
     var trackTitle by remember { mutableStateOf("") }
     var trackArtist by remember { mutableStateOf("") }
+    val vinylAngle = rememberVinylAngle(
+        currentMediaId, playing && trackTitle.isNotBlank() &&
+            !currentMediaId.startsWith("radio:") && !currentMediaId.startsWith("ruvideo:")
+    )
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(torrentReturn) {
@@ -1007,12 +1010,16 @@ private fun MusicScreen(
                         }.padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = rememberAsyncImagePainter(cover),
-                        contentDescription = "Обложка",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.size(56.dp).clip(RoundedCornerShape(9.dp))
-                    )
+                    if (isActive) {
+                        VinylArtwork(cover, vinylAngle, 56.dp, "Обложка")
+                    } else {
+                        Image(
+                            painter = rememberAsyncImagePainter(cover),
+                            contentDescription = "Обложка",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(9.dp))
+                        )
+                    }
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -1092,31 +1099,15 @@ private fun MusicScreen(
                         modifier = Modifier.weight(1f).clickable { expandedPlayer = true },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Box(
-                            modifier = Modifier.size(48.dp).clip(RoundedCornerShape(12.dp))
-                                .background(palette.surface),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            if (isRadio) {
-                                RadioStationArtwork(
-                                    name = trackTitle,
-                                    logo = radioCover,
-                                    modifier = Modifier.fillMaxSize(),
-                                    radius = 12.dp
-                                )
-                            } else {
-                            Icon(Icons.Filled.MusicNote, contentDescription = null,
-                                tint = palette.accent.copy(alpha = 0.6f),
-                                modifier = Modifier.size(26.dp))
-                            if (!miniCover.isNullOrBlank()) {
-                                Image(
-                                    painter = rememberAsyncImagePainter(miniCover),
-                                    contentDescription = "Обложка текущей композиции",
-                                    contentScale = ContentScale.Crop,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            }
+                        if (isRadio) {
+                            RadioStationArtwork(
+                                name = trackTitle,
+                                logo = radioCover,
+                                modifier = Modifier.size(48.dp),
+                                radius = 12.dp
+                            )
+                        } else {
+                            VinylArtwork(miniCover, vinylAngle, 44.dp, "Обложка текущей композиции")
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -1317,6 +1308,7 @@ private fun MusicScreen(
     }
     if (expandedPlayer && player != null && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
         FullPlayerDialog(
+            vinylAngle = vinylAngle,
             player = player,
             title = trackTitle,
             artist = trackArtist,

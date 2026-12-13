@@ -29,7 +29,6 @@ import androidx.compose.material.icons.filled.RepeatOne
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material3.*
@@ -37,7 +36,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -70,6 +68,7 @@ private enum class PlayerPage { NOW_PLAYING, QUEUE, ALBUM, LYRICS }
 
 @Composable
 internal fun FullPlayerDialog(
+    vinylAngle: State<Float>,
     player: MediaController,
     title: String,
     artist: String,
@@ -552,53 +551,25 @@ internal fun FullPlayerDialog(
                             }
                         }
                         PlayerPage.NOW_PLAYING -> {
-                            BoxWithConstraints(
+                            Box(
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                                 contentAlignment = Alignment.Center
                             ) {
-                                val coverSize = minOf(
-                                    maxWidth * 0.84f,
-                                    (maxHeight - 115.dp).coerceAtLeast(64.dp)
-                                )
                                 Column(
                                     Modifier.fillMaxSize(),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {
-                                    Box(Modifier.fillMaxWidth().weight(1f),
-                                        contentAlignment = Alignment.Center) {
-                                        if (!immersive) {
-                                            Box(
-                                                modifier = Modifier.size(coverSize)
-                                                    .shadow(14.dp, RoundedCornerShape(22.dp))
-                                                    .clip(RoundedCornerShape(22.dp))
-                                                    .background(palette.surface),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                if (isRadio) {
-                                                    RadioStationArtwork(
-                                                        name = title,
-                                                        logo = resolvedArtwork,
-                                                        modifier = Modifier.fillMaxSize(),
-                                                        radius = 22.dp
-                                                    )
-                                                } else {
-                                                Icon(
-                                                    Icons.Filled.MusicNote,
-                                                    contentDescription = null,
-                                                    tint = palette.accent.copy(alpha = 0.55f),
-                                                    modifier = Modifier.size(72.dp)
-                                                )
-                                                if (!resolvedArtwork.isNullOrBlank()) {
-                                                    Image(
-                                                        painter = rememberAsyncImagePainter(resolvedArtwork),
-                                                        contentDescription = "Обложка композиции",
-                                                        contentScale = ContentScale.Crop,
-                                                        modifier = Modifier.fillMaxSize()
-                                                    )
-                                                }
-                                                }
-                                            }
+                                    BoxWithConstraints(
+                                        Modifier.fillMaxWidth().weight(1f),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        if (!immersive && maxHeight > 0.dp) {
+                                            VinylArtwork(
+                                                resolvedArtwork, vinylAngle,
+                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight),
+                                                "Обложка композиции"
+                                            )
                                         }
                                     }
                                     Text(
