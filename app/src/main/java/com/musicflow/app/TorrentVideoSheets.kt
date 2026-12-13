@@ -41,23 +41,37 @@ internal fun TorrentDownloadProgress() {
 }
 
 @Composable
-internal fun PlaybackDownloadsDialog(torrent: Boolean, dismiss: () -> Unit, beforePlayback: () -> Unit) {
+internal fun PlaybackDownloadsDialog(torrent: TorrentVideoUi?, dismiss: () -> Unit, beforePlayback: () -> Unit) {
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.88f),
             color = MaterialTheme.colorScheme.surface, shape = RoundedCornerShape(18.dp)) {
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.End) {
-                    if (torrent) Text("Загрузки торрентов", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
+                    if (torrent != null) Text("Загрузки торрентов", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
                     IconButton(onClick = dismiss) { Icon(Icons.Filled.Close, "Вернуться к фильму") }
                 }
-                if (torrent) {
+                if (torrent != null) {
                     val status by TorrentDownloads.status.collectAsState()
-                    if (status == null) Text("Нет активных загрузок", Modifier.padding(horizontal = 10.dp))
-                    else TorrentDownloadProgress()
-                    HorizontalDivider()
+                    if (status == null && !torrent.saved) {
+                        Text("Нет активных загрузок", Modifier.padding(horizontal = 12.dp))
+                    } else if (status?.running == true || !torrent.saved) {
+                        TorrentDownloadProgress()
+                    }
+                    if (torrent.saved) {
+                        val palette = LocalMusicFlowPalette.current
+                        Column(Modifier.fillMaxWidth().padding(12.dp)
+                            .background(palette.accent.copy(alpha = 0.1f), RoundedCornerShape(14.dp)).padding(12.dp)) {
+                            Text("Файл сохранён", color = palette.accent, style = MaterialTheme.typography.titleMedium)
+                            Text(torrent.title, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text("Загрузки/Кино/" + torrent.file.path, style = MaterialTheme.typography.bodySmall,
+                                maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                    HorizontalDivider(Modifier.padding(vertical = 8.dp))
                 }
-                VideoDownloadsScreen(modifier = Modifier.fillMaxWidth().weight(1f), onBeforePlayback = beforePlayback)
+                VideoDownloadsScreen(modifier = Modifier.fillMaxWidth().weight(1f), belowTorrent = torrent != null,
+                    onBeforePlayback = beforePlayback)
             }
         }
     }

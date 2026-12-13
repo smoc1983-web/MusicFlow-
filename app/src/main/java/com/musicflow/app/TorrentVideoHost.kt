@@ -104,7 +104,7 @@ internal fun TorrentVideoHost(
         val active = session
         if (active == null) {
             TorrentPortraitPlayer(model, modifier, failed = failed)
-            if (sheet == TorrentSheet.DOWNLOADS) PlaybackDownloadsDialog(true, { sheet = null }) {}
+            if (sheet == TorrentSheet.DOWNLOADS) PlaybackDownloadsDialog(model, { sheet = null }) {}
         } else {
             CinemaNativeInlinePlayer(
                 title = title, sourceKey = active.sourceKey, streamUrl = active.uri.toString(),

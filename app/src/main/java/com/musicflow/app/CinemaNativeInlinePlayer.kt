@@ -926,7 +926,7 @@ internal fun CinemaNativeInlinePlayer(
     }
 
     if (showDownloadsLibrary || torrentDownloadsOpen) {
-        PlaybackDownloadsDialog(torrentVideo != null, {
+        PlaybackDownloadsDialog(torrentVideo, {
             showDownloadsLibrary = false
             dismissTorrentDownloads()
         }) { player.pause() }

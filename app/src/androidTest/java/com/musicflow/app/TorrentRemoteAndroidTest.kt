@@ -157,10 +157,17 @@ class TorrentRemoteAndroidTest {
             ui.runOnIdle { assertNull(selected.value); selected.value = catalog.files.first() }
             pause()
             assertTrue(position() >= saved)
-            press("Скачать серию")
-            press("Загрузки")
-            await(hasText("Загрузки торрентов"))
+            val transfer = fixture.holdNextAnnounce()
+            try {
+                press("Скачать серию")
+                press("Загрузки")
+                await(hasText("Загрузки торрентов"))
+                await(hasText("Отменить загрузку"))
+                shot("transfer")
+            } finally { transfer.countDown() }
             ui.waitUntil(65_000) { TorrentDownloads.status.value?.running == false }
+            await(hasText("Файл сохранён"))
+            ui.onNodeWithText("Здесь пока нет загруженных файлов.").assertDoesNotExist()
             shot("downloads")
             assertTrue(TorrentDownloads.status.value?.message, savedTorrentVideo(context, catalog, catalog.files.first()))
             ui.onNodeWithContentDescription("Вернуться к фильму").performClick()

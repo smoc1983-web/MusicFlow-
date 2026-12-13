@@ -16,6 +16,8 @@ internal class TorrentVideoFixture(series: Boolean) : AutoCloseable {
     private val root = File.createTempFile("video-seed-", ".tmp", instrumentation.targetContext.cacheDir)
         .apply { delete(); mkdir() }
     private val seedPort = AtomicInteger()
+    @Volatile private var delayAnnounce: java.util.concurrent.CountDownLatch? = null
+    fun holdNextAnnounce() = java.util.concurrent.CountDownLatch(1).also { delayAnnounce = it }
     private val tracker = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
