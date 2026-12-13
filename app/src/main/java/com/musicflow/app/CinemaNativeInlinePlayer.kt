@@ -92,7 +92,9 @@ internal fun CinemaNativeInlinePlayer(
     genre: String? = null,
     pageUrl: String? = null,
     torrentFactory: androidx.media3.datasource.DataSource.Factory? = null,
-    torrentStatus: String? = null,
+    torrentVideo: TorrentVideoUi? = null,
+    torrentDownloadsOpen: Boolean = false,
+    dismissTorrentDownloads: () -> Unit = {},
     torrentNavigation: TorrentPlayerNavigation? = null,
     torrentAudioOnly: Boolean = false,
     onTorrentDownload: (() -> Unit)? = null,
@@ -184,9 +186,27 @@ internal fun CinemaNativeInlinePlayer(
     var playbackRequested by remember(player) {
         mutableStateOf(player.playWhenReady && player.playbackState != Player.STATE_ENDED)
     }
+    // A torrent becomes seekable only after its container has been parsed.
+    // Do not overwrite the last position during startup, failure or retry.
+    var readyOnce by remember(player) { mutableStateOf(false) }
+    fun savePosition(value: Long) {
+        if (torrentVideo == null) CinemaLabSources.saveProgress(context, sourceKey, value)
+        else if (readyOnce && player.playerError == null) {
+            CinemaLabSources.saveProgress(context, sourceKey,
+                if (player.playbackState == Player.STATE_ENDED) 0L else value)
+        }
+    }
     DisposableEffect(player) {
         val wakeListener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                if (torrentVideo != null && !readyOnce && player.playbackState == Player.STATE_READY) {
+                    readyOnce = true
+                    if (player.isCurrentMediaItemSeekable) {
+                        val saved = CinemaLabSources.progress(context, sourceKey)
+                        ResumePositionPolicy.resumePosition(sourceKey, saved, player.duration, true,
+                            TrackResumeSettings.enabled(context)).takeIf { it > 0L }?.let { player.seekTo(it) }
+                    }
+                }
                 playbackRequested = player.playWhenReady &&
                     player.playbackState != Player.STATE_ENDED && player.playerError == null
                 keepVideoScreenAwake = CinemaScreenAwakePolicy.shouldKeepScreenOn(
@@ -240,8 +260,7 @@ internal fun CinemaNativeInlinePlayer(
         player.addListener(listener)
         onDispose {
             recordWatched()
-            CinemaLabSources.saveProgress(context, sourceKey,
-                player.currentPosition.coerceAtLeast(0L))
+            savePosition(player.currentPosition.coerceAtLeast(0L))
             preferences.unregisterOnSharedPreferenceChangeListener(eqListener)
             player.removeListener(listener)
             player.release()
@@ -292,7 +311,7 @@ internal fun CinemaNativeInlinePlayer(
         while (true) {
             delay(if (torrentAudioOnly) 500L else 2400L)
             position = player.currentPosition.coerceAtLeast(0L)
-            CinemaLabSources.saveProgress(context, sourceKey, position)
+            savePosition(position)
             if (player.isPlaying || player.playbackState == Player.STATE_ENDED) recordWatched()
         }
     }
@@ -556,9 +575,6 @@ internal fun CinemaNativeInlinePlayer(
             episodeSubtitle?.let {
                 Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
             }
-            torrentStatus?.let {
-                Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
-            }
         }
     }
 
@@ -647,8 +663,27 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
-    val hasQuality = CinemaTransport.showQuality(localFile, qualityOptions.size)
-    if (!fullScreen && expanded && torrentFactory == null) {
+    val hasQuality = if (torrentVideo != null) qualityOptions.size > 1
+        else CinemaTransport.showQuality(localFile, qualityOptions.size)
+    if (!fullScreen && torrentVideo != null) {
+        TorrentPortraitPlayer(
+            model = torrentVideo, modifier = modifier, player = player, playing = playbackRequested,
+            failed = errorText != null, wasReady = readyOnce,
+            onFullscreen = { controllerVisible = true; fullScreen = true },
+            video = {
+                CinemaPlayerView(player, keepVideoScreenAwake, Modifier.fillMaxWidth().aspectRatio(16f / 9f),
+                    controls = false) {}
+            },
+            settings = {
+                if (hasQuality) Box {
+                    RemoteButton("Качество: " + selectedQuality, { qualityOpen = true })
+                    QualityMenu()
+                }
+                AudioPicker(remote = true)
+                SubtitleToggle(remote = true)
+            }
+        )
+    } else if (!fullScreen && expanded && torrentFactory == null) {
         CinemaPortraitPlayer(
             modifier = modifier, title = displayTitle,
             subtitle = listOfNotNull(genre?.trim()?.takeIf { it.isNotBlank() }, episodeSubtitle)
@@ -759,7 +794,7 @@ internal fun CinemaNativeInlinePlayer(
                                     tint = Color.White)
                             }
                         }
-                        if (torrentFactory != null || hasQuality) Box {
+                        if (hasQuality) Box {
                             IconButton(onClick = { qualityOpen = true }) {
                                 Icon(Icons.Filled.Settings, "Выбор качества", tint = Color.White)
                             }
@@ -890,28 +925,11 @@ internal fun CinemaNativeInlinePlayer(
         )
     }
 
-    if (showDownloadsLibrary) {
-        Dialog(onDismissRequest = { showDownloadsLibrary = false },
-            properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(0.96f).fillMaxHeight(0.88f),
-                color = MaterialTheme.colorScheme.surface,
-                shape = RoundedCornerShape(18.dp)
-            ) {
-                Column(Modifier.fillMaxSize()) {
-                    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp),
-                        horizontalArrangement = Arrangement.End) {
-                        IconButton(onClick = { showDownloadsLibrary = false }) {
-                            Icon(Icons.Filled.Close, "Вернуться к фильму")
-                        }
-                    }
-                    VideoDownloadsScreen(
-                        modifier = Modifier.fillMaxWidth().weight(1f),
-                        onBeforePlayback = { player.pause() }
-                    )
-                }
-            }
-        }
+    if (showDownloadsLibrary || torrentDownloadsOpen) {
+        PlaybackDownloadsDialog(torrentVideo != null, {
+            showDownloadsLibrary = false
+            dismissTorrentDownloads()
+        }) { player.pause() }
     }
 
     if (seriesOpen && seriesShow != null) {

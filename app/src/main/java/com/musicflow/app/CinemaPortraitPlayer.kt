@@ -123,13 +123,14 @@ internal fun RemoteButton(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: () -> Unit) {
+internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen: () -> Unit) {
     val palette = LocalMusicFlowPalette.current
-    var duration by remember(player) { mutableLongStateOf(player.duration) }
-    var position by remember(player) { mutableLongStateOf(player.currentPosition) }
-    var seekable by remember(player) { mutableStateOf(player.isCurrentMediaItemSeekable) }
+    var duration by remember(player) { mutableLongStateOf(player?.duration ?: -1L) }
+    var position by remember(player) { mutableLongStateOf(player?.currentPosition ?: 0L) }
+    var seekable by remember(player) { mutableStateOf(player?.isCurrentMediaItemSeekable == true) }
     var scrub by remember(player) { mutableStateOf<Float?>(null) }
     LaunchedEffect(player, playing) {
+        if (player == null) return@LaunchedEffect
         while (true) {
             duration = player.duration
             position = player.currentPosition.coerceAtLeast(0L)
@@ -139,6 +140,7 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
     }
     val canSeek = duration > 0 && seekable
     fun seek(delta: Long) {
+        if (player == null || !player.isCurrentMediaItemSeekable) return
         position = CinemaTransport.target(player.currentPosition, duration, delta)
         player.seekTo(position)
     }
@@ -147,7 +149,7 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
         Slider(value = progress, onValueChange = { scrub = it },
             onValueChangeFinished = {
                 scrub?.let {
-                    if (canSeek) {
+                    if (canSeek && player?.isCurrentMediaItemSeekable == true) {
                         position = (it * duration).toLong().coerceIn(0L, duration)
                         player.seekTo(position)
                     }
@@ -164,7 +166,7 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
         Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
             Text(CinemaTransport.time(scrub?.let { (it * duration).toLong() } ?: position),
                 Modifier.testTag("cinema-position"), color = palette.foreground, style = MaterialTheme.typography.labelMedium)
-            Text(CinemaTransport.time(duration), Modifier.testTag("cinema-duration"),
+            Text(CinemaTransport.time(if (duration > 0) duration else -1), Modifier.testTag("cinema-duration"),
                 color = palette.muted, style = MaterialTheme.typography.labelMedium)
         }
         val seekSize = minOf(16f, 19f / LocalDensity.current.fontScale).sp
@@ -175,7 +177,8 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
                     Text("−5 с", fontSize = seekSize, fontWeight = FontWeight.Bold)
                 }
             }
-            FilledIconButton(onClick = {
+            FilledIconButton(enabled = player != null, onClick = {
+                if (player == null) return@FilledIconButton
                 if (playing) player.pause() else {
                     if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
@@ -192,7 +195,7 @@ private fun CinemaTransportBar(player: Player, playing: Boolean, onFullscreen: (
                     colors = ButtonDefaults.textButtonColors(contentColor = palette.foreground)) {
                     Text("+15 с", fontSize = seekSize, fontWeight = FontWeight.Bold)
                 }
-                IconButton(onClick = onFullscreen) {
+                IconButton(onClick = onFullscreen, enabled = player != null) {
                     Icon(Icons.Filled.Fullscreen, "На весь экран", Modifier.size(28.dp), tint = palette.accent)
                 }
             }

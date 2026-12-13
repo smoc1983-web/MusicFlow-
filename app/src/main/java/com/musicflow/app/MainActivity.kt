@@ -297,7 +297,9 @@ private fun MusicScreen(
     var localCinema by rememberSaveable { mutableStateOf(false) }
     var localVideo by remember { mutableStateOf<LocalMediaEntry?>(null) }
     val onlineExpanded = remember(tab, localCinema) { mutableStateOf(false) }
-    val cinemaFocused = tab == 7 && (if (localCinema) localVideo != null else onlineExpanded.value)
+    val torrentSelection = remember(tab) { mutableStateOf<TorrentMediaFile?>(null) }
+    val videoFocused = (tab == 7 && (if (localCinema) localVideo != null else onlineExpanded.value)) ||
+        (tab == 9 && torrentSelection.value?.kind == TorrentMediaKind.VIDEO)
     var sectionMenu by remember { mutableStateOf(false) }
     var torrentWarning by remember { mutableStateOf(false) }
     val torrentQueue by TorrentAudioPlayback.queue.collectAsState()
@@ -721,7 +723,7 @@ private fun MusicScreen(
             .background(if (palette.isFestive) Color.Transparent else palette.background)
             .padding(horizontal = 12.dp)
     ) {
-        if (!cinemaFocused) {
+        if (!videoFocused) {
         Spacer(Modifier.height(10.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) {
@@ -874,7 +876,8 @@ private fun MusicScreen(
         } else if (tab == 7) {
             CinemaLabScreen(modifier = Modifier.weight(1f), expandedState = onlineExpanded)
         } else if (tab == 9) {
-            TorrentStreamLab(onDismiss = { tab = 0 }, modifier = Modifier.weight(1f), embedded = true)
+            TorrentStreamLab(onDismiss = { tab = 0 }, modifier = Modifier.weight(1f),
+                embedded = true, selection = torrentSelection)
         } else if (tab == 8) {
             VideoDownloadsScreen(
                 modifier = Modifier.weight(1f)
@@ -1066,12 +1069,12 @@ private fun MusicScreen(
         }
         }
         val currentTorrent = torrentQueue
-        if (!cinemaFocused && currentTorrent != null && tab != 9) {
+        if (!videoFocused && currentTorrent != null && tab != 9) {
             TorrentAudioMiniPlayer(currentTorrent, onExpand = { tab = 9 },
                 onStop = { TorrentAudioPlayback.stop(context) })
             Spacer(Modifier.height(4.dp))
         }
-        if (!cinemaFocused && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
+        if (!videoFocused && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
             (currentTorrent == null || playing)) {
             val miniCover = if (currentMediaId.startsWith("local:")) currentArtwork else rememberCoverArt(trackArtist, trackTitle, currentArtwork).value
             val isRadio = currentMediaId.startsWith("radio:")
@@ -1232,7 +1235,7 @@ private fun MusicScreen(
             }
             Spacer(Modifier.height(4.dp))
         }
-        CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(cinemaFocused)) {
+        CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(videoFocused)) {
             MusicFlowPrimaryNavigation(tab, onSelect = { next ->
                 if (next != 7) localVideo = null
                 if (next == 9) openTorrent() else tab = next
@@ -1245,7 +1248,7 @@ private fun MusicScreen(
         onContinue = { torrentWarning = false; tab = 9 }
     )
     // Floating TV controls do not occupy list height. Channel rows scroll below.
-    if (!cinemaFocused && currentMediaId.startsWith("ruvideo:") && player != null) {
+    if (!videoFocused && currentMediaId.startsWith("ruvideo:") && player != null) {
         TvMiniPlayer(
             player = player,
             channelTitle = trackTitle,
