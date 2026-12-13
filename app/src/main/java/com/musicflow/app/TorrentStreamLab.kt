@@ -24,19 +24,18 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import java.io.ByteArrayOutputStream
 
 /** Media-only home and explicitly selected torrent file playback. */
 @Composable
-internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false) {
+internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifier, embedded: Boolean = false,
+    selection: MutableState<TorrentMediaFile?> = remember { mutableStateOf(null) }) {
     val context = LocalContext.current
     var catalog by remember { mutableStateOf<TorrentCatalog?>(null) }
-    var selected by remember { mutableStateOf<TorrentMediaFile?>(null) }
+    var selected by selection
     var input by remember { mutableStateOf<Uri?>(null) }
     var importGeneration by remember { mutableIntStateOf(0) }
     val sessionMutex = remember { Mutex() }
-    var session by remember { mutableStateOf<TorrentMediaSession?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(false) }
     var consent by remember { mutableStateOf(TorrentPreferences.hasConsent(context)) }
@@ -51,7 +50,6 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     val canDownload = consent && Build.VERSION.SDK_INT >= 29 && download?.running != true
     var query by remember { mutableStateOf("") }
     var kind by remember { mutableStateOf<TorrentMediaKind?>(null) }
-    var stats by remember { mutableStateOf<TorrentStreamStats?>(null) }
     var home by remember { mutableStateOf<List<TorrentHomeEntry>>(emptyList()) }
     var homeLoading by remember { mutableStateOf(false) }
     var loadedQuery by remember { mutableStateOf<String?>(null) }
@@ -152,33 +150,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         }
         TorrentAudioPlayback.stop(context)
         showAudioPlayer = false
-        sessionMutex.withLock {
-            var opened: TorrentMediaSession? = null
-            loading = true
-            error = null
-            try {
-                withContext(NonCancellable + Dispatchers.IO) {
-                    opened = GoTorrentPlaybackSession.start(context.cacheDir, current, file)
-                }
-                ensureActive()
-                session = opened
-                loading = false
-                while (isActive) {
-                    stats = withContext(Dispatchers.IO) { opened!!.stats() }
-                    delay(1000)
-                }
-            } catch (cancel: CancellationException) { throw cancel }
-            catch (failure: Throwable) {
-                error = "P2P: " + (failure.message ?: "Не удалось открыть торрент")
-                selected = null
-            } finally {
-                session = null
-                stats = null
-                loading = true
-                try { withContext(NonCancellable + Dispatchers.IO) { opened?.close() } }
-                finally { loading = false }
-            }
-        }
+        error = null
     }
 
     fun submitSiteSearch() {
@@ -195,21 +167,6 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         downloadSelection = files
     }
 
-    @Composable
-    fun DownloadStatus() {
-        download?.let { item ->
-            Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                Column(Modifier.padding(8.dp)) {
-                    Text(item.message, style = MaterialTheme.typography.labelMedium)
-                    if (item.running) {
-                        LinearProgressIndicator(progress = { item.fraction }, modifier = Modifier.fillMaxWidth())
-                        TextButton(onClick = { TorrentDownloads.cancel() }) { Text("Отменить загрузку") }
-                    }
-                }
-            }
-        }
-    }
-
     fun back() {
         if (showAudioPlayer && audioQueue != null) showAudioPlayer = false
         else if (selected != null) selected = null
@@ -219,7 +176,17 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     BackHandler(enabled = embedded) { back() }
     @Composable fun Content() {
         Surface(modifier = Modifier.fillMaxSize(), color = seasonalColor(MaterialTheme.colorScheme.background, androidx.compose.ui.graphics.Color.Transparent)) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 4.dp,
+                vertical = if (selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
+                val current = catalog
+                val video = selected?.takeIf { it.kind == TorrentMediaKind.VIDEO }
+                if (video != null && current != null && consent) {
+                    TorrentVideoHost(current, video, sessionMutex,
+                        onSelect = { selected = it }, onCatalog = { selected = null },
+                        onDownload = if (canDownload) ({ requestDownload(current, listOf(video)) }) else null,
+                        modifier = Modifier.weight(1f))
+                    return@Column
+                }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
                     IconButton(onClick = { siteSearchOpen = true }, enabled = consent) {
@@ -228,52 +195,19 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Filled.Settings, "Настройки торрентов") }
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Закрыть торренты") }
                 }
-                val active = session
                 val playingAudio = audioQueue
                 if (showAudioPlayer && playingAudio != null && consent) {
-                    DownloadStatus()
+                    TorrentDownloadProgress()
                     TorrentBackgroundAudioPlayer(playingAudio,
                         onList = { catalog = playingAudio.catalog; query = ""; kind = null; showAudioPlayer = false },
                         onStop = { TorrentAudioPlayback.stop(context); showAudioPlayer = false },
                         onDownload = if (canDownload) ({ file -> requestDownload(playingAudio.catalog, listOf(file)) }) else null,
                         modifier = Modifier.weight(1f))
-                } else if (active != null && selected == active.media) {
-                    DownloadStatus()
-                    val factory = remember(active) { active.dataSourceFactory() }
-                    val status = stats?.let { "TORRENT · " + it.engine + " · Подключено: " + it.peers +
-                        (if (it.discovered >= 0) " / найдено: " + it.discovered else "") + " · Сиды: " +
-                        it.seeds + " · " + it.bytesPerSecond / 1024 + " КБ/с · " +
-                        (100L * it.received / it.total.coerceAtLeast(1)).coerceIn(0,100) + "%" + " · " + it.received / 1048576 + " МБ" +
-                        (if (it.nativeError != 0) " · Код: " + it.nativeError else "")
-                    } ?: "TORRENT · Anacrolix · Подключение"
-                    val playlist = catalog?.files.orEmpty().filter { it.kind == active.media.kind }
-                    val currentIndex = playlist.indexOf(active.media)
-                    val previous = playlist.getOrNull(currentIndex - 1).takeIf { currentIndex >= 0 }
-                    val next = playlist.getOrNull(currentIndex + 1).takeIf { currentIndex >= 0 }
-                    val navigation = if (playlist.size > 1 && currentIndex >= 0) TorrentPlayerNavigation(
-                        index = currentIndex, count = playlist.size,
-                        onPrevious = previous?.let { item -> { selected = item } },
-                        onNext = next?.let { item -> { selected = item } },
-                        onList = { selected = null },
-                        onEnded = next?.takeIf { active.media.kind == TorrentMediaKind.AUDIO }?.let { item -> { selected = item } }
-                    ) else null
-                    key(active) {
-                        CinemaNativeInlinePlayer(
-                            title = active.media.name, sourceKey = active.sourceKey,
-                            streamUrl = active.uri.toString(), torrentFactory = factory,
-                            torrentStatus = status, torrentNavigation = navigation,
-                            torrentAudioOnly = active.media.kind == TorrentMediaKind.AUDIO,
-                            onTorrentDownload = if (canDownload) ({ catalog?.let { requestDownload(it, listOf(active.media)) } }) else null,
-                            modifier = Modifier.weight(1f),
-                            onExpandedChange = { if (!it) selected = null },
-                            onClose = { selected = null }
-                        )
-                    }
                 } else {
                     val list = catalog
                     @Composable
                     fun CommonHeader() {
-                        DownloadStatus()
+                        TorrentDownloadProgress()
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically) {
                             if (catalog != null) TextButton(onClick = {
@@ -404,7 +338,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                         }
                     }
                 }
-                if (!showAudioPlayer && playingAudio != null && active == null && consent) {
+                if (!showAudioPlayer && playingAudio != null && consent) {
                     TorrentAudioMiniPlayer(playingAudio, onExpand = { showAudioPlayer = true },
                         onStop = { TorrentAudioPlayback.stop(context) })
                 }

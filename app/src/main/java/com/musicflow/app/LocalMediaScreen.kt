@@ -24,7 +24,8 @@ import kotlinx.coroutines.withContext
 
 @Composable
 internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifier,
-    onPlay: (List<LocalMediaEntry>,Int) -> Unit, onDownloads: (() -> Unit)? = null) {
+    onPlay: (List<LocalMediaEntry>,Int) -> Unit, onDownloads: (() -> Unit)? = null,
+    visible: Boolean = true) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
     var query by rememberSaveable(kind) { mutableStateOf("") }
@@ -60,7 +61,10 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
     val shown = remember(all,kind,filter,query) { LocalMediaPolicy.visible(all,kind,filter,query) }
     val groups = remember(shown, filter) { shown.groupBy { LocalMediaPolicy.group(it,filter) } }
     val granted = LocalMediaLibrary.hasPermission(context,kind)
-    LazyColumn(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp),
+    val listState = androidx.compose.foundation.lazy.rememberLazyListState()
+    // Keep filters, picked files and the scroll anchor while watching a local film.
+    if (!visible) return
+    LazyColumn(modifier.fillMaxWidth(), state = listState, verticalArrangement = Arrangement.spacedBy(6.dp),
         contentPadding = PaddingValues(bottom = 8.dp)) {
         item {
             Text(if (kind == LocalMediaKind.AUDIO) "Моя музыка" else "Мои фильмы",

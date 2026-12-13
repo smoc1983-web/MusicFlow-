@@ -229,6 +229,7 @@ private fun LibraryFile.cleanupCandidate(): CleanupCandidate = when (this) {
 @Composable
 internal fun VideoDownloadsScreen(
     modifier: Modifier = Modifier,
+    belowTorrent: Boolean = false,
     onBeforePlayback: () -> Unit = {}
 ) {
     val context = LocalContext.current
@@ -344,8 +345,16 @@ internal fun VideoDownloadsScreen(
     }
     Column(modifier.fillMaxSize().padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text("Загрузки · ход скачивания", style = MaterialTheme.typography.titleLarge)
-        Text("Здесь видны текущие загрузки: процент выполнения, объём, скорость и оставшееся время (если сервер сообщил размер). Можно остановить, продолжить или открыть готовый файл. Обычные MP4 доступны другим плеерам. HLS можно открыть в совместимом стороннем плеере без перекодировки; DASH доступен во встроенном плеере.",
+        // Torrent saves are MediaStore rows, outside the HLS/DASH and DownloadManager list.
+        if (belowTorrent && files.isEmpty() && !hlsState.active && loadError == null) {
+            OutlinedButton(onClick = { MediaDownloads.openDownloads(context) }) {
+                Text("Файлы Android")
+            }
+            return@Column
+        }
+        Text(if (belowTorrent) "Другие загрузки" else "Загрузки · ход скачивания",
+            style = MaterialTheme.typography.titleLarge)
+        if (!belowTorrent) Text("Здесь видны текущие загрузки: процент выполнения, объём, скорость и оставшееся время (если сервер сообщил размер). Можно остановить, продолжить или открыть готовый файл. Обычные MP4 доступны другим плеерам. HLS можно открыть в совместимом стороннем плеере без перекодировки; DASH доступен во встроенном плеере.",
             style = MaterialTheme.typography.bodySmall)
         Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {

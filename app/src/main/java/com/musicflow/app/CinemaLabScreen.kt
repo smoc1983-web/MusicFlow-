@@ -56,7 +56,8 @@ private val CinemaTextMuted: Color
     @Composable get() = seasonalColor(Color(0xFFB5B6C5), Color(0xFFD8BCA2))
 
 @Composable
-internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
+internal fun CinemaLabScreen(modifier: Modifier = Modifier,
+    expandedState: MutableState<Boolean> = remember { mutableStateOf(false) }) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var sources by remember { mutableStateOf(CinemaNativeSources.sources(context)) }
@@ -85,7 +86,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
     var seriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var activeSeriesGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
     var playing by remember { mutableStateOf<Pair<CinemaTitle, String>?>(null) }
-    var playerExpanded by remember { mutableStateOf(false) }
+    var playerExpanded by expandedState
     var playerShow by remember { mutableStateOf<CinemaTvShow?>(null) }
     var playerSeriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var playerGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
@@ -484,6 +485,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier) {
                 displayTitle = if (item.kind == CinemaKind.SERIES)
                     playerShow?.name ?: CinemaSeriesGrouping.titleFor(item.title) else item.title,
                 episodeSubtitle = CinemaEpisodeVariantsPolicy.playerSubtitle(item),
+                genre = item.genre,
                 sourceKey = item.key,
                 streamUrl = url,
                 pageUrl = item.pageUrl,
