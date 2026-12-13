@@ -33,7 +33,7 @@ class TorrentRemoteAndroidTest {
     private val selected = mutableStateOf<TorrentMediaFile?>(null)
     private val mutex = Mutex()
 
-    private fun launch(catalog: TorrentCatalog, failFirst: Boolean = false) {
+    private fun launch(catalog: TorrentCatalog, failFirst: Boolean = false, stall: java.util.concurrent.CountDownLatch? = null) {
         ui.runOnIdle {
             selected.value = catalog.files.first()
             ui.activity.setContent {
@@ -50,10 +50,11 @@ class TorrentRemoteAndroidTest {
                                     TorrentVideoHost(catalog, file, mutex,
                                         onSelect = { selected.value = it }, onCatalog = { selected.value = null },
                                         onDownload = { TorrentDownloads.start(context, catalog, listOf(file)) },
-                                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp, vertical = 6.dp),
+                                        modifier = Modifier.weight(1f).padding(horizontal = 4.dp),
                                         open = {
                                             if (opens.incrementAndGet() == 1 && failFirst) error("Controlled failure")
-                                            GoTorrentPlaybackSession.start(context.cacheDir, catalog, it, localOnly = true)
+                                            val session = GoTorrentPlaybackSession.start(context.cacheDir, catalog, it, localOnly = true)
+                                            if (stall == null) session else StalledRead(session, stall)
                                         })
                                 }
                                 CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(true)) {
@@ -111,6 +112,8 @@ class TorrentRemoteAndroidTest {
             ui.onNodeWithText("Озвучка").assertExists()
             ui.onNodeWithText("Качество:", substring = true).assertDoesNotExist()
             shot("series")
+            ui.onNodeWithText("Загрузки").performScrollTo()
+            shot("actions")
             val start = position()
             press("+15 с")
             val saved = position()
@@ -150,7 +153,7 @@ class TorrentRemoteAndroidTest {
             press("Пред.")
             await(hasText("Серии 3 из 4"))
             pause()
-            press("К каталогу")
+            ui.onNodeWithText("К каталогу").performClick()
             ui.runOnIdle { assertNull(selected.value); selected.value = catalog.files.first() }
             pause()
             assertTrue(position() >= saved)
@@ -170,14 +173,14 @@ class TorrentRemoteAndroidTest {
             pause()
             assertTrue(position() < saved)
             ui.onNodeWithText("Скачать серию").assertDoesNotExist()
-            press("К каталогу")
+            ui.onNodeWithText("К каталогу").performClick()
         } finally {
             TorrentPreferences.setConsent(context, consent)
             TrackResumeSettings.setEnabled(context, resume)
         }
     }
 
-    @Test fun singleFileFailureAndRetry() = TorrentVideoFixture(false).use { fixture ->
+    @Test fun singleFileFailureAndRetry(): Unit = TorrentVideoFixture(false).use { fixture ->
         fixture.share()
         launch(fixture.catalog, failFirst = true)
         await(hasText("Не удалось запустить"))
@@ -199,15 +202,45 @@ class TorrentRemoteAndroidTest {
         assertFalse(buttons[0].overlaps(buttons[1]))
         assertTrue(buttons.last().bottom <= nav.top)
         shot("large")
-        press("К каталогу")
+        ui.onNodeWithText("К каталогу").performClick()
     }
 
-    @Test fun noPeersOffersRetry() = TorrentVideoFixture(false).use { fixture ->
+    // Stall a real Media3 read after the first few seconds. Progress at the peer
+    // can already be 100% while the decoder is still waiting for the next block.
+    private class StalledRead(val inner: TorrentMediaSession, val gate: java.util.concurrent.CountDownLatch) :
+        TorrentMediaSession {
+        override val media = inner.media
+        override val uri = inner.uri
+        override val sourceKey = inner.sourceKey
+        override fun stats() = inner.stats()
+        override fun close() { gate.countDown(); inner.close() }
+        override fun read(position: Long, buffer: ByteArray, offset: Int, length: Int): Int {
+            if (position >= 170_000L) gate.await(35, java.util.concurrent.TimeUnit.SECONDS)
+            return inner.read(position, buffer, offset, length)
+        }
+    }
+
+    @Test fun rebufferAndRecover() = TorrentVideoFixture(true).use { fixture ->
+        fixture.share()
+        val gate = java.util.concurrent.CountDownLatch(1)
+        try {
+            launch(fixture.catalog, stall = gate)
+            await(hasText("Идёт просмотр"))
+            await(hasText("Буферизация"))
+            shot("buffer")
+        } finally { gate.countDown() }
+        await(hasText("Идёт просмотр"))
+        assertEquals(1, opens.get())
+        ui.onNodeWithText("К каталогу").performClick()
+        Unit
+    }
+
+    @Test fun noPeersOffersRetry(): Unit = TorrentVideoFixture(false).use { fixture ->
         launch(fixture.catalog)
         await(hasText("Ищем источники"))
         await(hasText("Повторить"))
         ui.onNodeWithText("+15 с").assertIsNotEnabled()
         shot("waiting")
-        press("К каталогу")
+        ui.onNodeWithText("К каталогу").performClick()
     }
 }

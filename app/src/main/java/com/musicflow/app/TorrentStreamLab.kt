@@ -176,7 +176,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     BackHandler(enabled = embedded) { back() }
     @Composable fun Content() {
         Surface(modifier = Modifier.fillMaxSize(), color = seasonalColor(MaterialTheme.colorScheme.background, androidx.compose.ui.graphics.Color.Transparent)) {
-            Column(Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 6.dp)) {
+            Column(Modifier.fillMaxSize().padding(horizontal = 4.dp,
+                vertical = if (selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
                 val current = catalog
                 val video = selected?.takeIf { it.kind == TorrentMediaKind.VIDEO }
                 if (video != null && current != null && consent) {

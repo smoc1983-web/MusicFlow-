@@ -7,6 +7,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -31,12 +32,12 @@ internal fun TorrentPortraitPlayer(
     Column(modifier.fillMaxWidth()) {
         TextButton(onClick = model.onCatalog, modifier = Modifier.heightIn(min = 48.dp),
             contentPadding = PaddingValues(horizontal = 4.dp)) {
-            Icon(Icons.Filled.ArrowBack, null, Modifier.size(32.dp)
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, null, Modifier.size(32.dp)
                 .background(palette.muted.copy(alpha = 0.1f), CircleShape).padding(5.dp), tint = palette.accent)
             Spacer(Modifier.width(8.dp))
             Text("К каталогу", color = palette.accent)
         }
-        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 10.dp),
+        Column(Modifier.fillMaxWidth().weight(1f).verticalScroll(rememberScrollState()).padding(bottom = 4.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Column(Modifier.padding(horizontal = 4.dp)) {
                 Text(model.title, color = palette.foreground, fontWeight = FontWeight.Bold,
@@ -46,8 +47,8 @@ internal fun TorrentPortraitPlayer(
             if (video != null) video() else Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)
                 .background(palette.surface.copy(alpha = 1f)))
             Column(Modifier.fillMaxWidth().background(palette.surface.copy(alpha = 1f), RoundedCornerShape(20.dp))
-                .padding(start = 10.dp, end = 10.dp, bottom = 10.dp)) {
-                CinemaTransportBar(player.takeUnless { failed }, playing && !failed, onFullscreen)
+                .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
+                CinemaTransportBar(player.takeUnless { failed }, playing && !failed, onFullscreen, compact = true)
                 TorrentStatus(model, player, failed, wasReady)
                 if (model.series) EpisodeControls(model)
                 FlowRow(Modifier.fillMaxWidth(),

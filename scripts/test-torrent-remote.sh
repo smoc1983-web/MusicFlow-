@@ -8,13 +8,13 @@ report=$(mktemp)
 trap 'rm -f "$report"' EXIT
 adb shell am instrument -w -e class com.musicflow.app.TorrentRemoteAndroidTest \
     com.musicflow.preview.dev.test/androidx.test.runner.AndroidJUnitRunner > "$report"
-shots=(series single files info waiting failure downloads large)
+shots=(series actions buffer single files info waiting failure downloads large)
 for shot in "${shots[@]}"; do
     if adb shell run-as com.musicflow.preview.dev test -s "cache/torrent-$shot.png"; then
         adb exec-out run-as com.musicflow.preview.dev cat "cache/torrent-$shot.png" > "torrent-proof/$shot.png"
     fi
 done
-if ! grep -F 'OK (3 tests)' "$report"; then
+if ! grep -F 'OK (4 tests)' "$report"; then
     sed -E 's#https?://[^[:space:]]+#[url]#g' "$report" | head -100
     exit 1
 fi

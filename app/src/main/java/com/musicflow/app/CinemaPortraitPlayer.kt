@@ -123,7 +123,7 @@ internal fun RemoteButton(
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen: () -> Unit) {
+internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen: () -> Unit, compact: Boolean = false) {
     val palette = LocalMusicFlowPalette.current
     var duration by remember(player) { mutableLongStateOf(player?.duration ?: -1L) }
     var position by remember(player) { mutableLongStateOf(player?.currentPosition ?: 0L) }
@@ -146,28 +146,30 @@ internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen:
     }
     val progress = scrub ?: if (canSeek) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
     Column {
-        Slider(value = progress, onValueChange = { scrub = it },
-            onValueChangeFinished = {
-                scrub?.let {
-                    if (canSeek && player?.isCurrentMediaItemSeekable == true) {
-                        position = (it * duration).toLong().coerceIn(0L, duration)
-                        player.seekTo(position)
+        Box(Modifier.fillMaxWidth()) {
+            Slider(value = progress, onValueChange = { scrub = it },
+                onValueChangeFinished = {
+                    scrub?.let {
+                        if (canSeek && player?.isCurrentMediaItemSeekable == true) {
+                            position = (it * duration).toLong().coerceIn(0L, duration)
+                            player.seekTo(position)
+                        }
                     }
-                }
-                scrub = null
-            }, enabled = canSeek, modifier = Modifier.fillMaxWidth().testTag("cinema-scrubber"),
-            thumb = { Box(Modifier.size(12.dp).background(palette.accent, CircleShape)) },
-            track = {
-                Box(Modifier.fillMaxWidth().height(4.dp)
-                    .background(palette.foreground.copy(alpha = 0.24f), CircleShape)) {
-                    Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(palette.accent, CircleShape))
-                }
-            })
-        Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(CinemaTransport.time(scrub?.let { (it * duration).toLong() } ?: position),
-                Modifier.testTag("cinema-position"), color = palette.foreground, style = MaterialTheme.typography.labelMedium)
-            Text(CinemaTransport.time(if (duration > 0) duration else -1), Modifier.testTag("cinema-duration"),
-                color = palette.muted, style = MaterialTheme.typography.labelMedium)
+                    scrub = null
+                }, enabled = canSeek, modifier = Modifier.fillMaxWidth().testTag("cinema-scrubber"),
+                thumb = { Box(Modifier.size(12.dp).background(palette.accent, CircleShape)) },
+                track = {
+                    Box(Modifier.fillMaxWidth().height(4.dp)
+                        .background(palette.foreground.copy(alpha = 0.24f), CircleShape)) {
+                        Box(Modifier.fillMaxWidth(progress).fillMaxHeight().background(palette.accent, CircleShape))
+                    }
+                })
+            Row(Modifier.fillMaxWidth().padding(horizontal = 5.dp).padding(top = if (compact) 29.dp else 48.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(CinemaTransport.time(scrub?.let { (it * duration).toLong() } ?: position),
+                    Modifier.testTag("cinema-position"), color = palette.foreground, style = MaterialTheme.typography.labelMedium)
+                Text(CinemaTransport.time(if (duration > 0) duration else -1), Modifier.testTag("cinema-duration"),
+                    color = palette.muted, style = MaterialTheme.typography.labelMedium)
+            }
         }
         val seekSize = minOf(16f, 19f / LocalDensity.current.fontScale).sp
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -184,7 +186,7 @@ internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen:
                     if (player.playbackState == Player.STATE_IDLE) player.prepare()
                     player.play()
                 }
-            }, modifier = Modifier.size(64.dp), colors = IconButtonDefaults.filledIconButtonColors(
+            }, modifier = Modifier.size(if (compact) 60.dp else 64.dp), colors = IconButtonDefaults.filledIconButtonColors(
                 containerColor = palette.accent, contentColor = palette.background)) {
                 Icon(if (playing) Icons.Filled.Pause else Icons.Filled.PlayArrow,
                     if (playing) "Пауза видео" else "Воспроизвести видео", Modifier.size(34.dp))
@@ -196,7 +198,8 @@ internal fun CinemaTransportBar(player: Player?, playing: Boolean, onFullscreen:
                     Text("+15 с", fontSize = seekSize, fontWeight = FontWeight.Bold)
                 }
                 IconButton(onClick = onFullscreen, enabled = player != null) {
-                    Icon(Icons.Filled.Fullscreen, "На весь экран", Modifier.size(28.dp), tint = palette.accent)
+                    Icon(Icons.Filled.Fullscreen, "На весь экран", Modifier.size(28.dp),
+                        tint = if (player == null) palette.muted.copy(alpha = 0.4f) else palette.accent)
                 }
             }
         }
