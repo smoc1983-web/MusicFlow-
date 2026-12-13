@@ -21,6 +21,7 @@ internal class TorrentVideoFixture(series: Boolean) : AutoCloseable {
     private val tracker = MockWebServer().apply {
         dispatcher = object : Dispatcher() {
             override fun dispatch(request: RecordedRequest): MockResponse {
+                delayAnnounce?.await(15, java.util.concurrent.TimeUnit.SECONDS)
                 val port = seedPort.get()
                 val body = Buffer().writeUtf8("d8:completei1e10:incompletei1e8:intervali1e5:peers")
                 if (port == 0) body.writeUtf8("0:")
