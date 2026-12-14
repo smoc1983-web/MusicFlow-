@@ -15,6 +15,7 @@ run_suite() {
     fi
 }
 
+bash scripts/test-search-history.sh
 run_suite MusicRecoveryAndroidTest "3 tests"
 run_suite VinylArtworkAndroidTest "1 test"
 if [[ "${VINYL_FRAMES:-false}" == true ]]; then
