@@ -14,7 +14,7 @@ for shot in "${shots[@]}"; do
         adb exec-out run-as com.musicflow.preview.dev cat "cache/torrent-$shot.png" > "torrent-proof/$shot.png"
     fi
 done
-if ! grep -F 'OK (6 tests)' "$report"; then
+if ! grep -F 'OK (7 tests)' "$report"; then
     sed -E 's#https?://[^[:space:]]+#[url]#g' "$report" | head -100
     exit 1
 fi

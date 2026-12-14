@@ -187,6 +187,28 @@ class TorrentRemoteAndroidTest {
         }
     }
 
+    @Test fun fullscreenSeriesSwitchKeepsLandscape(): Unit = TorrentVideoFixture(true).use { fixture ->
+        fixture.share()
+        launch(fixture.catalog)
+        pause()
+        ui.onNodeWithContentDescription("На весь экран").performClick()
+        ui.waitUntil(15_000) { context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        await(hasContentDescription("Мини-плеер"))
+        ui.onNodeWithContentDescription("Предыдущая серия").assertIsNotEnabled()
+        ui.onNodeWithContentDescription("Следующая серия").performClick()
+        await(hasText("Серии 2 из 4"))
+        assertEquals(Configuration.ORIENTATION_LANDSCAPE, context.resources.configuration.orientation)
+        assertEquals(2, opens.get())
+        ui.onNodeWithContentDescription("Мини-плеер").performClick()
+        ui.waitUntil(15_000) { context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
+        pause()
+        ui.onNodeWithText("Серии 2 из 4").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Предыдущая серия").performClick()
+        await(hasText("Серии 1 из 4"))
+        pause()
+        ui.onNodeWithText("К каталогу").performClick()
+    }
+
     @Test fun singleFileFailureAndRetry(): Unit = TorrentVideoFixture(false).use { fixture ->
         fixture.share()
         launch(fixture.catalog, failFirst = true)
