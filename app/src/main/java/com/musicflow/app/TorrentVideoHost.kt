@@ -61,6 +61,7 @@ internal fun TorrentVideoHost(
     val title = remember(catalog, selected) {
         TorrentVideoPolicy.title(catalog.coverEntry?.title, catalog.name, selected.name, videos.size > 1)
     }
+    val browser = remember(catalog, selected) { TorrentFileBrowserState(selected) }
     var attempt by remember(catalog, selected) { mutableIntStateOf(0) }
     val download by TorrentDownloads.status.collectAsState()
     val saved by produceState<Boolean?>(null, catalog, selected, download?.running) {
@@ -123,7 +124,7 @@ internal fun TorrentVideoHost(
             )
         }
         sheet?.takeUnless { it == TorrentSheet.DOWNLOADS }?.let {
-            TorrentDetails(it, model) { sheet = null }
+            TorrentDetails(it, model, browser) { sheet = null }
         }
     }
 }

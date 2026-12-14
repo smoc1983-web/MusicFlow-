@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
@@ -490,6 +489,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 streamUrl = url,
                 pageUrl = item.pageUrl,
                 seriesShow = playerShow,
+                seriesCurrent = item,
                 seriesSeason = playerSeason,
                 seriesEpisodes = playerEpisodes,
                 seriesLoading = playerEpisodesBusy,
@@ -731,140 +731,144 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 modifier = Modifier.fillMaxWidth(0.96f).heightIn(max = 670.dp),
                 color = CinemaTile, shape = RoundedCornerShape(24.dp)
             ) {
-                Column(
-                    Modifier.verticalScroll(rememberScrollState()).padding(18.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Row(verticalAlignment = Alignment.Top) {
-                        CinemaPoster(current.poster, Modifier.width(110.dp).height(155.dp))
-                        Spacer(Modifier.width(13.dp))
-                        Column(Modifier.weight(1f)) {
-                            Text(current.title,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = Color.White, fontWeight = FontWeight.Bold)
-                            Text(current.genre, color = CinemaPurple)
-                            if (current.kind == CinemaKind.MOVIE ||
-                                (current.episodeNumber != null && activeSeriesGroup == null)) {
-                                CinemaWatchedLabel(current.key in watchedKeys)
-                                TextButton(onClick = {
-                                    CinemaLabSources.setWatched(context, current.key,
-                                        current.key !in watchedKeys)
-                                }) {
-                                    Text(if (current.key in watchedKeys) "Снять отметку"
-                                        else "Отметить просмотренным", color = CinemaPurple)
-                                }
-                            }
-                            current.year?.let {
-                                Text(it.toString(), color = CinemaTextMuted)
-                            }
-                        }
-                    }
-                    Text(current.description, color = Color.White,
-                        style = MaterialTheme.typography.bodyMedium)
-                    if (detailsBusy) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text("Загружаем сведения…", color = CinemaTextMuted)
-                    }
-                    detailsError?.let {
-                        Text(it, color = Color(0xFFFFB4B4),
-                            style = MaterialTheme.typography.bodySmall)
-                    }
-                    if (current.hasPlayback) {
-                        Button(onClick = { startVideo(current) },
-                            modifier = Modifier.fillMaxWidth()) {
-                            Icon(Icons.Filled.PlayArrow, null)
-                            Text("Смотреть")
-                        }
-                    }
-                    val chosenGroup = activeSeriesGroup
-                    val selectedShow = tvShow ?: chosenGroup?.let { group ->
-                        CinemaTvShow(
-                            id = 0, name = group.title, description = "",
-                            seasons = group.seasons.maxOrNull() ?: 1,
-                            cover = group.representative.poster
-                        )
-                    }
+                val chosenGroup = activeSeriesGroup
+                val selectedShow = tvShow ?: chosenGroup?.let { group ->
+                    CinemaTvShow(
+                        id = 0, name = group.title, description = "",
+                        seasons = group.seasons.maxOrNull() ?: 1,
+                        cover = group.representative.poster
+                    )
+                }
+                val guide = seriesLookup?.guide
+                val groupedEpisodes = remember(selectedShow, season, current.sourceId, episodes, chosenGroup) {
                     selectedShow?.let { show ->
-                        HorizontalDivider()
-                        Text("Сериал: " + show.name, fontWeight = FontWeight.Bold,
-                            color = Color.White)
-                        Text("Выберите сезон", color = CinemaTextMuted)
-                        Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            (1..show.seasons).forEach { n ->
-                                FilterChip(
-                                    selected = season == n,
-                                    onClick = { season = n },
-                                    label = { Text(
-                                        "Сезон $n" + (seriesLookup?.guide
-                                            ?.inSeason(n)?.size?.takeIf { it > 0 }
-                                            ?.let { " · $it" } ?: "")
-                                    ) }
-                                )
-                            }
-                        }
-                        if (episodesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
-                        val groupedEpisodes = CinemaSeriesSearch.mergeSeasonCandidates(
+                        CinemaSeriesSearch.mergeSeasonCandidates(
                             show.name, show.id, season, current.sourceId,
                             episodes, chosenGroup?.episodesIn(season).orEmpty()
                         )
-                        val guide = seriesLookup?.guide
-                        val episodeGroups = CinemaEpisodeVariantsPolicy.group(groupedEpisodes, season)
-                        Text("Просмотрено в найденных сериях: " +
-                            CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
-                            " из " + episodeGroups.count { it.number != null },
-                            color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall)
-                        val coverage = CinemaEpisodeAudit.coverage(
-                            guide, season, groupedEpisodes
-                        )
-                        Text(
-                            if (coverage.verifiedGuide) {
-                                "Эталон TVmaze: " + guide!!.seasons().size +
-                                    " сезонов · " + coverage.expectedCount +
-                                    " серий в сезоне. Найдено: " + coverage.foundCount
-                            } else {
-                                "Эталонное количество серий не подтверждено. " +
-                                    "В источниках найдено: " + groupedEpisodes.size +
-                                    ". Пропуски проверяются по нумерации."
-                            },
-                            color = CinemaTextMuted,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-                        if (guide != null) {
-                            TextButton(onClick = {
-                                runCatching {
-                                    context.startActivity(Intent(
-                                        Intent.ACTION_VIEW, Uri.parse(guide.url)
-                                    ))
+                    }.orEmpty()
+                }
+                val coverage = remember(guide, season, groupedEpisodes) {
+                    CinemaEpisodeAudit.coverage(guide, season, groupedEpisodes)
+                }
+                val rows = remember(groupedEpisodes, season, coverage) {
+                    CinemaEpisodeVariantsPolicy.rows(groupedEpisodes, season, coverage.missing)
+                }
+                LazyColumn(
+                    contentPadding = PaddingValues(18.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    item(key = "details") {
+                        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            Row(verticalAlignment = Alignment.Top) {
+                                CinemaPoster(current.poster, Modifier.width(110.dp).height(155.dp))
+                                Spacer(Modifier.width(13.dp))
+                                Column(Modifier.weight(1f)) {
+                                    Text(current.title,
+                                        style = MaterialTheme.typography.titleLarge,
+                                        color = Color.White, fontWeight = FontWeight.Bold)
+                                    Text(current.genre, color = CinemaPurple)
+                                    if (current.kind == CinemaKind.MOVIE ||
+                                        (current.episodeNumber != null && activeSeriesGroup == null)) {
+                                        CinemaWatchedLabel(current.key in watchedKeys)
+                                        TextButton(onClick = {
+                                            CinemaLabSources.setWatched(context, current.key,
+                                                current.key !in watchedKeys)
+                                        }) {
+                                            Text(if (current.key in watchedKeys) "Снять отметку"
+                                                else "Отметить просмотренным", color = CinemaPurple)
+                                        }
+                                    }
+                                    current.year?.let {
+                                        Text(it.toString(), color = CinemaTextMuted)
+                                    }
                                 }
-                            }) {
-                                Text("Источник списка: TVmaze", color = CinemaPurple)
                             }
-                        }
-                        if (episodeAuditMessage.isNotBlank()) {
-                            Text(episodeAuditMessage, color = CinemaTextMuted,
-                                style = MaterialTheme.typography.labelSmall)
-                        }
-                        if (groupedEpisodes.isEmpty() &&
-                            coverage.expected.isEmpty() && !episodesBusy) {
-                            Text("Для выбранного сезона серии пока недоступны.",
-                                color = CinemaTextMuted)
-                        }
-                        val rows = CinemaEpisodeVariantsPolicy.rows(
-                            groupedEpisodes, season, coverage.missing)
-                        rows.forEach { episode ->
-                            key(episode.key) {
-                                CinemaEpisodeVariantCard(episode, watchedKeys, episodesBusy, ::openEpisode)
+                            Text(current.description, color = Color.White,
+                                style = MaterialTheme.typography.bodyMedium)
+                            if (detailsBusy) {
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                Text("Загружаем сведения…", color = CinemaTextMuted)
+                            }
+                            detailsError?.let {
+                                Text(it, color = Color(0xFFFFB4B4),
+                                    style = MaterialTheme.typography.bodySmall)
+                            }
+                            if (current.hasPlayback) {
+                                Button(onClick = { startVideo(current) },
+                                    modifier = Modifier.fillMaxWidth()) {
+                                    Icon(Icons.Filled.PlayArrow, null)
+                                    Text("Смотреть")
+                                }
                             }
                         }
                     }
-                    current.playbackDiagnostic?.let {
-                        Text(it, color = CinemaTextMuted,
-                            style = MaterialTheme.typography.labelSmall)
+                    selectedShow?.let { show ->
+                        item(key = "season-selector") {
+                            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                HorizontalDivider()
+                                Text("Сериал: " + show.name, fontWeight = FontWeight.Bold,
+                                    color = Color.White)
+                                Text("Выберите сезон", color = CinemaTextMuted)
+                                CinemaSeasonStrip(show.seasons, season, { season = it }) { n ->
+                                    seriesLookup?.guide?.inSeason(n)?.size?.takeIf { it > 0 }?.let { " · $it" } ?: ""
+                                }
+                                if (episodesBusy) LinearProgressIndicator(Modifier.fillMaxWidth())
+                                val episodeGroups = rows.filter { it.variants.isNotEmpty() }
+                                Text("Просмотрено в найденных сериях: " +
+                                    CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                                    " из " + episodeGroups.count { it.number != null },
+                                    color = CinemaTextMuted, style = MaterialTheme.typography.bodySmall)
+                                Text(
+                                    if (coverage.verifiedGuide) {
+                                        "Эталон TVmaze: " + guide!!.seasons().size +
+                                            " сезонов · " + coverage.expectedCount +
+                                            " серий в сезоне. Найдено: " + coverage.foundCount
+                                    } else {
+                                        "Эталонное количество серий не подтверждено. " +
+                                            "В источниках найдено: " + groupedEpisodes.size +
+                                            ". Пропуски проверяются по нумерации."
+                                    },
+                                    color = CinemaTextMuted,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                if (guide != null) {
+                                    TextButton(onClick = {
+                                        runCatching {
+                                            context.startActivity(Intent(
+                                                Intent.ACTION_VIEW, Uri.parse(guide.url)
+                                            ))
+                                        }
+                                    }) {
+                                        Text("Источник списка: TVmaze", color = CinemaPurple)
+                                    }
+                                }
+                                if (episodeAuditMessage.isNotBlank()) {
+                                    Text(episodeAuditMessage, color = CinemaTextMuted,
+                                        style = MaterialTheme.typography.labelSmall)
+                                }
+                                if (groupedEpisodes.isEmpty() &&
+                                    coverage.expected.isEmpty() && !episodesBusy) {
+                                    Text("Для выбранного сезона серии пока недоступны.",
+                                        color = CinemaTextMuted)
+                                }
+                            }
+                        }
+                        items(rows, key = { it.key }) { episode ->
+                            CinemaEpisodeVariantCard(episode, watchedKeys, episodesBusy, ::openEpisode)
+                        }
                     }
-                    TextButton(onClick = { details = null },
-                        modifier = Modifier.align(Alignment.End)) {
-                        Text("Закрыть", color = CinemaPurple)
+                    item(key = "details-footer") {
+                        Column(Modifier.fillMaxWidth()) {
+                            current.playbackDiagnostic?.let {
+                                Text(it, color = CinemaTextMuted,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            TextButton(onClick = { details = null },
+                                modifier = Modifier.align(Alignment.End)) {
+                                Text("Закрыть", color = CinemaPurple)
+                            }
+                        }
                     }
                 }
             }

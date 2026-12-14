@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +66,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import coil.compose.rememberAsyncImagePainter
 
 private data class CinemaVideoQuality(
@@ -100,6 +101,7 @@ internal fun CinemaNativeInlinePlayer(
     onTorrentDownload: (() -> Unit)? = null,
     localFile: Boolean = false,
     seriesShow: CinemaTvShow? = null,
+    seriesCurrent: CinemaTitle? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
     seriesLoading: Boolean = false,
@@ -932,9 +934,10 @@ internal fun CinemaNativeInlinePlayer(
         }) { player.pause() }
     }
 
+    val episodeMemory = remember(seriesShow, sourceKey) { EpisodeScrollMemory() }
     if (seriesOpen && seriesShow != null) {
         CinemaPlayerSeasonsDialog(
-            show = seriesShow,
+            show = seriesShow, current = seriesCurrent, memory = episodeMemory,
             season = seriesSeason,
             episodes = seriesEpisodes,
             loading = seriesLoading,
@@ -954,8 +957,8 @@ internal fun CinemaNativeInlinePlayer(
 }
 
 @Composable
-private fun CinemaPlayerSeasonsDialog(
-    show: CinemaTvShow,
+internal fun CinemaPlayerSeasonsDialog(
+    show: CinemaTvShow, current: CinemaTitle?, memory: EpisodeScrollMemory,
     season: Int,
     episodes: List<CinemaTitle>,
     loading: Boolean,
@@ -968,16 +971,25 @@ private fun CinemaPlayerSeasonsDialog(
     onEpisode: (CinemaTitle) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val listState = rememberLazyListState()
     val context = LocalContext.current
-    val known = episodes.mapNotNull { it.episodeNumber }.toSet()
+    val scope = rememberCoroutineScope()
+    val known = remember(episodes) { episodes.mapNotNull { it.episodeNumber }.toSet() }
     val authoritative = expected.isNotEmpty()
-    val inferred = CinemaEpisodeAudit.coverage(null, season, episodes).expected
-    val expectedIndex = if (authoritative) expected else inferred
-    val missing = expectedIndex.map { it.number }.filterNot { it in known }
-    val episodeGroups = CinemaEpisodeVariantsPolicy.group(episodes, season)
-    val displayed = CinemaEpisodeVariantsPolicy.rows(episodes, season, missing)
-    LaunchedEffect(season) { listState.scrollToItem(0) }
+    val displayed = remember(episodes, season, expected) {
+        val index = expected.ifEmpty { CinemaEpisodeAudit.coverage(null, season, episodes).expected }
+        CinemaEpisodeVariantsPolicy.rows(episodes, season, index.map { it.number }.filterNot { it in known })
+    }
+    val episodeGroups = remember(displayed) { displayed.filter { it.variants.isNotEmpty() } }
+    val playing = remember(current) { current?.let(CinemaSeriesSearch::enrich) }
+    val activeKey = remember(displayed, playing, season) {
+        displayed.firstOrNull { row -> row.variants.any { it.key == playing?.key } }?.key
+            ?: playing?.takeIf { it.seasonNumber == season && it.episodeNumber != null }
+                ?.let { "episode:$season:" + it.episodeNumber }
+    }
+    val keys = remember(displayed) { listOf("summary") + displayed.map { it.key } }
+    val listState = rememberEpisodeListState(memory, season.toString(), keys, activeKey)
+    val activeIndex = activeKey?.let { keys.indexOf(it) } ?: -1
+    val playingSeason = playing?.seasonNumber
     Dialog(onDismissRequest = onDismiss) {
         val dialogView = LocalView.current
         val window = (dialogView.parent as? DialogWindowProvider)?.window
@@ -1002,54 +1014,62 @@ private fun CinemaPlayerSeasonsDialog(
                             tint = Color.White)
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    (1..show.seasons).forEach { number ->
-                        FilterChip(
-                            selected = season == number,
-                            onClick = { onSeason(number) },
-                            label = { Text("Сезон " + number) }
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { CinemaSeasonStrip(show.seasons, season, onSeason) }
+                    if (activeIndex >= 0 || (playingSeason != null && playingSeason != season)) {
+                        TextButton(onClick = {
+                            if (playingSeason != null && playingSeason != season) {
+                                memory.forget(playingSeason.toString())
+                                onSeason(playingSeason)
+                            } else if (activeIndex >= 0) {
+                                scope.launch { listState.animateScrollToItem(activeIndex) }
+                            }
+                        }) { Text("К текущей", color = LocalMusicFlowPalette.current.accent) }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Просмотрено из найденных: " +
-                    CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
-                    " / " + episodeGroups.count { it.number != null },
-                    color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                Text(
-                    if (authoritative) {
-                        "По TVmaze: " + expected.size +
-                            " серий. Найдено: " + expected.count { it.number in known }
-                    } else {
-                        "Полное количество не подтверждено. Найдено записей: " +
-                            episodes.size
-                    },
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (guideUrl != null) {
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW,
-                                Uri.parse(guideUrl)))
-                        }
-                    }) { Text("Источник сведений: TVmaze") }
-                }
-                if (auditMessage.isNotBlank()) {
-                    Text(auditMessage, color = Color.LightGray,
-                        style = MaterialTheme.typography.labelSmall)
-                }
-                if (displayed.isEmpty() && !loading) {
-                    Text("Серии этого сезона не найдены.", color = Color.LightGray)
-                }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.heightIn(max = 355.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).testTag("cinema-episodes"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    item(key = "summary") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Просмотрено из найденных: " +
+                                CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                                " / " + episodeGroups.count { it.number != null },
+                                color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (authoritative) {
+                                    "По TVmaze: " + expected.size +
+                                        " серий. Найдено: " + expected.count { it.number in known }
+                                } else {
+                                    "Полное количество не подтверждено. Найдено записей: " +
+                                        episodes.size
+                                },
+                                color = Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (guideUrl != null) {
+                                TextButton(onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                                            Uri.parse(guideUrl)))
+                                    }
+                                }) { Text("Источник сведений: TVmaze") }
+                            }
+                            if (auditMessage.isNotBlank()) {
+                                Text(auditMessage, color = Color.LightGray,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (displayed.isEmpty() && !loading) {
+                                Text("Серии этого сезона не найдены.", color = Color.LightGray)
+                            }
+                        }
+                    }
                     items(displayed, key = { it.key }) { episode ->
-                        CinemaEpisodeVariantCard(episode, watchedKeys, loading, onEpisode)
+                        CinemaEpisodeVariantCard(episode, watchedKeys, loading, onEpisode,
+                            current = episode.key == activeKey)
                     }
                 }
             }
