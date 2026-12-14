@@ -123,7 +123,8 @@ internal fun CinemaNativeInlinePlayer(
     val activity = context as? Activity
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
     var position by remember(sourceKey, streamUrl) { mutableLongStateOf(0L) }
-    var fullScreen by (torrentFullscreen ?: remember { mutableStateOf(false) })
+    val screenMode: MutableState<Boolean> = torrentFullscreen ?: remember { mutableStateOf(false) }
+    var fullScreen by screenMode
     var seriesOpen by remember { mutableStateOf(false) }
     var showDownloadsLibrary by remember { mutableStateOf(false) }
     var showVideoDownloadQuality by remember(streamUrl) { mutableStateOf(false) }
