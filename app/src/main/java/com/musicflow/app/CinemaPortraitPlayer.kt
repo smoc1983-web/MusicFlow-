@@ -40,7 +40,8 @@ internal fun CinemaPortraitPlayer(
     player: Player, playbackRequested: Boolean,
     onCatalog: () -> Unit, onFullscreen: () -> Unit,
     onDownload: (() -> Unit)?, onDownloads: () -> Unit,
-    video: @Composable () -> Unit, settings: @Composable () -> Unit
+    video: @Composable () -> Unit, settings: @Composable () -> Unit,
+    episodes: (@Composable () -> Unit)? = null
 ) {
     val palette = LocalMusicFlowPalette.current
     Column(modifier.fillMaxWidth()) {
@@ -71,7 +72,8 @@ internal fun CinemaPortraitPlayer(
             Column(Modifier.fillMaxWidth().musicFlowGlass(palette, 20.dp)
                 .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                CinemaTransportBar(player, playbackRequested, onFullscreen)
+                CinemaTransportBar(player, playbackRequested, onFullscreen, compact = episodes != null)
+                episodes?.invoke()
                 FlowRow(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     settings()

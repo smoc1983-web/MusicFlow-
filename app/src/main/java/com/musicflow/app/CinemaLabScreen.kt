@@ -90,7 +90,10 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     var playerSeriesLookup by remember { mutableStateOf<CinemaSeriesLookup?>(null) }
     var playerGroup by remember { mutableStateOf<CinemaSeriesGroup?>(null) }
     var playerSeason by remember { mutableIntStateOf(1) }
-    var playerEpisodes by remember { mutableStateOf<List<CinemaTitle>>(emptyList()) }
+    // Browsing another season must not redirect the transport for the playing episode.
+    var playerSeasons by remember { mutableStateOf<Map<Int, List<CinemaTitle>>>(emptyMap()) }
+    val playerEpisodes = playerSeasons[playerSeason].orEmpty()
+    var pendingEpisode by remember { mutableStateOf<CinemaTitle?>(null) }
     var playerEpisodesBusy by remember { mutableStateOf(false) }
     var playerAuditMessage by remember { mutableStateOf("") }
     var playerError by remember { mutableStateOf<String?>(null) }
@@ -299,11 +302,16 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 cover = group.representative.poster
             )
         }
+        pendingEpisode = null
         playerSeason = item.seasonNumber ?: season
+        playerSeasons = if (playerShow != null) mapOf(playerSeason to CinemaSeriesSearch.organize(
+            episodes + activeSeriesGroup?.episodesIn(playerSeason).orEmpty() + item
+        )) else emptyMap()
         playerError = null
         details = null
         playerExpanded = true
-        playing = item to uri
+        playing = (if (playerShow != null && item.seasonNumber == null)
+            item.copy(seasonNumber = playerSeason) else item) to uri
     }
 
     fun openEpisode(item: CinemaTitle) {
@@ -324,28 +332,32 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     }
 
     fun choosePlayerEpisode(item: CinemaTitle) {
-        playerEpisodesBusy = true
+        if (pendingEpisode != null) return
         playerError = null
-        scope.launch {
-            try {
-                val resolved = CinemaNativeSources.resolvePage(item)
-                val uri = resolved.streamUrl
-                if (uri != null && CinemaLabSources.isSafeHttps(uri)) {
-                    CinemaLabSources.markRecent(context, resolved.key)
-                    playerSeason = resolved.seasonNumber ?: playerSeason
-                    playerExpanded = true
-                    playing = resolved to uri
-                } else {
-                    playerError = resolved.playbackDiagnostic
-                        ?: "Для выбранной серии нет доступного потока."
-                }
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (e: Exception) {
-                playerError = e.message ?: "Не удалось открыть серию"
-            } finally {
-                playerEpisodesBusy = false
+        pendingEpisode = item.copy(seasonNumber = item.seasonNumber ?: playerSeason)
+    }
+
+    LaunchedEffect(pendingEpisode) {
+        val target = pendingEpisode ?: return@LaunchedEffect
+        try {
+            val resolved = CinemaEpisodeNavigation.verified(target,
+                CinemaSeriesSearch.enrich(CinemaNativeSources.resolvePage(target)))
+            if (pendingEpisode != target) return@LaunchedEffect
+            val uri = resolved?.streamUrl
+            if (resolved != null && uri != null && CinemaLabSources.isSafeHttps(uri)) {
+                CinemaLabSources.markRecent(context, resolved.key)
+                playerSeason = resolved.seasonNumber ?: playerSeason
+                playerExpanded = true
+                playing = resolved to uri
+            } else {
+                playerError = "Не удалось открыть серию. Выберите другой вариант в списке."
             }
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            if (pendingEpisode == target) playerError = "Не удалось открыть серию. Повторите попытку."
+        } finally {
+            if (pendingEpisode == target) pendingEpisode = null
         }
     }
 
@@ -370,11 +382,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         }
     }
 
-    LaunchedEffect(playerShow?.id, playerSeason, playing?.first?.key) {
+    LaunchedEffect(playerShow, playerSeason, playing?.first?.sourceId) {
         val show = playerShow ?: return@LaunchedEffect
         val current = playing?.first ?: return@LaunchedEffect
         playerEpisodesBusy = true
-        playerEpisodes = emptyList()
+        val requestedSeason = playerSeason
         playerAuditMessage = "Сверяем серии…"
         try {
             val cached = (shelfCache.values.flatMap { it.films } +
@@ -383,7 +395,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
             val native = if (show.id > 0) {
                 try {
                     CinemaRutubeSeries.loadEpisodes(
-                        show.id, playerSeason, current.sourceId
+                        show.id, requestedSeason, current.sourceId
                     )
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -393,17 +405,18 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
             } else {
                 CinemaSeriesSearch.organize(
                     playerSeriesLookup?.let {
-                        CinemaSeriesSearch.inSeason(it, playerSeason)
-                    }.orEmpty() + playerGroup?.episodesIn(playerSeason).orEmpty()
+                        CinemaSeriesSearch.inSeason(it, requestedSeason)
+                    }.orEmpty() + playerGroup?.episodesIn(requestedSeason).orEmpty()
                 )
             }
-            playerEpisodes = CinemaSeriesSearch.reconcileSeason(
-                show, playerSeason, current.sourceId, shelves, cached, native,
+            val result = CinemaSeriesSearch.reconcileSeason(
+                show, requestedSeason, current.sourceId, shelves, cached, native,
                 playerSeriesLookup?.guide
             ) { found, progress ->
-                playerEpisodes = found
+                playerSeasons = playerSeasons + (requestedSeason to found)
                 playerAuditMessage = progress
             }
+            playerSeasons = playerSeasons + (requestedSeason to result)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
@@ -492,6 +505,9 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 seriesCurrent = item,
                 seriesSeason = playerSeason,
                 seriesEpisodes = playerEpisodes,
+                navigationEpisodes = playerSeasons[item.seasonNumber ?: playerSeason].orEmpty(),
+                episodeSwitching = pendingEpisode != null,
+                episodeError = playerError,
                 seriesLoading = playerEpisodesBusy,
                 seriesExpected = playerSeriesLookup?.guide?.inSeason(playerSeason).orEmpty(),
                 seriesGuideUrl = playerSeriesLookup?.guide?.url,
@@ -504,6 +520,8 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 onEpisodeSelected = ::choosePlayerEpisode,
                 onClose = {
                     playerExpanded = false
+                    pendingEpisode = null
+                    playerSeasons = emptyMap()
                     playing = null
                     playerShow = null
                     playerGroup = null

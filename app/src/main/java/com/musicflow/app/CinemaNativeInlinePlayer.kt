@@ -96,7 +96,7 @@ internal fun CinemaNativeInlinePlayer(
     torrentVideo: TorrentVideoUi? = null,
     torrentDownloadsOpen: Boolean = false,
     dismissTorrentDownloads: () -> Unit = {},
-    torrentNavigation: TorrentPlayerNavigation? = null,
+    torrentFullscreen: MutableState<Boolean>? = null,
     torrentAudioOnly: Boolean = false,
     onTorrentDownload: (() -> Unit)? = null,
     localFile: Boolean = false,
@@ -104,6 +104,9 @@ internal fun CinemaNativeInlinePlayer(
     seriesCurrent: CinemaTitle? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
+    navigationEpisodes: List<CinemaTitle> = seriesEpisodes,
+    episodeSwitching: Boolean = false,
+    episodeError: String? = null,
     seriesLoading: Boolean = false,
     seriesExpected: List<CinemaExpectedEpisode> = emptyList(),
     seriesGuideUrl: String? = null,
@@ -116,13 +119,11 @@ internal fun CinemaNativeInlinePlayer(
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
 ) {
-    val currentTorrentNavigation by rememberUpdatedState(torrentNavigation)
     val context = LocalContext.current
     val activity = context as? Activity
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
     var position by remember(sourceKey, streamUrl) { mutableLongStateOf(0L) }
-    var fullScreen by remember { mutableStateOf(false) }
-    var enteredFullScreen by remember { mutableStateOf(false) }
+    var fullScreen by (torrentFullscreen ?: remember { mutableStateOf(false) })
     var seriesOpen by remember { mutableStateOf(false) }
     var showDownloadsLibrary by remember { mutableStateOf(false) }
     var showVideoDownloadQuality by remember(streamUrl) { mutableStateOf(false) }
@@ -134,7 +135,7 @@ internal fun CinemaNativeInlinePlayer(
     var downloadSelectedDash by remember(streamUrl) { mutableStateOf<Int?>(null) }
     var downloadDirectSize by remember(streamUrl) { mutableStateOf<Long?>(null) }
     val downloadType = remember(streamUrl) { OfflineDownloadRoute.classify(streamUrl) }
-    var controllerVisible by remember { mutableStateOf(true) }
+    var controllerVisible by remember(sourceKey) { mutableStateOf(true) }
     var qualityOpen by remember { mutableStateOf(false) }
     var selectedQuality by remember(sourceKey, streamUrl) { mutableStateOf("Авто") }
     var audioOpen by remember { mutableStateOf(false) }
@@ -247,7 +248,6 @@ internal fun CinemaNativeInlinePlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     recordWatched()
-                    currentTorrentNavigation?.onEnded?.invoke()
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -269,31 +269,7 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
-    // Immersive video: hide Android clock, signal, battery, and navigation bars.
-    // Both Activity and fullscreen Dialog own windows, so control both.
-    DisposableEffect(fullScreen, activity) {
-        val window = activity?.window
-        if (fullScreen && window != null) {
-            enteredFullScreen = true
-            hideCinemaSystemBars(window)
-            activity.requestedOrientation =
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-        onDispose {
-            if (fullScreen && window != null) {
-                showCinemaSystemBars(window)
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-        }
-    }
-    DisposableEffect(activity) {
-        onDispose {
-            if (enteredFullScreen) {
-                activity?.window?.let(::showCinemaSystemBars)
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-        }
-    }
+    if (torrentFullscreen == null) CinemaScreenOrientation(fullScreen)
     fun collapseVideo() {
         fullScreen = false
         qualityOpen = false
@@ -573,7 +549,7 @@ internal fun CinemaNativeInlinePlayer(
     fun VideoHeading(modifier: Modifier = Modifier) {
         Column(modifier) {
             Text(displayTitle, color = Color.White,
-                style = MaterialTheme.typography.titleMedium, maxLines = 3)
+                style = MaterialTheme.typography.titleMedium, maxLines = if (fullScreen) 1 else 3)
             episodeSubtitle?.let {
                 Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
             }
@@ -648,7 +624,6 @@ internal fun CinemaNativeInlinePlayer(
                 Modifier.fillMaxWidth().height(218.dp)) {
                 controllerVisible = it
             }
-            torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
             if (torrentFactory != null) TextButton(onClick = {
                 errorText = null
                 player.seekTo(0L)
@@ -663,6 +638,19 @@ internal fun CinemaNativeInlinePlayer(
                 color = Color(0xFFB1A8BC),
                 style = MaterialTheme.typography.labelSmall)
         }
+    }
+
+    val adjacent = remember(seriesCurrent, navigationEpisodes) {
+        seriesCurrent?.let { CinemaEpisodeNavigation.neighbors(CinemaSeriesSearch.enrich(it), navigationEpisodes) }
+    }
+    @Composable
+    fun SeriesButtons(modifier: Modifier) {
+        EpisodeControls(
+            label = "Сезоны и серии", onList = { seriesOpen = true },
+            previous = adjacent?.previous?.let { target -> { onEpisodeSelected(target) } },
+            next = adjacent?.next?.let { target -> { onEpisodeSelected(target) } },
+            modifier = modifier, switching = episodeSwitching
+        )
     }
 
     val hasQuality = if (torrentVideo != null) qualityOptions.size > 1
@@ -708,8 +696,8 @@ internal fun CinemaNativeInlinePlayer(
                 }
                 AudioPicker(remote = true)
                 SubtitleToggle(remote = true)
-                if (seriesShow != null) RemoteButton("Сезоны и серии", { seriesOpen = true })
-            }
+            },
+            episodes = if (seriesShow != null) ({ SeriesButtons(Modifier.fillMaxWidth()) }) else null
         )
     } else if (!fullScreen) {
         Surface(color = Color(0xFF11131D),
@@ -780,22 +768,24 @@ internal fun CinemaNativeInlinePlayer(
                 CinemaPlayerView(player, keepVideoScreenAwake, Modifier.fillMaxSize()) {
                     controllerVisible = it
                 }
-                if (controllerVisible || qualityOpen || audioOpen || seriesOpen) {
+                if (controllerVisible || qualityOpen || audioOpen || seriesOpen || episodeSwitching || episodeError != null) {
                     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.85f))
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    VideoHeading(Modifier.fillMaxWidth())
-                    torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        VideoHeading(Modifier.weight(1f))
+                        if (seriesShow != null) SeriesButtons(Modifier.fillMaxWidth(0.52f).widthIn(max = 360.dp))
+                        else if (torrentVideo?.series == true) {
+                            TorrentEpisodeControls(torrentVideo, Modifier.fillMaxWidth(0.52f).widthIn(max = 360.dp))
+                        }
+                    }
+                    if (episodeError != null && seriesShow != null) {
+                        Text(episodeError, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                    }
                     Row(
                         modifier = Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (seriesShow != null) {
-                            IconButton(onClick = { seriesOpen = true }) {
-                                Icon(Icons.Filled.List, "Выбор сезона и серии",
-                                    tint = Color.White)
-                            }
-                        }
                         if (hasQuality) Box {
                             IconButton(onClick = { qualityOpen = true }) {
                                 Icon(Icons.Filled.Settings, "Выбор качества", tint = Color.White)
@@ -1117,6 +1107,22 @@ private fun CinemaPlayerView(
         },
         modifier = modifier.background(Color.Black)
     )
+}
+
+/** Owned by the video screen, so replacing a torrent session cannot reset orientation. */
+@Composable
+internal fun CinemaScreenOrientation(fullScreen: Boolean) {
+    val activity = LocalContext.current as? Activity
+    if (fullScreen && activity != null) {
+        DisposableEffect(activity) {
+            hideCinemaSystemBars(activity.window)
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose {
+                showCinemaSystemBars(activity.window)
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
+    }
 }
 
 /** An immersive video hides OS status and navigation bars, not merely app labels. */
