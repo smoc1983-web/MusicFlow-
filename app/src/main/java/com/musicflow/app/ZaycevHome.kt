@@ -195,7 +195,7 @@ internal fun MusicHomeScreen(
                 value = homeQuery,
                 onValueChange = { homeQuery = it },
                 placeholder = { Text("Песня или исполнитель") },
-                leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+                leadingIcon = { SearchHistoryButton(SearchSection.MUSIC, onSearch = onSearch) },
                 trailingIcon = {
                     IconButton(onClick = { onSearch(homeQuery.trim()) }) {
                         Icon(Icons.Filled.Search, contentDescription = "Найти")

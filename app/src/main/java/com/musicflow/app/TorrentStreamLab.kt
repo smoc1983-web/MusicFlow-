@@ -153,12 +153,30 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         error = null
     }
 
+    val siteHistory = rememberSearchHistory(SearchSection.TORRENTS)
     fun submitSiteSearch() {
         val term = homeQuery.trim()
-        if (term.length < 3) return
+        if (!consent || term.length < 3) return
+        siteHistory.record(term)
         selected = null; catalog = null; remote = null; input = null
         query = ""; kind = null; error = null; remoteFailed = false; downloadRequestedFromHome = false
         submittedQuery = term; refresh++; siteSearchOpen = false; showAudioPlayer = false
+    }
+
+    @Composable
+    fun SiteSearchField(label: String) {
+        OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
+            singleLine = true, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
+            trailingIcon = {
+                SearchHistoryButton(SearchSection.TORRENTS) {
+                    homeQuery = it
+                    submitSiteSearch()
+                }
+            },
+            keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                imeAction = androidx.compose.ui.text.input.ImeAction.Search),
+            keyboardActions = androidx.compose.foundation.text.KeyboardActions(onSearch = { submitSiteSearch() })
+        )
     }
 
     fun requestDownload(current: TorrentCatalog, files: List<TorrentMediaFile>) {
@@ -270,9 +288,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                     Text(if (submittedQuery.isBlank()) "Топ раздач · Rutor" else "Результаты · Rutor", style = MaterialTheme.typography.titleMedium)
                                     TextButton(enabled = !homeLoading, onClick = { refresh++ }) { Text("Обновить") }
                                 }
-                                OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
-                                    singleLine = true, label = { Text("Поиск по сайту Rutor") },
-                                    modifier = Modifier.fillMaxWidth())
+                                SiteSearchField("Поиск по сайту Rutor")
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     Button(enabled = consent && !homeLoading && homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") }
                                     TextButton(enabled = !homeLoading && submittedQuery.isNotBlank(), onClick = {
@@ -360,8 +376,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     if (siteSearchOpen) AlertDialog(
         onDismissRequest = { siteSearchOpen = false },
         title = { Text("Поиск по сайту Rutor") },
-        text = { OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
-            singleLine = true, label = { Text("Название") }) },
+        text = { SiteSearchField("Название") },
         confirmButton = { TextButton(enabled = homeQuery.trim().length >= 3, onClick = ::submitSiteSearch) { Text("Найти") } },
         dismissButton = { TextButton(onClick = { siteSearchOpen = false }) { Text("Отмена") } }
     )

@@ -69,9 +69,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     var section by remember { mutableStateOf("Главная") }
     var selectedShelf by remember { mutableStateOf<CinemaRutubeShelf?>(null) }
     var shelfBusy by remember { mutableStateOf(false) }
+    val liveSearch = rememberLiveSearch(SearchSection.CINEMA)
     var query by remember { mutableStateOf("") }
     var searched by remember { mutableStateOf<List<CinemaTitle>>(emptyList()) }
     var searchBusy by remember { mutableStateOf(false) }
+    var repeatSearch by remember { mutableIntStateOf(0) }
     var selectedSource by remember { mutableStateOf("all") }
     var addDialog by remember { mutableStateOf(false) }
     var details by remember { mutableStateOf<CinemaTitle?>(null) }
@@ -175,7 +177,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         }
     }
 
-    LaunchedEffect(query, firstSource?.id, shelves, selectedSource) {
+    LaunchedEffect(query, firstSource?.id, shelves, selectedSource, repeatSearch) {
         searched = emptyList()
         val text = query.trim()
         if (text.length < 2 || firstSource == null || !displayMedia) return@LaunchedEffect
@@ -279,6 +281,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     }
 
     fun openFilm(item: CinemaTitle) {
+        liveSearch.finish()
         activeSeriesGroup = null
         details = item
     }
@@ -561,10 +564,8 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 Text("Источник", color = CinemaPurple)
             }
         }
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it.take(90) },
-            singleLine = true,
+        LiveSearchField(
+            liveSearch, query, { query = it }, limit = 90, onRepeat = { repeatSearch++ },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
             placeholder = { Text("Название фильма или сериала") },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
@@ -580,6 +581,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                     onClick = {
                         section = tab
                         selectedShelf = null
+                        liveSearch.finish()
                         query = ""
                         selectedSource = "all"
                     },

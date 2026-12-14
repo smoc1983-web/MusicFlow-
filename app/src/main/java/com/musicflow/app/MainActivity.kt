@@ -347,6 +347,7 @@ private fun MusicScreen(
         }
     }
 
+    val musicSearchHistory = rememberSearchHistory(SearchSection.MUSIC)
     fun fetch(query: String = "") {
         val requested = query.trim()
         searchJob?.cancel()
@@ -357,6 +358,7 @@ private fun MusicScreen(
         problem = null
         busy = requested.isNotEmpty()
         if (!busy) return
+        musicSearchHistory.record(requested)
         searchJob = scope.launch {
             var failures = 0
             AppDiagnostics.info("Search", "request started")
@@ -924,6 +926,12 @@ private fun MusicScreen(
                 value = search,
                 onValueChange = { search = it },
                 label = { Text("Исполнитель или название песни") },
+                trailingIcon = {
+                    SearchHistoryButton(SearchSection.MUSIC) {
+                        search = it
+                        fetch(it)
+                    }
+                },
                 singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = {
