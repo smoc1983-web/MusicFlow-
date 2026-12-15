@@ -1,6 +1,8 @@
 package com.musicflow.app
 
 import kotlinx.coroutines.sync.Mutex
+import org.json.JSONException
+import org.json.JSONObject
 import org.jsoup.nodes.Document
 import java.io.IOException
 
@@ -21,7 +23,20 @@ internal data class GenrePage(val songs: List<HomeSong>, val hasNext: Boolean) {
                 val href = it.attr("href")
                 href == next || href == next.removePrefix(ZaycevGenre.ORIGIN)
             }
-            return GenrePage(rows, more)
+            return GenrePage(rows, more || mobileHasNext(document, slug, number))
+        }
+
+        // Some mobile layouts expose only the playlist's paging metadata.
+        private fun mobileHasNext(document: Document, slug: String, number: Int): Boolean {
+            val raw = document.selectFirst("script#__NEXT_DATA__")?.data() ?: return false
+            val status = try {
+                JSONObject(raw).optJSONObject("props")?.optJSONObject("initialReduxState")
+                    ?.optJSONObject("playlist")?.optJSONObject("status")
+                    ?.optJSONObject("genres_${slug}-popularity")
+            } catch (_: JSONException) {
+                null
+            } ?: return false
+            return status.optInt("page") == number && status.optInt("pagesCount") > number
         }
     }
 }

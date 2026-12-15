@@ -85,6 +85,11 @@ class GenrePagerTest {
             <a href="/genres/rock/index.html?page=2&amp;genres-sort=new">Новинки</a>"""
         val page = org.jsoup.Jsoup.parse(html)
         assertFalse(GenrePage.parse(page,"rock",1).hasNext)
+        val mobile = org.jsoup.Jsoup.parse(html + """<script id="__NEXT_DATA__" type="application/json">
+            {"props":{"initialReduxState":{"playlist":{"status":{"genres_rock-popularity":{"page":1,"pagesCount":3}}}}}}
+            </script>""")
+        assertTrue(GenrePage.parse(mobile,"rock",1).hasNext)
+        assertFalse(GenrePage.parse(mobile,"rock",2).hasNext)
         page.body().selectFirst("main")!!.append("""<a href="/genres/rock/index.html?page=2">2</a>""")
         assertTrue(GenrePage.parse(page,"rock",1).hasNext)
         assertFalse(GenrePage.parse(page,"rock",2).hasNext)
