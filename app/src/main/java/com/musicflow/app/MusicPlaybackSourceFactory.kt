@@ -23,14 +23,28 @@ internal fun musicPlaybackSourceFactory(
     val upstream = DefaultDataSource.Factory(context, http)
     val resolvedDataSource = ResolvingDataSource.Factory(upstream) { spec ->
         val host = spec.uri.host?.lowercase(Locale.ROOT).orEmpty()
-        if (spec.uri.scheme == "chart") {
+        if (spec.uri.scheme == "rutubechart") {
+            val candidate = ChartClipSource.fromUri(spec.uri.toString())
+                ?: throw java.io.IOException("Invalid RUTUBE chart clip")
+            val stream = try {
+                runBlocking { ChartClipSource.resolve(candidate) }
+            } catch (_: InterruptedException) {
+                throw java.io.InterruptedIOException("RUTUBE clip lookup cancelled")
+            } ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
+            spec.withUri(android.net.Uri.parse(stream)).withAdditionalHeaders(
+                mapOf("Referer" to "https://rutube.ru/video/${candidate.id}/"))
+        } else if (spec.uri.scheme == "chart") {
             // The playback loader (not Compose UI) requests exactly one
             // deferred chart entry when Next/Previous or autoplay reaches it.
             val request = ChartPlaylistQueue.parse(spec.uri.toString())
                 ?: throw java.io.IOException("Invalid chart track")
             val track = try {
                 runBlocking {
-                    resolvePlayableAlbumTrack(request.artist, request.title,
+                    if (request.top) {
+                        val result = findChartRecording(request.artist, request.title, owner)
+                        if (result.track == null && !result.incomplete) throw MissingChartRecording()
+                        result.track
+                    } else resolvePlayableAlbumTrack(request.artist, request.title,
                         AlbumAlternatives.matching(request.artist, request.title, request.durationSec),
                         request.durationSec, owner)
                 }
@@ -68,6 +82,9 @@ internal fun musicPlaybackSourceFactory(
                     "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"
                 )
             )
+        } else if (host == "rutube.ru" || host.endsWith(".rutube.ru") ||
+            host == "rtbcdn.ru" || host.endsWith(".rtbcdn.ru")) {
+            spec.withAdditionalHeaders(mapOf("Referer" to "https://rutube.ru/"))
         } else if (host == "zaycev.net" || host.endsWith(".zaycev.net")) {
             spec.withAdditionalHeaders(
                 mapOf("Referer" to "https://zaycev.net/")

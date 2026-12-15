@@ -96,6 +96,40 @@ class MusicSourcesEmulatorTest {
         }
     }
 
+    /** Availability is regional. Log a prepared muted stream separately from PLAYING. */
+    @Test fun publicChartClipAvailability() {
+        val samples = listOf("ICEGERGERT, A-THIS 52" to "Не виновен", "VILLIAN, madk1d" to "ДИНАСТИЯ")
+        samples.forEachIndexed { index, (artist, title) ->
+            val clip = requireNotNull(ChartClipSource.candidate(artist, title))
+            val ready = runBlocking { ChartClipVerifier.ready(context, clip) }
+            record("clip=$index prepared=$ready")
+        }
+    }
+
+    @Test fun chartSelectionAndDeferredTracksAdvanceOnMedia3() {
+        // Public weekly chart samples. Do not rely on this week's ranking or log audio URLs.
+        val songs = listOf(
+            TopSong("Шадэ", "By Индия, Xcho, MOT", 1),
+            TopSong("Last Christmas (из фильма «Рождество на двоих»)", "Wham!", 1),
+            TopSong("Daechwita", "Agust D", 1)
+        )
+        val selected = songs.first()
+        val lookup = runBlocking { findChartRecording(selected.artist, selected.title) }
+        record("chart=selected matched=" + (lookup.track != null) + " incomplete=" + lookup.incomplete)
+        val queue = requireNotNull(ChartPlaylistQueue.build(selected, songs, lookup.track))
+        val player = newProbePlayer()
+        val states = try {
+            queue.tracks.mapIndexed { index, track ->
+                val state = checkPlayable(track, player)
+                record("chart=" + index + " source=" + track.id.substringBefore(':') + " playback=" + state)
+                state
+            }
+        } finally {
+            main { player.release() }
+        }
+        assertEquals(List(songs.size) { "PLAYING" }, states)
+    }
+
     @Test fun searchAndPlaybackOfAllRegisteredSources() {
         val providers = diagnosticMusicSources
         // Search first: record every provider before initializing any playback engine.

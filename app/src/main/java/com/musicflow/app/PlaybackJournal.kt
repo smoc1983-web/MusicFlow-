@@ -82,7 +82,12 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
             val queue = (0 until minOf(array.length(), QUEUE_SNAPSHOT_SIZE)).mapNotNull { index ->
                 val obj = array.optJSONObject(index) ?: return@mapNotNull null
                 val id = obj.optString("id")
-                val uri = obj.optString("uri")
+                val savedUri = obj.optString("uri")
+                // A video chosen for display should not displace the song after a restart.
+                val uri = if (obj.optBoolean("chart") && ChartClipSource.fromUri(savedUri) != null)
+                    decodeStreams(obj.optString("alternatives")).firstOrNull { validSavedTrack(id, it.uri) }
+                        ?.uri ?: savedUri
+                else savedUri
                 if (id.isBlank() || !playable(uri, id)) return@mapNotNull null
                 val extra = Bundle().apply {
                     putString(MUSIC_STREAMS, obj.optString("alternatives"))
@@ -94,6 +99,8 @@ internal class PlaybackJournal(context: Context, private val player: ExoPlayer) 
                 MediaItem.Builder()
                     .setMediaId(id)
                     .setUri(uri)
+                    .setMimeType(if (ChartClipSource.fromUri(uri) != null)
+                        androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
                     .setMediaMetadata(MediaMetadata.Builder()
                         .setTitle(obj.optString("title").take(180))
                         .setArtist(obj.optString("artist").take(180))

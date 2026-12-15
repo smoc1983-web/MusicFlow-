@@ -44,6 +44,7 @@ internal object CinemaRutubeSeries {
             val id = item.optString("id")
             if (!id.matches(Regex("[a-fA-F0-9]{32}"))) continue
             if (item.optBoolean("is_paid") || item.optBoolean("is_hidden")) continue
+            if (CinemaPromotion.isPromo(item)) continue
             val season = item.optInt("season", 0)
             val episode = item.optInt("episode", 0).takeIf { it > 0 }
                 ?: item.optInt("series", 0)

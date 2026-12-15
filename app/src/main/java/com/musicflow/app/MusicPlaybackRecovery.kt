@@ -1,5 +1,6 @@
 package com.musicflow.app
 
+import android.content.Context
 import android.os.Bundle
 import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
@@ -20,7 +21,8 @@ import java.net.UnknownHostException
 @OptIn(UnstableApi::class)
 internal class MusicPlaybackRecovery(
     private val player: ExoPlayer,
-    private val scope: CoroutineScope
+    private val scope: CoroutineScope,
+    private val context: Context? = null
 ) : Player.Listener {
     companion object {
         private val recoveryStatus = MutableStateFlow<String?>(null)
@@ -121,6 +123,10 @@ internal class MusicPlaybackRecovery(
         val extras = failed.mediaMetadata.extras ?: return
         val streams = decodeStreams(extras.getString(MUSIC_STREAMS))
         val uri = failed.localConfiguration?.uri ?: return
+        if (uri.scheme == "rutubechart") {
+            recoveryStatus.value = null
+            return
+        }
         val active = streams.firstOrNull { it.uri == uri.toString() } ?: return
         // Media3 can create a fresh MediaItem wrapper during a retry. Compare
         // the logical queue generation and track identity, not object identity.
@@ -165,20 +171,40 @@ internal class MusicPlaybackRecovery(
                 error.errorCodeName.startsWith("ERROR_CODE_DRM")
             if (blocked) blockedSources.add(active.source)
             var candidate = available.firstOrNull { it.uri !in attempted && it.source !in blockedSources }
-            if (candidate == null && !searchedAgain) {
+            if (candidate == null && !searchedAgain && causes.none { it is MissingChartRecording }) {
                 searchedAgain = true
                 val artist = failed.mediaMetadata.artist?.toString().orEmpty()
                 val title = failed.mediaMetadata.title?.toString().orEmpty()
                 val seconds = extras.getLong(MUSIC_DURATION_SECONDS)
                 val cached = AlbumAlternatives.matching(artist, title, seconds)
-                    .filter { it.stream !in attempted && it.id.substringBefore(':') !in blockedSources }
-                val matches = cached.ifEmpty { findRecording(artist, title, seconds) }
-                val refreshed = matches.flatMap { it.streams() }
-                    .filter { it.source !in blockedSources }
+                    .flatMap { it.streams() }
+                    .filter { it.uri !in attempted && it.source !in blockedSources }
+                val refreshed = cached.ifEmpty {
+                    val matches = if (extras.getBoolean(MUSIC_CHART_PLAYLIST, false))
+                        listOfNotNull(findChartRecording(artist, title).track)
+                    else findRecording(artist, title, seconds)
+                    matches.flatMap { it.streams() }.filter { it.source !in blockedSources }
+                }
                 available = (streams + refreshed).distinctBy { it.uri }
                 candidate = refreshed.firstOrNull { it.uri !in attempted }
             }
             if (!stillCurrent()) return@launch
+            if (candidate == null && context != null && extras.getBoolean(MUSIC_CHART_PLAYLIST, false)) {
+                val clip = ChartClipSource.fallback(context,
+                    failed.mediaMetadata.artist?.toString().orEmpty(),
+                    failed.mediaMetadata.title?.toString().orEmpty())
+                if (!stillCurrent()) return@launch
+                if (clip != null) {
+                    val index = player.currentMediaItemIndex
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    val updated = failed.buildUpon().setUri(clip.stream)
+                        .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build()
+                    player.replaceMediaItem(index, updated)
+                    player.seekTo(index, position)
+                    player.prepare()
+                    return@launch
+                }
+            }
             if (candidate == null || attempted.size >= 6) {
                 recoveryStatus.value = null
                 AppDiagnostics.warning("Recovery", "no matching playable stream remains")

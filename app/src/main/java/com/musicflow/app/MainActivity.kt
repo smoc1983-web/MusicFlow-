@@ -282,6 +282,8 @@ private fun MusicScreen(
     val focusManager = LocalFocusManager.current
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val homeSequence = remember { AtomicInteger(0) }
+    var chartJob by remember { mutableStateOf<Job?>(null) }
+    var chartFailure by remember { mutableStateOf<Pair<String, String>?>(null) }
     var pendingHomeSong by remember { mutableStateOf<String?>(null) }
     var homePlaybackMessage by remember { mutableStateOf<String?>(null) }
     val favorites = remember { mutableStateListOf<Track>().also { it.addAll(saved()) } }
@@ -560,10 +562,13 @@ private fun MusicScreen(
             p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
         }
         AppDiagnostics.info("Player", "queue size=" + list.size + "; index=" + index)
+        ChartClipPlayback.newQueue()
         p.setMediaItems(list.map { t ->
             MediaItem.Builder()
                 .setMediaId(t.id)
                 .setUri(t.stream)
+                .setMimeType(if (ChartClipSource.fromUri(t.stream) != null)
+                    androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.title)
@@ -622,27 +627,28 @@ private fun MusicScreen(
 
     fun playChartSong(song: TopSong, chartSection: List<TopSong>) {
         val request = homeSequence.incrementAndGet()
-        pendingHomeSong = "chart:" + musicKey(song.artist) + ":" + musicKey(song.title)
-        homePlaybackMessage = "Поиск записи: " + song.artist + " — " + song.title
-        scope.launch {
-            val candidate = try {
-                findRecording(song.artist, song.title).firstOrNull()
-            } catch (cancel: CancellationException) {
-                throw cancel
-            } catch (failure: Exception) {
-                AppDiagnostics.failure("Charts", "play selection", failure)
-                null
-            }
+        val key = song.playbackKey
+        chartJob?.cancel()
+        pendingHomeSong = key
+        chartFailure = null
+        homePlaybackMessage = null
+        chartJob = scope.launch {
+            val result = findChartRecording(song.artist, song.title, this)
+            if (request != homeSequence.get()) return@launch
+            val playable = result.track ?: ChartClipSource.fallback(context, song.artist, song.title)
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
-            val chartQueue = ChartPlaylistQueue.build(song, chartSection, candidate)
+            val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
             if (chartQueue != null) {
                 queueAndPlay(chartQueue.tracks, chartQueue.selectedIndex,
                     homePlaylist = true, chartPlaylist = true)
+                expandedPlayer = true
                 AppDiagnostics.info("Charts", "queue=" + chartQueue.tracks.size +
                     "; selected=" + chartQueue.selectedIndex)
             } else {
-                homePlaybackMessage = "Запись не найдена: " + song.artist + " — " + song.title
+                chartFailure = key to if (result.incomplete)
+                    "Не все источники ответили. Нажмите, чтобы повторить"
+                else "Полная запись не найдена в доступных источниках"
             }
         }
     }
@@ -858,6 +864,7 @@ private fun MusicScreen(
                 onPlayChart = { song, section -> playChartSong(song, section) },
                 pendingSongId = pendingHomeSong,
                 playbackMessage = homePlaybackMessage,
+                chartFailure = chartFailure,
                 modifier = Modifier.weight(1f)
             )
         } else if (tab == 3) {

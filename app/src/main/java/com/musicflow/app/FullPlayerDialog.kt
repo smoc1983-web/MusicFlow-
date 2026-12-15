@@ -107,6 +107,7 @@ internal fun FullPlayerDialog(
     val resolvedArtwork = if (isLocal) artwork else rememberCoverArt(artist, title, artwork).value
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
+    val clipUi by ChartClipPlayback.ui.collectAsState()
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }
     var playerActionsMenu by remember { mutableStateOf(false) }
     var immersive by remember { mutableStateOf(false) }
@@ -564,13 +565,17 @@ internal fun FullPlayerDialog(
                                         Modifier.fillMaxWidth().weight(1f),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (!immersive && maxHeight > 0.dp) {
-                                            VinylArtwork(
-                                                resolvedArtwork, vinylAngle,
-                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight),
-                                                "Обложка композиции"
-                                            )
+                                        if (maxHeight > 0.dp) {
+                                            ChartClipArtwork(player, clipUi, resolvedArtwork, vinylAngle,
+                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive)
                                         }
+                                    }
+                                    ChartClipToggle(clipUi, ChartClipPlayback::toggle)
+                                    if (clipUi.checking) Text("Проверка клипа…", color = palette.muted,
+                                        style = MaterialTheme.typography.bodySmall)
+                                    clipUi.message?.let {
+                                        Text(it, color = palette.muted,
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(
                                         title, color = palette.foreground,
