@@ -106,6 +106,29 @@ class CinemaRemoteAndroidTest {
         assertTrue(downloads.bottom <= nav.top)
     }
 
+    @Test fun twoTracksPlayOverHttpWithoutExternalNetwork() {
+        val content = instrumentation.context.assets.open("cinema-pass.mp4").use { it.readBytes() }
+        okhttp3.mockwebserver.MockWebServer().use { server ->
+            server.dispatcher = object : okhttp3.mockwebserver.Dispatcher() {
+                override fun dispatch(request: okhttp3.mockwebserver.RecordedRequest): okhttp3.mockwebserver.MockResponse {
+                    val range = request.getHeader("Range")?.removePrefix("bytes=")?.substringBefore('-')?.toIntOrNull()
+                    val offset = range ?: 0
+                    if (offset !in content.indices) return okhttp3.mockwebserver.MockResponse().setResponseCode(416)
+                    val response = okhttp3.mockwebserver.MockResponse().setHeader("Content-Type","video/mp4")
+                        .setHeader("Accept-Ranges","bytes")
+                    if (range != null) response.setResponseCode(206)
+                        .setHeader("Content-Range", "bytes $offset-${content.lastIndex}/${content.size}")
+                    return response.setBody(okio.Buffer().write(content,offset,content.size-offset))
+                }
+            }
+            server.start(java.net.InetAddress.getByName("127.0.0.1"), 0)
+            open("http://127.0.0.1:${server.port}/cinema-pass.mp4", false)
+            await(hasText("Озвучка"))
+            ui.onNodeWithText("Субтитры").assertIsDisplayed()
+            assertTrue(server.requestCount > 0)
+        }
+    }
+
     @Test fun onlineTwoTracksAndDownload() {
         val revision = requireNotNull(InstrumentationRegistry.getArguments().getString("fixtureRevision"))
         require(revision.matches(Regex("[a-f0-9]{40}")))

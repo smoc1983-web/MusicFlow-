@@ -60,7 +60,7 @@ internal suspend fun lookupChartRecording(
                             .map { it.copy(artist = artist, title = title) }
                         if (found.isNotEmpty()) break
                     }
-                    if (found.isNotEmpty()) onFound(combineMusicTracks(emptyList(), found).first())
+                    found.firstOrNull()?.let(onFound)
                     found
                 }
             } catch (cancel: CancellationException) {
@@ -70,7 +70,10 @@ internal suspend fun lookupChartRecording(
             }
         }
     }.awaitAll()
-    val matches = replies.filterNotNull().flatten()
+    // A provider can return dozens of copies. Reserve the first slots in the
+    // bounded stream list for independent audio sources before those copies.
+    val batches = replies.filterNotNull()
+    val matches = batches.mapNotNull { it.firstOrNull() } + batches.flatMap { it.drop(1) }
     ChartResult(combineMusicTracks(emptyList(), matches).firstOrNull(), replies.any { it == null })
 }
 

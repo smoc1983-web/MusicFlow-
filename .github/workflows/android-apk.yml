@@ -137,27 +137,27 @@ jobs:
 
       # This development APK is near the single-file transfer limit of the review client.
       - name: Prepare verifiable review parts
-        if: github.ref_name == 'feature/genre-pagination-v0.7.98'
+        if: github.ref_name == 'feature/genre-chart-clip-v0.7.99'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
           sha256sum "$apk"
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/genre-pagination-v0.7.98'
+        if: github.ref_name == 'feature/genre-chart-clip-v0.7.99'
         with:
           name: review-aa
           path: review-aa
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/genre-pagination-v0.7.98'
+        if: github.ref_name == 'feature/genre-chart-clip-v0.7.99'
         with:
           name: review-ab
           path: review-ab
           retention-days: 2
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/genre-pagination-v0.7.98'
+        if: github.ref_name == 'feature/genre-chart-clip-v0.7.99'
         with:
           name: review-ac
           path: review-ac
@@ -195,7 +195,7 @@ jobs:
           path: vinyl.zip
           retention-days: 1
       - name: Check cinema portrait remote at 1080x2340
-        if: github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-pagination-v0.7.98'
+        if: github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-chart-clip-v0.7.99'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -218,7 +218,7 @@ jobs:
           path: cinema-proof/*.png
           retention-days: 7
       - name: Check torrent portrait remote at 1080x2340
-        if: always() && github.ref_name == 'feature/genre-pagination-v0.7.98' && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        if: always() && github.ref_name == 'feature/genre-chart-clip-v0.7.99' && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

@@ -97,4 +97,16 @@ class ChartRecordingTest {
         }
         assertEquals(2,saved.single().streams().size)
     }
+
+    @Test fun keepSecondAudioProviderAheadOfDuplicateResultsAndBeforeVideo() = kotlinx.coroutines.runBlocking {
+        val lookup = lookupChartRecording(shade.artist,shade.title,mapOf(
+            "zaycev" to { (1..15).map { id ->
+                track(shade.artist,shade.title).copy(id="zaycev:$id",stream="zaycev://track/$id")
+            } },
+            "mailru" to { listOf(track(shade.artist,shade.title).copy(id="mailru:2",stream="https://my.mail.ru/2")) }
+        ))
+        val streams = lookup.track!!.streams()
+        assertEquals(listOf("zaycev","mailru"), streams.take(2).map { it.source })
+        assertTrue(streams.size <= 12)
+    }
 }

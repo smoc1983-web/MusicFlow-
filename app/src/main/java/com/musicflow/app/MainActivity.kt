@@ -562,10 +562,13 @@ private fun MusicScreen(
             p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
         }
         AppDiagnostics.info("Player", "queue size=" + list.size + "; index=" + index)
+        ChartClipPlayback.newQueue()
         p.setMediaItems(list.map { t ->
             MediaItem.Builder()
                 .setMediaId(t.id)
                 .setUri(t.stream)
+                .setMimeType(if (ChartClipSource.fromUri(t.stream) != null)
+                    androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.title)
@@ -632,11 +635,14 @@ private fun MusicScreen(
         chartJob = scope.launch {
             val result = findChartRecording(song.artist, song.title, this)
             if (request != homeSequence.get()) return@launch
+            val playable = result.track ?: ChartClipSource.fallback(context, song.artist, song.title)
+            if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
-            val chartQueue = ChartPlaylistQueue.build(song, chartSection, result.track)
+            val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
             if (chartQueue != null) {
                 queueAndPlay(chartQueue.tracks, chartQueue.selectedIndex,
                     homePlaylist = true, chartPlaylist = true)
+                expandedPlayer = true
                 AppDiagnostics.info("Charts", "queue=" + chartQueue.tracks.size +
                     "; selected=" + chartQueue.selectedIndex)
             } else {

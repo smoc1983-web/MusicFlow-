@@ -96,6 +96,16 @@ class MusicSourcesEmulatorTest {
         }
     }
 
+    /** Availability is regional. Log a prepared muted stream separately from PLAYING. */
+    @Test fun publicChartClipAvailability() {
+        val samples = listOf("ICEGERGERT, A-THIS 52" to "Не виновен", "VILLIAN, madk1d" to "ДИНАСТИЯ")
+        samples.forEachIndexed { index, (artist, title) ->
+            val clip = requireNotNull(ChartClipSource.candidate(artist, title))
+            val ready = runBlocking { ChartClipVerifier.ready(context, clip) }
+            record("clip=$index prepared=$ready")
+        }
+    }
+
     @Test fun chartSelectionAndDeferredTracksAdvanceOnMedia3() {
         // Public weekly chart samples. Do not rely on this week's ranking or log audio URLs.
         val songs = listOf(
