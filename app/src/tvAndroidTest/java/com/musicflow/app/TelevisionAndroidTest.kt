@@ -44,6 +44,9 @@ class TelevisionAndroidTest {
         device.pressDPadCenter()
         ui.waitForIdle()
         ui.onNodeWithText("Россия  ·  За неделю").assertIsDisplayed()
+        ui.waitUntil(timeoutMillis = 18000) {
+            ui.onAllNodesWithText("Загружаем чарт…").fetchSemanticsNodes().isEmpty()
+        }
         capture("chart")
         device.pressBack()
         ui.waitForIdle()
@@ -68,6 +71,13 @@ class TelevisionAndroidTest {
         }
         val controller = future.get(15,TimeUnit.SECONDS)
         try {
+            // The vinyl has a continuous frame clock while audio plays. Drive
+            // Compose explicitly and wait on the real MediaSession separately.
+            ui.mainClock.autoAdvance = false
+            fun frames() {
+                ui.mainClock.advanceTimeBy(300)
+                ui.waitForIdle()
+            }
             ui.runOnUiThread {
                 controller.setMediaItem(MediaItem.Builder().setMediaId("local:tv")
                     .setUri(Uri.fromFile(file)).setMediaMetadata(MediaMetadata.Builder()
@@ -76,24 +86,33 @@ class TelevisionAndroidTest {
                 controller.play()
             }
             await { controller.isPlaying && controller.currentPosition > 500 }
+            frames()
             ui.onNodeWithText("Северный свет", substring = true).performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.RequestFocus)
+            frames()
             device.pressDPadCenter()
-            ui.waitForIdle()
+            frames()
             capture("player")
             ui.onNodeWithContentDescription("Пауза").assertIsFocused()
             device.pressDPadCenter()
             await { !controller.playWhenReady }
+            frames()
             val before = ui.runOnUiThread { controller.currentPosition }
             device.pressDPadUp()
+            frames()
             device.pressDPadRight()
             await { controller.currentPosition >= before + 9500 }
+            frames()
             device.pressDPadDown()
+            frames()
             device.pressDPadCenter()
             await { controller.isPlaying }
             device.pressBack()
+            frames()
             ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
         } finally {
             ui.runOnUiThread { controller.stop(); MediaController.releaseFuture(future) }
+            ui.mainClock.advanceTimeBy(350)
+            ui.mainClock.autoAdvance = true
             file.delete()
         }
     }
