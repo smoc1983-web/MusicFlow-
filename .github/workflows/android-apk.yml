@@ -115,7 +115,7 @@ jobs:
       - name: Kotlin regression and debug APK
         run: |
           flags=()
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.1.0 ]]; then flags+=(-PmusicflowTv); fi
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.1.0 ]]; then flags+=(-PmusicflowTv -PmusicflowTvUniversal); fi
           gradle --no-daemon "${flags[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Summarize Kotlin test results
         run: |
@@ -138,6 +138,23 @@ jobs:
           grep -Fx lib/arm64-v8a/libgojni.so /tmp/musicflow-apk-entries.txt
           grep -Fx lib/x86_64/libgojni.so /tmp/musicflow-apk-entries.txt
           if grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so$' /tmp/musicflow-apk-entries.txt; then exit 1; fi
+      - name: Assemble and compare the compact TV APK
+        if: github.ref_name == 'feature/android-tv-v0.1.0'
+        shell: bash
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          cp "$apk" tv-universal.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tv-tests.apk
+          gradle --no-daemon -PmusicflowTv :app:assembleDebug
+          python3 scripts/verify-tv-apk.py "$apk" tv-universal.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs "$apk"
+          "$tools/zipalign" -c -P 16 4 "$apk"
+          "$tools/aapt" dump badging "$apk" > tv-package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='798' versionName='0.7.98-tv'" tv-package.txt
+          grep -F 'leanback-launchable-activity:' tv-package.txt
+          sha256sum "$apk"
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -152,7 +169,6 @@ jobs:
         if: github.ref_name == 'feature/android-tv-v0.1.0'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
-          sha256sum "$apk"
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
@@ -167,24 +183,6 @@ jobs:
         with:
           name: review-ab
           path: review-ab
-          retention-days: 2
-      - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.1.0'
-        with:
-          name: review-ac
-          path: review-ac
-          retention-days: 2
-      - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.1.0'
-        with:
-          name: review-ad
-          path: review-ad
-          retention-days: 2
-      - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.1.0'
-        with:
-          name: review-ae
-          path: review-ae
           retention-days: 2
       - name: Enable hardware acceleration for music checks
         run: |

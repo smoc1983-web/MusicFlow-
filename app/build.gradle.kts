@@ -34,6 +34,10 @@ android {
             if (tvBuild) {
                 applicationIdSuffix = ".tv.dev"
                 versionNameSuffix = "-tv"
+                // Keep the emulator ABI out of the APK sent to TV owners.
+                if (!providers.gradleProperty("musicflowTvUniversal").isPresent) {
+                    ndk { abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a")) }
+                }
             } else {
                 applicationIdSuffix = ".dev"
                 versionNameSuffix = "-dev"
@@ -43,7 +47,7 @@ android {
             proguardFiles("proguard-test-compact.pro")
             testProguardFiles("proguard-android-test-compact.pro")
             // Unit/connected test runs use the same compact DEX as the phone APK.
-            if (providers.gradleProperty("musicflowTestArm64").orNull == "true") {
+            if (!tvBuild && providers.gradleProperty("musicflowTestArm64").orNull == "true") {
                 ndk { abiFilters.add("arm64-v8a") }
             }
         }
@@ -61,6 +65,8 @@ android {
         }
     }
     if (tvBuild) {
+        // Android extracts compressed native libraries at install time.
+        packaging.jniLibs.useLegacyPackaging = true
         sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
         sourceSets["debug"].res.srcDir("src/tv/res")
         sourceSets["test"].java.srcDir("src/tvUnit/java")
