@@ -21,6 +21,7 @@ adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=|shelf=' || true
 run_suite MusicRecoveryAndroidTest "3 tests"
 run_suite ChartClipPlaybackAndroidTest "3 tests"
 run_suite ChartClipServiceBackgroundAndroidTest "1 test"
+run_suite ChartClipUiAndroidTest "1 test"
 run_suite VinylArtworkAndroidTest "1 test"
 if [[ "${VINYL_FRAMES:-false}" == true ]]; then
     adb exec-out run-as com.musicflow.preview.dev cat cache/vinyl.zip > vinyl.zip

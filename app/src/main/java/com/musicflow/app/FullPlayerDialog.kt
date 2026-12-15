@@ -565,26 +565,14 @@ internal fun FullPlayerDialog(
                                         Modifier.fillMaxWidth().weight(1f),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (clipUi.enabled && clipUi.available && maxHeight > 0.dp) {
-                                            ChartClipView(player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-                                        } else if (!immersive && maxHeight > 0.dp) {
-                                            VinylArtwork(
-                                                resolvedArtwork, vinylAngle,
-                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight),
-                                                "Обложка композиции"
-                                            )
+                                        if (maxHeight > 0.dp) {
+                                            ChartClipArtwork(player, clipUi, resolvedArtwork, vinylAngle,
+                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive)
                                         }
                                     }
-                                    if (clipUi.available) {
-                                        Row(verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Text("Звук")
-                                            Switch(checked = clipUi.enabled,
-                                                onCheckedChange = { ChartClipPlayback.toggle(it) },
-                                                enabled = !clipUi.checking)
-                                            Text("Клип")
-                                        }
-                                    }
+                                    ChartClipToggle(clipUi, ChartClipPlayback::toggle)
+                                    if (clipUi.checking) Text("Проверка клипа…", color = palette.muted,
+                                        style = MaterialTheme.typography.bodySmall)
                                     clipUi.message?.let {
                                         Text(it, color = palette.muted,
                                             style = MaterialTheme.typography.bodySmall)

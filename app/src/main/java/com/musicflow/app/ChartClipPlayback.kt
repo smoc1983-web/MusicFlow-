@@ -8,10 +8,7 @@ import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
-import androidx.media3.datasource.DefaultDataSource
-import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -19,10 +16,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.suspendCancellableCoroutine
-import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
-import kotlin.math.abs
 
 internal data class ChartClipUi(
     val available: Boolean = false,
@@ -155,52 +148,11 @@ internal class ChartClipPlayback(
     }
 
     private suspend fun probeSafely(clip: ChartClipSource.Candidate): Boolean = try {
-        probeOverride?.invoke(clip) ?: probe(clip)
+        probeOverride?.invoke(clip) ?: ChartClipVerifier.ready(context, clip, player.duration)
     } catch (cancel: CancellationException) {
         throw cancel
     } catch (_: Exception) {
         false
-    }
-
-    private suspend fun probe(clip: ChartClipSource.Candidate): Boolean {
-        val stream = ChartClipSource.resolve(clip, refresh = true) ?: return false
-        // The same public page Referer used in CinemaNativeInlinePlayer.
-        val http = DefaultHttpDataSource.Factory().setDefaultRequestProperties(
-            mapOf("Referer" to "https://rutube.ru/video/${clip.id}/"))
-        val verifier = ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
-            .build()
-        return try {
-            verifier.volume = 0f
-            verifier.playWhenReady = false
-            val result = withTimeoutOrNull(12_000L) {
-                suspendCancellableCoroutine<Boolean> { continuation ->
-                    val listener = object : Player.Listener {
-                        override fun onPlaybackStateChanged(state: Int) {
-                            if (state == Player.STATE_READY && continuation.isActive) {
-                                val audioDuration = player.duration
-                                val videoDuration = verifier.duration
-                                val durationMatches = audioDuration <= 0L || videoDuration <= 0L ||
-                                    abs(audioDuration - videoDuration) <= 8_000L
-                                continuation.resume(durationMatches &&
-                                    verifier.currentTracks.isTypeSupported(C.TRACK_TYPE_VIDEO) &&
-                                    verifier.currentTracks.isTypeSupported(C.TRACK_TYPE_AUDIO))
-                            }
-                        }
-                        override fun onPlayerError(error: PlaybackException) {
-                            if (continuation.isActive) continuation.resume(false)
-                        }
-                    }
-                    verifier.addListener(listener)
-                    verifier.setMediaItem(MediaItem.Builder().setUri(stream)
-                        .setMimeType(MimeTypes.APPLICATION_M3U8).build())
-                    verifier.prepare()
-                }
-            }
-            result == true
-        } finally {
-            verifier.release()
-        }
     }
 
     private fun select(enabled: Boolean) {

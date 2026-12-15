@@ -26,8 +26,11 @@ internal fun musicPlaybackSourceFactory(
         if (spec.uri.scheme == "rutubechart") {
             val candidate = ChartClipSource.fromUri(spec.uri.toString())
                 ?: throw java.io.IOException("Invalid RUTUBE chart clip")
-            val stream = runBlocking { ChartClipSource.resolve(candidate) }
-                ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
+            val stream = try {
+                runBlocking { ChartClipSource.resolve(candidate) }
+            } catch (_: InterruptedException) {
+                throw java.io.InterruptedIOException("RUTUBE clip lookup cancelled")
+            } ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
             spec.withUri(android.net.Uri.parse(stream)).withAdditionalHeaders(
                 mapOf("Referer" to "https://rutube.ru/video/${candidate.id}/"))
         } else if (spec.uri.scheme == "chart") {
@@ -75,6 +78,9 @@ internal fun musicPlaybackSourceFactory(
                     "User-Agent" to "Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36"
                 )
             )
+        } else if (host == "rutube.ru" || host.endsWith(".rutube.ru") ||
+            host == "rtbcdn.ru" || host.endsWith(".rtbcdn.ru")) {
+            spec.withAdditionalHeaders(mapOf("Referer" to "https://rutube.ru/"))
         } else if (host == "zaycev.net" || host.endsWith(".zaycev.net")) {
             spec.withAdditionalHeaders(
                 mapOf("Referer" to "https://zaycev.net/")

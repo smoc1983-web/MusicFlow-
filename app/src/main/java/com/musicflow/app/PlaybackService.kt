@@ -127,7 +127,7 @@ class PlaybackService : MediaSessionService() {
                 delay(1_000L)
             }
         }
-        val recovery = MusicPlaybackRecovery(player, recoveryScope)
+        val recovery = MusicPlaybackRecovery(player, recoveryScope, this)
         musicRecovery = recovery
         player.addListener(recovery)
         // Live TV needs its own bounded recovery; audio/music rules are unrelated.

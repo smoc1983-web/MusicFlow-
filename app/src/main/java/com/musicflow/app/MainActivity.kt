@@ -637,7 +637,7 @@ private fun MusicScreen(
                 null
             }
             if (request != homeSequence.get()) return@launch
-            val playable = candidate ?: ChartClipSource.fallback(song.artist, song.title)
+            val playable = candidate ?: ChartClipSource.fallback(context, song.artist, song.title)
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
             val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
@@ -648,7 +648,7 @@ private fun MusicScreen(
                 AppDiagnostics.info("Charts", "queue=" + chartQueue.tracks.size +
                     "; selected=" + chartQueue.selectedIndex)
             } else {
-                homePlaybackMessage = "Запись не найдена: " + song.artist + " — " + song.title
+                homePlaybackMessage = "Запись и подходящий ролик недоступны: " + song.artist + " — " + song.title
             }
         }
     }

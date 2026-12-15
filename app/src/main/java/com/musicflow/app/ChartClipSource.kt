@@ -1,5 +1,6 @@
 package com.musicflow.app
 
+import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -118,9 +119,9 @@ internal object ChartClipSource {
         return null
     }
 
-    suspend fun fallback(artist: String, title: String): Track? {
-        val candidate = discover(artist, title) { resolve(it) != null } ?: return null
-        // Actual playback is verified by Media3; an API response is not a successful play.
+    suspend fun fallback(context: Context, artist: String, title: String): Track? {
+        val candidate = discover(artist, title) { ChartClipVerifier.ready(context, it) } ?: return null
+        // Require a prepared audio + video stream, not just an API result.
         return Track("chart:rutube:" + candidate.id, title, artist, null,
             candidate.uri, 0L, "ТОП песен")
     }
