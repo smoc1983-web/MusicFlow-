@@ -228,3 +228,62 @@ func TestOnlyHttpTrackers(t *testing.T) {
 		t.Fatal("packet socket allowed")
 	}
 }
+
+// Used only on a CI host via adb reverse. Not compiled into the mobile library.
+func TestAndroidHost(t *testing.T) {
+	ready := os.Getenv("MUSICFLOW_FIXTURE_READY")
+	if ready == "" {
+		t.Skip("requires adb reverse")
+	}
+	root := t.TempDir()
+	file := filepath.Join(root, "original.mp4")
+	if err := os.WriteFile(file, bytes.Repeat([]byte("original test media"), 524288), 0600); err != nil {
+		t.Fatal(err)
+	}
+	private := true
+	info := metainfo.Info{Private: &private, PieceLength: 16384}
+	if err := info.BuildFromFilePath(file); err != nil {
+		t.Fatal(err)
+	}
+	raw, err := bencode.Marshal(info)
+	if err != nil {
+		t.Fatal(err)
+	}
+	meta := metainfo.MetaInfo{InfoBytes: raw, Announce: "http://tracker.invalid/announce"}
+	var buf bytes.Buffer
+	if err := meta.Write(&buf); err != nil {
+		t.Fatal(err)
+	}
+	seed, err := OpenFixtureSeed(buf.Bytes(), root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer seed.Close()
+	drop := make(chan struct{}, 1)
+	tracker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/catalog":
+			w.Write(buf.Bytes())
+		case "/drop":
+			drop <- struct{}{}
+		default:
+			out, _ := bencode.Marshal(map[string]any{"interval": 60, "peers": []byte{192, 0, 2, 1, 0x1a, 0xe1}})
+			w.Write(out)
+		}
+	}))
+	defer tracker.Close()
+	host, pin, clients, count := serveTestTunnel(t, map[string]string{"tracker.invalid:80": tracker.Listener.Addr().String(), "192.0.2.1:6881": fmt.Sprintf("127.0.0.1:%d", seed.Port())})
+	_, port, _ := net.SplitHostPort(host)
+	if err := os.WriteFile(ready, []byte(port+" "+pin+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-drop:
+		(<-clients).Close()
+		if count.Load() < 4 {
+			t.Fatal("missing SSH forwards")
+		}
+	case <-time.After(100 * time.Second):
+		t.Fatal("Android client timeout")
+	}
+}
