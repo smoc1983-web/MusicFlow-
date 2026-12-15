@@ -107,6 +107,7 @@ internal fun FullPlayerDialog(
     val resolvedArtwork = if (isLocal) artwork else rememberCoverArt(artist, title, artwork).value
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
+    val clipUi by ChartClipPlayback.ui.collectAsState()
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }
     var playerActionsMenu by remember { mutableStateOf(false) }
     var immersive by remember { mutableStateOf(false) }
@@ -564,13 +565,29 @@ internal fun FullPlayerDialog(
                                         Modifier.fillMaxWidth().weight(1f),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        if (!immersive && maxHeight > 0.dp) {
+                                        if (clipUi.enabled && clipUi.available && maxHeight > 0.dp) {
+                                            ChartClipView(player, Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                                        } else if (!immersive && maxHeight > 0.dp) {
                                             VinylArtwork(
                                                 resolvedArtwork, vinylAngle,
                                                 minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight),
                                                 "Обложка композиции"
                                             )
                                         }
+                                    }
+                                    if (clipUi.available) {
+                                        Row(verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                            Text("Звук")
+                                            Switch(checked = clipUi.enabled,
+                                                onCheckedChange = { ChartClipPlayback.toggle(it) },
+                                                enabled = !clipUi.checking)
+                                            Text("Клип")
+                                        }
+                                    }
+                                    clipUi.message?.let {
+                                        Text(it, color = palette.muted,
+                                            style = MaterialTheme.typography.bodySmall)
                                     }
                                     Text(
                                         title, color = palette.foreground,

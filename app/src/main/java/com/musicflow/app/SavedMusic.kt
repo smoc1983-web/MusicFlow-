@@ -29,6 +29,7 @@ internal fun validSavedTrack(id: String, uri: String): Boolean = when (id.substr
 
 // A successful source switch keeps the original queue ID.
 private fun validOnlineStream(uri: String): Boolean {
+    if (ChartClipSource.fromUri(uri) != null) return true
     if (Regex("zaycev://track/[0-9]{1,16}").matches(uri)) return true
     if (!uri.startsWith("https://")) return false
     val host = runCatching { URI(uri).host?.lowercase() }.getOrNull() ?: return false

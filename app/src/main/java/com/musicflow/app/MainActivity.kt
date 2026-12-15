@@ -564,6 +564,8 @@ private fun MusicScreen(
             MediaItem.Builder()
                 .setMediaId(t.id)
                 .setUri(t.stream)
+                .setMimeType(if (ChartClipSource.fromUri(t.stream) != null)
+                    androidx.media3.common.MimeTypes.APPLICATION_M3U8 else null)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(t.title)
@@ -635,10 +637,13 @@ private fun MusicScreen(
             }
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
-            val chartQueue = ChartPlaylistQueue.build(song, chartSection, candidate)
+            val playable = candidate ?: ChartClipSource.fallback(song.artist, song.title)
+            if (request != homeSequence.get()) return@launch
+            val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
             if (chartQueue != null) {
                 queueAndPlay(chartQueue.tracks, chartQueue.selectedIndex,
                     homePlaylist = true, chartPlaylist = true)
+                expandedPlayer = true
                 AppDiagnostics.info("Charts", "queue=" + chartQueue.tracks.size +
                     "; selected=" + chartQueue.selectedIndex)
             } else {

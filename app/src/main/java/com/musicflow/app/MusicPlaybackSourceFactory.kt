@@ -23,7 +23,13 @@ internal fun musicPlaybackSourceFactory(
     val upstream = DefaultDataSource.Factory(context, http)
     val resolvedDataSource = ResolvingDataSource.Factory(upstream) { spec ->
         val host = spec.uri.host?.lowercase(Locale.ROOT).orEmpty()
-        if (spec.uri.scheme == "chart") {
+        if (spec.uri.scheme == "rutubechart") {
+            val candidate = ChartClipSource.fromUri(spec.uri.toString())
+                ?: throw java.io.IOException("Invalid RUTUBE chart clip")
+            val stream = runBlocking { ChartClipSource.resolve(candidate) }
+                ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
+            spec.withUri(android.net.Uri.parse(stream))
+        } else if (spec.uri.scheme == "chart") {
             // The playback loader (not Compose UI) requests exactly one
             // deferred chart entry when Next/Previous or autoplay reaches it.
             val request = ChartPlaylistQueue.parse(spec.uri.toString())

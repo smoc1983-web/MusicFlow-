@@ -35,6 +35,7 @@ class PlaybackService : MediaSessionService() {
     private var eqPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var musicRecovery: MusicPlaybackRecovery? = null
     private var journal: PlaybackJournal? = null
+    private var chartClips: ChartClipPlayback? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -159,6 +160,7 @@ class PlaybackService : MediaSessionService() {
             }
         })
         session = MediaSession.Builder(this, player).build()
+        chartClips = ChartClipPlayback(this, player, recoveryScope).also { it.attach() }
     }
 
     private fun playbackSource(item: MediaItem): String {
@@ -174,6 +176,8 @@ class PlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         journal?.persist()
+        chartClips?.detach()
+        chartClips = null
         journal = null
         musicRecovery?.cancelRecovery()
         musicRecovery = null

@@ -121,6 +121,7 @@ internal class MusicPlaybackRecovery(
         val extras = failed.mediaMetadata.extras ?: return
         val streams = decodeStreams(extras.getString(MUSIC_STREAMS))
         val uri = failed.localConfiguration?.uri ?: return
+        if (uri.scheme == "rutubechart") return
         val active = streams.firstOrNull { it.uri == uri.toString() } ?: return
         // Media3 can create a fresh MediaItem wrapper during a retry. Compare
         // the logical queue generation and track identity, not object identity.
@@ -179,6 +180,22 @@ internal class MusicPlaybackRecovery(
                 candidate = refreshed.firstOrNull { it.uri !in attempted }
             }
             if (!stillCurrent()) return@launch
+            if (candidate == null && extras.getBoolean(MUSIC_CHART_PLAYLIST, false)) {
+                val clip = ChartClipSource.fallback(
+                    failed.mediaMetadata.artist?.toString().orEmpty(),
+                    failed.mediaMetadata.title?.toString().orEmpty())
+                if (!stillCurrent()) return@launch
+                if (clip != null) {
+                    val index = player.currentMediaItemIndex
+                    val position = player.currentPosition.coerceAtLeast(0L)
+                    val updated = failed.buildUpon().setUri(clip.stream)
+                        .setMimeType(androidx.media3.common.MimeTypes.APPLICATION_M3U8).build()
+                    player.replaceMediaItem(index, updated)
+                    player.seekTo(index, position)
+                    player.prepare()
+                    return@launch
+                }
+            }
             if (candidate == null || attempted.size >= 6) {
                 recoveryStatus.value = null
                 AppDiagnostics.warning("Recovery", "no matching playable stream remains")
