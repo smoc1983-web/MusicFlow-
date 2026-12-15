@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val musicflowSigningStore = System.getenv("MUSICFLOW_SIGNING_KEYSTORE")
+val tvBuild = providers.gradleProperty("musicflowTv").isPresent
 android {
     namespace = "com.musicflow.app"
     compileSdk = 36
@@ -30,8 +31,13 @@ android {
     buildTypes {
         getByName("debug") {
             // Debug builds must never replace a signed production package.
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
+            if (tvBuild) {
+                applicationIdSuffix = ".tv.dev"
+                versionNameSuffix = "-tv"
+            } else {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+            }
             // First-stage selective shrink: preserve every non-icon class/member and all JNI names.
             isMinifyEnabled = true
             proguardFiles("proguard-test-compact.pro")
@@ -53,6 +59,12 @@ android {
                 signingConfig = signingConfigs.getByName("musicflowRelease")
             }
         }
+    }
+    if (tvBuild) {
+        sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
+        sourceSets["debug"].res.srcDir("src/tv/res")
+        sourceSets["test"].java.srcDir("src/tvUnit/java")
+        sourceSets["androidTest"].java.srcDir("src/tvAndroidTest/java")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

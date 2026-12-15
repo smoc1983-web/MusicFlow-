@@ -1,0 +1,23 @@
+package com.musicflow.app
+
+internal enum class TvPage(val title: String) {
+    Home("Главная"), Search("Поиск"), Music("Музыка"), Radio("Радио"), Cinema("Кино"),
+    Channels("ТВ"), Torrents("Торренты"), Favorites("Избранное"), Settings("Настройки"),
+    History("История"), Chart("ТОП песен"), Genres("Жанры"), Local("Моя музыка"),
+    Queue("Очередь"), Player("Плеер"), Diagnostics("Диагностика");
+
+    fun backTo(source: TvPage) = when (this) {
+        Queue, Player -> source
+        History, Diagnostics -> Settings
+        Genres, Local -> Music
+        else -> Home
+    }
+}
+
+internal fun tvSeek(position: Long, duration: Long, direction: Int): Long? =
+    if (duration <= 0L) null else (position + direction * 10_000L).coerceIn(0L, duration)
+
+internal fun tvTime(ms: Long): String {
+    val seconds = ms.coerceAtLeast(0) / 1000
+    return (seconds / 60).toString() + ":" + (seconds % 60).toString().padStart(2, '0')
+}

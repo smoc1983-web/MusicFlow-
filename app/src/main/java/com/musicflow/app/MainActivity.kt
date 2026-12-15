@@ -706,6 +706,28 @@ private fun MusicScreen(
         save(favorites.toList())
     }
 
+    if (context.packageName.endsWith(".tv.dev")) {
+        TelevisionScreen(
+            now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,
+                canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
+                    isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle),
+            actions = TvSelection(
+                search = ::fetch, play = { rows, index -> queueAndPlay(rows, index) },
+                chart = ::playChartSong, song = ::playHomeSong,
+                station = { station, shown ->
+                    val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
+                    queueAndPlay(ordered.map { it.toTrack() }, index, radioPlaylist = true)
+                },
+                favorite = ::toggleCurrentFavorite, stop = ::stopMusic, fullscreen = ::openTvFullscreen
+            ),
+            tracks = tracks, favorites = favorites.toList(), busy = busy,
+            notice = homePlaybackMessage ?: problem ?: if (!busy && appliedSearch.isNotBlank() && tracks.isEmpty())
+                "По этому запросу ничего не найдено" else null,
+            torrentReturn = torrentReturn
+        )
+        return
+    }
+
     val visible = when (tab) {
         2 -> favorites.toList()
         1 -> filterAndSortTracks(tracks, appliedSearch, searchMode, sortMode)
