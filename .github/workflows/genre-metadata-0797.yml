@@ -1,0 +1,46 @@
+name: Compare public genre metadata
+on:
+  push:
+    branches: [ci/genre-metadata-0797]
+permissions: {}
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check public recording genre labels
+        run: |
+          set -eu
+          curl -fsSLo jsoup.jar https://repo.maven.apache.org/maven2/org/jsoup/jsoup/1.18.3/jsoup-1.18.3.jar
+          echo '5be1ccd3228ae5fd6eed1bd6d827bac2bc65b91c20e9957d16ea65f739f15302  jsoup.jar' | sha256sum -c -
+          cat > Inspect.java <<'JAVA'
+          import org.jsoup.*;
+          import org.jsoup.nodes.*;
+          import java.util.*;
+          import java.util.stream.*;
+          class Inspect {
+           static void get(String genre) throws Exception {
+             var page=conn("/genres/"+genre+"/index.html").get();
+             var paths=page.select("main article[itemtype*=MusicRecording] > link[itemprop=url]").stream().limit(8).map(n->n.attr("href")).collect(Collectors.toList());
+             System.out.println("genre "+genre+" count "+paths.size());
+             for(String path:paths) {
+               if (!path.matches("/pages/[0-9]+/[0-9]+\\.shtml")) continue;
+               try {
+                 var res=conn(path).maxBodySize(240000).followRedirects(false).ignoreHttpErrors(true).ignoreContentType(true).execute();
+                 var d=res.parse();
+                 var canonical=d.select("link[rel=canonical]").attr("href");
+                 var link=d.select("main article a[href^=/genres/]").first();
+                 var alt=d.select("main a[href^=/genres/]").stream().map(n->n.attr("href")).filter(a->a.matches("/genres/[a-z0-9/_-]+index.html")).limit(3).collect(Collectors.toList());
+                 var loc=res.header("Location");
+                 var safe = loc != null && loc.matches("(https://zaycev.net)?/pages/[0-9]+/[0-9]+[.]shtml");
+                 System.out.println("code="+res.statusCode()+" safeRedirect="+safe+" canonical="+canonical.equals("https://zaycev.net"+path)+" hasCanonical="+!canonical.isEmpty()+" label="+(link!=null&&link.parent().ownText().contains("Жанр"))+" primary="+(link!=null&&link.attr("href").startsWith("/genres/"+genre+"/"))+" all="+alt+" duration="+(!d.select("[data-qa=track-duration]").isEmpty())+" state="+(!d.select("#__NEXT_DATA__").isEmpty()));
+               }catch(Exception e){System.out.println("error "+e.getClass());}
+             }
+           }
+           static Connection conn(String path) {
+             return Jsoup.connect("https://zaycev.net"+path).userAgent("Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 Chrome/130.0.0.0 Mobile Safari/537.36").header("Accept-Language","ru-RU,ru;q=0.9").timeout(6000);
+           }
+           public static void main(String[] args) throws Exception {for (String g:args) get(g);}
+          }
+          JAVA
+          java -cp jsoup.jar Inspect.java metal jazz
