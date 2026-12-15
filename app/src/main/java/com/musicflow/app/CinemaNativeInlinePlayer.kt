@@ -20,7 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -66,6 +66,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.ui.PlayerView
 import androidx.media3.ui.AspectRatioFrameLayout
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import coil.compose.rememberAsyncImagePainter
 
 private data class CinemaVideoQuality(
@@ -95,13 +96,17 @@ internal fun CinemaNativeInlinePlayer(
     torrentVideo: TorrentVideoUi? = null,
     torrentDownloadsOpen: Boolean = false,
     dismissTorrentDownloads: () -> Unit = {},
-    torrentNavigation: TorrentPlayerNavigation? = null,
+    torrentFullscreen: MutableState<Boolean>? = null,
     torrentAudioOnly: Boolean = false,
     onTorrentDownload: (() -> Unit)? = null,
     localFile: Boolean = false,
     seriesShow: CinemaTvShow? = null,
+    seriesCurrent: CinemaTitle? = null,
     seriesSeason: Int = 1,
     seriesEpisodes: List<CinemaTitle> = emptyList(),
+    navigationEpisodes: List<CinemaTitle> = seriesEpisodes,
+    episodeSwitching: Boolean = false,
+    episodeError: String? = null,
     seriesLoading: Boolean = false,
     seriesExpected: List<CinemaExpectedEpisode> = emptyList(),
     seriesGuideUrl: String? = null,
@@ -114,13 +119,12 @@ internal fun CinemaNativeInlinePlayer(
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     onClose: () -> Unit
 ) {
-    val currentTorrentNavigation by rememberUpdatedState(torrentNavigation)
     val context = LocalContext.current
     val activity = context as? Activity
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
     var position by remember(sourceKey, streamUrl) { mutableLongStateOf(0L) }
-    var fullScreen by remember { mutableStateOf(false) }
-    var enteredFullScreen by remember { mutableStateOf(false) }
+    val screenMode: MutableState<Boolean> = torrentFullscreen ?: remember { mutableStateOf(false) }
+    var fullScreen by screenMode
     var seriesOpen by remember { mutableStateOf(false) }
     var showDownloadsLibrary by remember { mutableStateOf(false) }
     var showVideoDownloadQuality by remember(streamUrl) { mutableStateOf(false) }
@@ -132,7 +136,7 @@ internal fun CinemaNativeInlinePlayer(
     var downloadSelectedDash by remember(streamUrl) { mutableStateOf<Int?>(null) }
     var downloadDirectSize by remember(streamUrl) { mutableStateOf<Long?>(null) }
     val downloadType = remember(streamUrl) { OfflineDownloadRoute.classify(streamUrl) }
-    var controllerVisible by remember { mutableStateOf(true) }
+    var controllerVisible by remember(sourceKey) { mutableStateOf(true) }
     var qualityOpen by remember { mutableStateOf(false) }
     var selectedQuality by remember(sourceKey, streamUrl) { mutableStateOf("Авто") }
     var audioOpen by remember { mutableStateOf(false) }
@@ -245,7 +249,6 @@ internal fun CinemaNativeInlinePlayer(
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     recordWatched()
-                    currentTorrentNavigation?.onEnded?.invoke()
                 }
             }
             override fun onPlayerError(error: PlaybackException) {
@@ -267,31 +270,7 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
-    // Immersive video: hide Android clock, signal, battery, and navigation bars.
-    // Both Activity and fullscreen Dialog own windows, so control both.
-    DisposableEffect(fullScreen, activity) {
-        val window = activity?.window
-        if (fullScreen && window != null) {
-            enteredFullScreen = true
-            hideCinemaSystemBars(window)
-            activity.requestedOrientation =
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        }
-        onDispose {
-            if (fullScreen && window != null) {
-                showCinemaSystemBars(window)
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-        }
-    }
-    DisposableEffect(activity) {
-        onDispose {
-            if (enteredFullScreen) {
-                activity?.window?.let(::showCinemaSystemBars)
-                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
-            }
-        }
-    }
+    if (torrentFullscreen == null) CinemaScreenOrientation(fullScreen)
     fun collapseVideo() {
         fullScreen = false
         qualityOpen = false
@@ -571,7 +550,7 @@ internal fun CinemaNativeInlinePlayer(
     fun VideoHeading(modifier: Modifier = Modifier) {
         Column(modifier) {
             Text(displayTitle, color = Color.White,
-                style = MaterialTheme.typography.titleMedium, maxLines = 3)
+                style = MaterialTheme.typography.titleMedium, maxLines = if (fullScreen) 1 else 3)
             episodeSubtitle?.let {
                 Text(it, color = Color(0xFFBCA2FF), style = MaterialTheme.typography.labelMedium)
             }
@@ -646,7 +625,6 @@ internal fun CinemaNativeInlinePlayer(
                 Modifier.fillMaxWidth().height(218.dp)) {
                 controllerVisible = it
             }
-            torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
             if (torrentFactory != null) TextButton(onClick = {
                 errorText = null
                 player.seekTo(0L)
@@ -661,6 +639,19 @@ internal fun CinemaNativeInlinePlayer(
                 color = Color(0xFFB1A8BC),
                 style = MaterialTheme.typography.labelSmall)
         }
+    }
+
+    val adjacent = remember(seriesCurrent, navigationEpisodes) {
+        seriesCurrent?.let { CinemaEpisodeNavigation.neighbors(CinemaSeriesSearch.enrich(it), navigationEpisodes) }
+    }
+    @Composable
+    fun SeriesButtons(modifier: Modifier) {
+        EpisodeControls(
+            label = "Сезоны и серии", onList = { seriesOpen = true },
+            previous = adjacent?.previous?.let { target -> { onEpisodeSelected(target) } },
+            next = adjacent?.next?.let { target -> { onEpisodeSelected(target) } },
+            modifier = modifier, switching = episodeSwitching
+        )
     }
 
     val hasQuality = if (torrentVideo != null) qualityOptions.size > 1
@@ -706,8 +697,8 @@ internal fun CinemaNativeInlinePlayer(
                 }
                 AudioPicker(remote = true)
                 SubtitleToggle(remote = true)
-                if (seriesShow != null) RemoteButton("Сезоны и серии", { seriesOpen = true })
-            }
+            },
+            episodes = if (seriesShow != null) ({ SeriesButtons(Modifier.fillMaxWidth()) }) else null
         )
     } else if (!fullScreen) {
         Surface(color = Color(0xFF11131D),
@@ -778,22 +769,24 @@ internal fun CinemaNativeInlinePlayer(
                 CinemaPlayerView(player, keepVideoScreenAwake, Modifier.fillMaxSize()) {
                     controllerVisible = it
                 }
-                if (controllerVisible || qualityOpen || audioOpen || seriesOpen) {
+                if (controllerVisible || qualityOpen || audioOpen || seriesOpen || episodeSwitching || episodeError != null) {
                     Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()
                         .background(Color.Black.copy(alpha = 0.85f))
                         .padding(horizontal = 12.dp, vertical = 6.dp)) {
-                    VideoHeading(Modifier.fillMaxWidth())
-                    torrentNavigation?.let { TorrentPlayerTrackControls(it, Modifier.fillMaxWidth()) }
+                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                        VideoHeading(Modifier.weight(1f))
+                        if (seriesShow != null) SeriesButtons(Modifier.fillMaxWidth(0.52f).widthIn(max = 360.dp))
+                        else if (torrentVideo?.series == true) {
+                            TorrentEpisodeControls(torrentVideo, Modifier.fillMaxWidth(0.52f).widthIn(max = 360.dp))
+                        }
+                    }
+                    if (episodeError != null && seriesShow != null) {
+                        Text(episodeError, color = MaterialTheme.colorScheme.error, maxLines = 2)
+                    }
                     Row(
                         modifier = Modifier.align(Alignment.End).horizontalScroll(rememberScrollState()),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (seriesShow != null) {
-                            IconButton(onClick = { seriesOpen = true }) {
-                                Icon(Icons.Filled.List, "Выбор сезона и серии",
-                                    tint = Color.White)
-                            }
-                        }
                         if (hasQuality) Box {
                             IconButton(onClick = { qualityOpen = true }) {
                                 Icon(Icons.Filled.Settings, "Выбор качества", tint = Color.White)
@@ -932,9 +925,10 @@ internal fun CinemaNativeInlinePlayer(
         }) { player.pause() }
     }
 
+    val episodeMemory = remember(seriesShow, sourceKey) { EpisodeScrollMemory() }
     if (seriesOpen && seriesShow != null) {
         CinemaPlayerSeasonsDialog(
-            show = seriesShow,
+            show = seriesShow, current = seriesCurrent, memory = episodeMemory,
             season = seriesSeason,
             episodes = seriesEpisodes,
             loading = seriesLoading,
@@ -954,8 +948,8 @@ internal fun CinemaNativeInlinePlayer(
 }
 
 @Composable
-private fun CinemaPlayerSeasonsDialog(
-    show: CinemaTvShow,
+internal fun CinemaPlayerSeasonsDialog(
+    show: CinemaTvShow, current: CinemaTitle?, memory: EpisodeScrollMemory,
     season: Int,
     episodes: List<CinemaTitle>,
     loading: Boolean,
@@ -968,16 +962,25 @@ private fun CinemaPlayerSeasonsDialog(
     onEpisode: (CinemaTitle) -> Unit,
     onDismiss: () -> Unit
 ) {
-    val listState = rememberLazyListState()
     val context = LocalContext.current
-    val known = episodes.mapNotNull { it.episodeNumber }.toSet()
+    val scope = rememberCoroutineScope()
+    val known = remember(episodes) { episodes.mapNotNull { it.episodeNumber }.toSet() }
     val authoritative = expected.isNotEmpty()
-    val inferred = CinemaEpisodeAudit.coverage(null, season, episodes).expected
-    val expectedIndex = if (authoritative) expected else inferred
-    val missing = expectedIndex.map { it.number }.filterNot { it in known }
-    val episodeGroups = CinemaEpisodeVariantsPolicy.group(episodes, season)
-    val displayed = CinemaEpisodeVariantsPolicy.rows(episodes, season, missing)
-    LaunchedEffect(season) { listState.scrollToItem(0) }
+    val displayed = remember(episodes, season, expected) {
+        val index = expected.ifEmpty { CinemaEpisodeAudit.coverage(null, season, episodes).expected }
+        CinemaEpisodeVariantsPolicy.rows(episodes, season, index.map { it.number }.filterNot { it in known })
+    }
+    val episodeGroups = remember(displayed) { displayed.filter { it.variants.isNotEmpty() } }
+    val playing = remember(current) { current?.let(CinemaSeriesSearch::enrich) }
+    val activeKey = remember(displayed, playing, season) {
+        displayed.firstOrNull { row -> row.variants.any { it.key == playing?.key } }?.key
+            ?: playing?.takeIf { it.seasonNumber == season && it.episodeNumber != null }
+                ?.let { "episode:$season:" + it.episodeNumber }
+    }
+    val keys = remember(displayed) { listOf("summary") + displayed.map { it.key } }
+    val listState = rememberEpisodeListState(memory, season.toString(), keys, activeKey)
+    val activeIndex = activeKey?.let { keys.indexOf(it) } ?: -1
+    val playingSeason = playing?.seasonNumber
     Dialog(onDismissRequest = onDismiss) {
         val dialogView = LocalView.current
         val window = (dialogView.parent as? DialogWindowProvider)?.window
@@ -1002,54 +1005,62 @@ private fun CinemaPlayerSeasonsDialog(
                             tint = Color.White)
                     }
                 }
-                Row(Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    (1..show.seasons).forEach { number ->
-                        FilterChip(
-                            selected = season == number,
-                            onClick = { onSeason(number) },
-                            label = { Text("Сезон " + number) }
-                        )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.weight(1f)) { CinemaSeasonStrip(show.seasons, season, onSeason) }
+                    if (activeIndex >= 0 || (playingSeason != null && playingSeason != season)) {
+                        TextButton(onClick = {
+                            if (playingSeason != null && playingSeason != season) {
+                                memory.forget(playingSeason.toString())
+                                onSeason(playingSeason)
+                            } else if (activeIndex >= 0) {
+                                scope.launch { listState.animateScrollToItem(activeIndex) }
+                            }
+                        }) { Text("К текущей", color = LocalMusicFlowPalette.current.accent) }
                     }
                 }
                 if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                Text("Просмотрено из найденных: " +
-                    CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
-                    " / " + episodeGroups.count { it.number != null },
-                    color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
-                Text(
-                    if (authoritative) {
-                        "По TVmaze: " + expected.size +
-                            " серий. Найдено: " + expected.count { it.number in known }
-                    } else {
-                        "Полное количество не подтверждено. Найдено записей: " +
-                            episodes.size
-                    },
-                    color = Color.LightGray,
-                    style = MaterialTheme.typography.bodySmall
-                )
-                if (guideUrl != null) {
-                    TextButton(onClick = {
-                        runCatching {
-                            context.startActivity(Intent(Intent.ACTION_VIEW,
-                                Uri.parse(guideUrl)))
-                        }
-                    }) { Text("Источник сведений: TVmaze") }
-                }
-                if (auditMessage.isNotBlank()) {
-                    Text(auditMessage, color = Color.LightGray,
-                        style = MaterialTheme.typography.labelSmall)
-                }
-                if (displayed.isEmpty() && !loading) {
-                    Text("Серии этого сезона не найдены.", color = Color.LightGray)
-                }
                 LazyColumn(
                     state = listState,
-                    modifier = Modifier.heightIn(max = 355.dp),
+                    modifier = Modifier.fillMaxWidth().weight(1f, fill = false).testTag("cinema-episodes"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    item(key = "summary") {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text("Просмотрено из найденных: " +
+                                CinemaEpisodeVariantsPolicy.countWatched(episodeGroups, watchedKeys) +
+                                " / " + episodeGroups.count { it.number != null },
+                                color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            Text(
+                                if (authoritative) {
+                                    "По TVmaze: " + expected.size +
+                                        " серий. Найдено: " + expected.count { it.number in known }
+                                } else {
+                                    "Полное количество не подтверждено. Найдено записей: " +
+                                        episodes.size
+                                },
+                                color = Color.LightGray,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            if (guideUrl != null) {
+                                TextButton(onClick = {
+                                    runCatching {
+                                        context.startActivity(Intent(Intent.ACTION_VIEW,
+                                            Uri.parse(guideUrl)))
+                                    }
+                                }) { Text("Источник сведений: TVmaze") }
+                            }
+                            if (auditMessage.isNotBlank()) {
+                                Text(auditMessage, color = Color.LightGray,
+                                    style = MaterialTheme.typography.labelSmall)
+                            }
+                            if (displayed.isEmpty() && !loading) {
+                                Text("Серии этого сезона не найдены.", color = Color.LightGray)
+                            }
+                        }
+                    }
                     items(displayed, key = { it.key }) { episode ->
-                        CinemaEpisodeVariantCard(episode, watchedKeys, loading, onEpisode)
+                        CinemaEpisodeVariantCard(episode, watchedKeys, loading, onEpisode,
+                            current = episode.key == activeKey)
                     }
                 }
             }
@@ -1097,6 +1108,22 @@ private fun CinemaPlayerView(
         },
         modifier = modifier.background(Color.Black)
     )
+}
+
+/** Owned by the video screen, so replacing a torrent session cannot reset orientation. */
+@Composable
+internal fun CinemaScreenOrientation(fullScreen: Boolean) {
+    val activity = LocalContext.current as? Activity
+    if (fullScreen && activity != null) {
+        DisposableEffect(activity) {
+            hideCinemaSystemBars(activity.window)
+            activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            onDispose {
+                showCinemaSystemBars(activity.window)
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+            }
+        }
+    }
 }
 
 /** An immersive video hides OS status and navigation bars, not merely app labels. */

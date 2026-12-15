@@ -151,6 +151,15 @@ internal fun RussianRadioScreen(
         }
     }
 
+    val history = rememberSearchHistory(SearchSection.RADIO)
+    fun searchStations(text: String) {
+        query = text
+        applied = text.trim()
+        history.record(applied)
+        favoritesOnly = false
+        refreshIndex++
+    }
+
     val shown = if (favoritesOnly) favorites else stations
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(9.dp)) {
         Text("Радио", color = palette.foreground,
@@ -165,7 +174,8 @@ internal fun RussianRadioScreen(
             singleLine = true,
             leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { applied = query.trim() })
+            keyboardActions = KeyboardActions(onSearch = { searchStations(query) }),
+            trailingIcon = { SearchHistoryButton(SearchSection.RADIO, onSearch = ::searchStations) }
         )
         Row(verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -177,9 +187,7 @@ internal fun RussianRadioScreen(
                 },
                 label = { Text("Избранное") })
             IconButton(onClick = {
-                // A refresh must re-run LaunchedEffect even for the same query.
-                applied = query.trim()
-                refreshIndex++
+                if (favoritesOnly) refreshIndex++ else searchStations(query)
             }) { Icon(Icons.Filled.Refresh, "Обновить станции") }
         }
         if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())

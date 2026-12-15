@@ -19,7 +19,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -39,7 +38,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -173,6 +171,7 @@ internal fun TvPlayerDialog(
     var currentTracks by remember(player) { mutableStateOf(player.currentTracks) }
     var showControls by remember { mutableStateOf(true) }
     var showChannels by remember { mutableStateOf(false) }
+    val liveSearch = rememberLiveSearch(SearchSection.TV)
     var channelSearch by remember { mutableStateOf("") }
     var playbackState by remember(player) { mutableIntStateOf(player.playbackState) }
     var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
@@ -363,14 +362,8 @@ internal fun TvPlayerDialog(
 
                 if (showChannels) {
                     Spacer(Modifier.height(12.dp))
-                    OutlinedTextField(
-                        value = channelSearch,
-                        onValueChange = { channelSearch = it },
-                        label = { Text("Название канала или категория") },
-                        modifier = Modifier.fillMaxWidth(),
-                        singleLine = true,
-                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search)
-                    )
+                    LiveSearchField(liveSearch, channelSearch, { channelSearch = it },
+                        label = { Text("Название канала или категория") })
                     Spacer(Modifier.height(10.dp))
                     LazyColumn(
                         modifier = Modifier.weight(1f),
@@ -385,6 +378,7 @@ internal fun TvPlayerDialog(
                                     .clickable {
                                         showChannels = false
                                         playbackError = null
+                                        liveSearch.finish()
                                         onSelectChannel(item)
                                     }
                                     .padding(10.dp),

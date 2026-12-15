@@ -1,6 +1,10 @@
 package com.musicflow.app
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -20,15 +24,19 @@ internal fun CinemaEpisodeVariantCard(
     episode: CinemaEpisodeVariants,
     watchedKeys: Set<String>,
     loading: Boolean,
-    onPlay: (CinemaTitle) -> Unit
+    onPlay: (CinemaTitle) -> Unit,
+    current: Boolean = false
 ) {
     val context = LocalContext.current
-    var expanded by remember(episode.key) { mutableStateOf(false) }
+    var expanded by rememberSaveable(episode.key) { mutableStateOf(false) }
     val variants = episode.variants
     val label = episode.number?.let { "Серия $it" } ?: "Номер серии не определён"
-    Surface(modifier = Modifier.fillMaxWidth(), color = Color(0xFF30374A),
+    val accent = LocalMusicFlowPalette.current.accent
+    Surface(modifier = Modifier.fillMaxWidth().semantics { selected = current },
+        border = if (current) BorderStroke(1.dp, accent) else null, color = Color(0xFF30374A),
         shape = RoundedCornerShape(12.dp)) {
         Column(Modifier.padding(10.dp)) {
+            if (current) Text("Текущая серия", color = accent, style = MaterialTheme.typography.labelMedium)
             if (variants.isEmpty()) {
                 Text(label + " · " + if (loading) "идёт поиск"
                     else "не найдена в подключённых источниках", color = Color.LightGray)

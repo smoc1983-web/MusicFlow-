@@ -33,7 +33,7 @@ class CinemaRemoteAndroidTest {
     private val large = mutableStateOf(false)
     private val closed = mutableStateOf(false)
 
-    private fun open(url: String, local: Boolean) {
+    private fun open(url: String, local: Boolean, episodes: List<CinemaTitle> = emptyList()) {
         ui.runOnIdle {
             ui.activity.setContent {
                 val palette = musicFlowPalette(MusicFlowStyle.CHRISTMAS_FIREPLACE)
@@ -46,12 +46,17 @@ class CinemaRemoteAndroidTest {
                         Box(Modifier.fillMaxSize().background(palette.background).statusBarsPadding().navigationBarsPadding()) {
                             ChristmasRoomBackground()
                             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp)) {
+                                var current by remember { mutableStateOf(episodes.firstOrNull()) }
                                 if (!closed.value) CinemaNativeInlinePlayer(
                                     title = title,
                                     displayTitle = if (large.value) "$title. Долгая дорога через северные горы к далёкому озеру" else title,
                                     genre = if (local) null else "Драма  •  Приключения",
-                                    sourceKey = "remote-test-" + url.hashCode(),
-                                    streamUrl = url, localFile = local, modifier = Modifier.weight(1f),
+                                    sourceKey = current?.key ?: ("remote-test-" + url.hashCode()),
+                                    streamUrl = current?.streamUrl ?: url, localFile = local, modifier = Modifier.weight(1f),
+                                    seriesShow = current?.let { CinemaTvShow(7, title, "", 1, null) },
+                                    seriesCurrent = current, seriesEpisodes = episodes,
+                                    episodeSubtitle = current?.let(CinemaEpisodeVariantsPolicy::playerSubtitle),
+                                    onEpisodeSelected = { current = it },
                                     onClose = { closed.value = true }
                                 )
                                 CompositionLocalProvider(LocalDensity provides cinemaNavigationDensity(true)) {
@@ -67,6 +72,10 @@ class CinemaRemoteAndroidTest {
         ui.waitUntil(45_000) { position() >= 1 }
         ui.onNodeWithContentDescription("Пауза видео").performClick()
         await(hasContentDescription("Воспроизвести видео"))
+        if (episodes.isEmpty()) {
+            ui.onNodeWithContentDescription("Следующая серия").assertDoesNotExist()
+            ui.onNodeWithContentDescription("Предыдущая серия").assertDoesNotExist()
+        }
         ui.onNodeWithContentDescription("Закрыть плеер").assertDoesNotExist()
         ui.onNodeWithText("Позиция:", substring = true).assertDoesNotExist()
     }
@@ -163,6 +172,56 @@ class CinemaRemoteAndroidTest {
             actions.drop(index + 1).forEach { b -> assertFalse("Overlapping controls", a.overlaps(b)) }
         }
         shot("large")
+    }
+
+    @Test fun switchEpisodesWithoutOpeningList() {
+        fun clip(name: String): String {
+            val file = File(context.cacheDir, name)
+            instrumentation.context.assets.open(name).use { input -> file.outputStream().use { input.copyTo(it) } }
+            return android.net.Uri.fromFile(file).toString()
+        }
+        val single = clip("cinema-single.mp4")
+        val twoTracks = clip("cinema-pass.mp4")
+        val episodes = (1..3).map { n ->
+            CinemaTitle("part$n", "episode-test", title, CinemaKind.SERIES, null, "", null, "",
+                if (n == 2) twoTracks else single, emptyList(), "", tvShowId = 7,
+                seasonNumber = 1, episodeNumber = n)
+        }
+        open(single, false, episodes)
+        fun next() = ui.onNodeWithContentDescription("Следующая серия")
+        fun previous() = ui.onNodeWithContentDescription("Предыдущая серия")
+        previous().assertIsNotEnabled()
+        val before = position()
+        ui.onNodeWithText("+15 с").performClick()
+        assertEquals(before + 15, position())
+        ui.onNodeWithText("1 сезон • 1 серия", substring = true).assertExists()
+        next().assertIsDisplayed().performClick()
+        await(hasText("1 сезон • 2 серия", substring = true))
+        await(hasText("Озвучка"))
+        ui.waitUntil(20_000) { position() >= 1 }
+        ui.onNodeWithContentDescription("Пауза видео").performClick()
+        await(hasContentDescription("Воспроизвести видео"))
+        ui.onNodeWithText("Выберите сезон").assertDoesNotExist()
+        ui.onNodeWithContentDescription("Закрыть список").assertDoesNotExist()
+        shot("episodes")
+        ui.onNodeWithContentDescription("На весь экран").performClick()
+        ui.waitUntil(15_000) { context.resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE }
+        await(hasContentDescription("Мини-плеер"))
+        shot("episodes-wide")
+        next().performClick()
+        await(hasText("1 сезон • 3 серия", substring = true))
+        next().assertIsNotEnabled()
+        assertEquals(Configuration.ORIENTATION_LANDSCAPE, context.resources.configuration.orientation)
+        ui.onNodeWithContentDescription("Мини-плеер").performClick()
+        ui.waitUntil(15_000) { context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT }
+        await(hasText("00:25"))
+        ui.onNodeWithText("Озвучка").assertDoesNotExist()
+        ui.runOnIdle { large.value = true }
+        previous().performScrollTo().assertIsDisplayed().performClick()
+        await(hasText("Озвучка"))
+        ui.onNodeWithText("1 сезон • 2 серия", substring = true).assertExists()
+        ui.onNodeWithText("Сезоны и серии").performScrollTo().performClick()
+        await(hasContentDescription("Закрыть список"))
     }
 
     @Test fun localSingleTrackAndLongTitle() {

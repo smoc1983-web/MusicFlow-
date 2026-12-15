@@ -50,7 +50,7 @@ internal fun TorrentPortraitPlayer(
                 .padding(start = 10.dp, end = 10.dp, bottom = 8.dp)) {
                 CinemaTransportBar(player.takeUnless { failed }, playing && !failed, onFullscreen, compact = true)
                 TorrentStatus(model, player, failed, wasReady)
-                if (model.series) EpisodeControls(model)
+                if (model.series) TorrentEpisodeControls(model, Modifier.fillMaxWidth().padding(bottom = 8.dp))
                 FlowRow(Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalArrangement = Arrangement.spacedBy(8.dp)) { settings() }
@@ -96,26 +96,6 @@ private fun TorrentStatus(model: TorrentVideoUi, player: Player?, failed: Boolea
         }
     }
     if (failed || prolonged) RemoteButton("Повторить", model.onRetry, Modifier.fillMaxWidth(), Icons.Filled.Refresh)
-}
-
-@Composable
-private fun EpisodeControls(model: TorrentVideoUi) {
-    val palette = LocalMusicFlowPalette.current
-    @Composable fun adjacent(delta: Int, label: String) {
-        val target = model.videos.getOrNull(model.index + delta)
-        TextButton(enabled = target != null, onClick = { target?.let(model.onSelect) },
-            modifier = Modifier.heightIn(min = 48.dp), contentPadding = PaddingValues(horizontal = 3.dp),
-            colors = ButtonDefaults.textButtonColors(contentColor = palette.foreground)) {
-            Text(label, fontSize = 14.sp)
-        }
-    }
-    Row(Modifier.fillMaxWidth().padding(bottom = 8.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        adjacent(-1, "Пред.")
-        RemoteButton("Серии ${model.index + 1} из ${model.videos.size}",
-            { model.show(TorrentSheet.FILES) }, Modifier.weight(1f), highlighted = true)
-        adjacent(1, "След.")
-    }
 }
 
 @Composable

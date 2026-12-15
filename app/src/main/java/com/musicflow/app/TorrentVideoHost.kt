@@ -5,6 +5,12 @@ import android.os.Build
 import android.provider.MediaStore
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.*
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import kotlinx.coroutines.*
@@ -61,13 +67,16 @@ internal fun TorrentVideoHost(
     val title = remember(catalog, selected) {
         TorrentVideoPolicy.title(catalog.coverEntry?.title, catalog.name, selected.name, videos.size > 1)
     }
+    val browser = remember(catalog, selected) { TorrentFileBrowserState(selected) }
     var attempt by remember(catalog, selected) { mutableIntStateOf(0) }
     val download by TorrentDownloads.status.collectAsState()
     val saved by produceState<Boolean?>(null, catalog, selected, download?.running) {
         value = null
         value = withContext(Dispatchers.IO) { savedTorrentVideo(context, catalog, selected) }
     }
-    BackHandler(onBack = onCatalog)
+    val fullscreen = remember(catalog) { mutableStateOf(false) }
+    CinemaScreenOrientation(fullscreen.value)
+    BackHandler { if (fullscreen.value) fullscreen.value = false else onCatalog() }
     key(catalog, selected, attempt) {
         var session by remember { mutableStateOf<TorrentMediaSession?>(null) }
         var stats by remember { mutableStateOf<TorrentStreamStats?>(null) }
@@ -103,7 +112,14 @@ internal fun TorrentVideoHost(
             onDownload = onDownload?.takeIf { saved == false && download?.running != true })
         val active = session
         if (active == null) {
-            TorrentPortraitPlayer(model, modifier, failed = failed)
+            if (fullscreen.value && !failed) {
+                Box(modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator()
+                }
+            } else {
+                LaunchedEffect(failed) { if (failed) fullscreen.value = false }
+                TorrentPortraitPlayer(model, modifier, failed = failed)
+            }
             if (sheet == TorrentSheet.DOWNLOADS) PlaybackDownloadsDialog(model, { sheet = null }) {}
         } else {
             CinemaNativeInlinePlayer(
@@ -111,19 +127,14 @@ internal fun TorrentVideoHost(
                 episodeSubtitle = model.episode,
                 torrentFactory = remember(active) { active.dataSourceFactory() },
                 torrentVideo = model, onTorrentDownload = model.onDownload,
-                torrentNavigation = if (model.series) TorrentPlayerNavigation(
-                    index, videos.size,
-                    videos.getOrNull(index - 1)?.let { { onSelect(it) } },
-                    videos.getOrNull(index + 1)?.let { { onSelect(it) } },
-                    { sheet = TorrentSheet.FILES }, null
-                ) else null,
+                torrentFullscreen = fullscreen,
                 torrentDownloadsOpen = sheet == TorrentSheet.DOWNLOADS,
                 dismissTorrentDownloads = { sheet = null },
                 modifier = modifier, onExpandedChange = { if (!it) onCatalog() }, onClose = onCatalog
             )
         }
         sheet?.takeUnless { it == TorrentSheet.DOWNLOADS }?.let {
-            TorrentDetails(it, model) { sheet = null }
+            TorrentDetails(it, model, browser) { sheet = null }
         }
     }
 }

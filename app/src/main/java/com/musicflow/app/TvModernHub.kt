@@ -80,6 +80,7 @@ internal fun TvModernHub(
 ) {
     val context = LocalContext.current
     val palette = LocalMusicFlowPalette.current
+    val liveSearch = rememberLiveSearch(SearchSection.TV)
     var query by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf("Все") }
     var favorites by remember { mutableStateOf(TvHubLibrary.getKeys(context, "favorites")) }
@@ -89,6 +90,7 @@ internal fun TvModernHub(
 
     fun key(channel: TvChannel): String = TvHubLibrary.channelKey(sourceId, channel)
     fun play(channel: TvChannel) {
+        liveSearch.finish()
         recently = TvHubLibrary.addRecent(context, key(channel))
         onPlay(channel)
     }
@@ -163,9 +165,9 @@ internal fun TvModernHub(
                     Text(error, color = Color(0xFFFFB9AF),
                         style = MaterialTheme.typography.bodySmall)
                 }
-                OutlinedTextField(
-                    value = query, onValueChange = { query = it.take(80) },
-                    label = { Text("Поиск каналов") }, singleLine = true,
+                LiveSearchField(
+                    liveSearch, query, { query = it }, limit = 80,
+                    label = { Text("Поиск каналов") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                     modifier = Modifier.fillMaxWidth()
                 )

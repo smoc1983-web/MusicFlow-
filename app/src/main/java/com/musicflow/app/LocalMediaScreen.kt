@@ -28,6 +28,9 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
     visible: Boolean = true) {
     val context = LocalContext.current
     var refresh by remember { mutableIntStateOf(0) }
+    val liveSearch = rememberLiveSearch(
+        if (kind == LocalMediaKind.AUDIO) SearchSection.LOCAL_MUSIC else SearchSection.LOCAL_VIDEO
+    )
     var query by rememberSaveable(kind) { mutableStateOf("") }
     var filter by rememberSaveable(kind) { mutableStateOf(LocalMediaFilter.ALL) }
     var entries by remember(kind) { mutableStateOf<List<LocalMediaEntry>>(emptyList()) }
@@ -79,7 +82,7 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
                 TextButton(onClick = { refresh++ }) { Text("Обновить") }
                 if (onDownloads != null) TextButton(onClick = onDownloads) { Text("Загрузки HLS/DASH") }
             }
-            OutlinedTextField(query,{ query=it },Modifier.fillMaxWidth(),singleLine=true,
+            LiveSearchField(liveSearch, query, { query = it },
                 label={ Text("Поиск по файлам") })
             Row(Modifier.horizontalScroll(rememberScrollState()),horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 val filters = if (kind == LocalMediaKind.AUDIO) LocalMediaFilter.entries else
@@ -102,6 +105,7 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
                         if (entry.downloaded) "Скачано" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")) },
                     leadingContent={ Icon(Icons.Filled.PlayArrow,contentDescription=null) },
                     modifier=Modifier.clickable {
+                        liveSearch.finish()
                         val queue = if (group.isBlank()) shown else rows
                         onPlay(queue,queue.indexOf(entry))
                     })

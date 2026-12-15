@@ -14,7 +14,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -25,7 +24,6 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -168,6 +166,7 @@ internal fun RuVideoHubTvScreen(
     var tvMode by remember { mutableStateOf(TvHubLibrary.mode(context)) }
     var loading by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
+    val liveSearch = rememberLiveSearch(SearchSection.TV)
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf("Все") }
     var selected by remember { mutableStateOf<TvChannel?>(null) }
@@ -453,14 +452,8 @@ internal fun RuVideoHubTvScreen(
             TextButton(onClick = { refresh() }, enabled = !loading) { Text("Обновить") }
         }
         Spacer(Modifier.height(8.dp))
-        OutlinedTextField(
-            value = query,
-            onValueChange = { query = it },
-            label = { Text("Найти телеканал или радио") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            modifier = Modifier.fillMaxWidth()
-        )
+        LiveSearchField(liveSearch, query, { query = it },
+            label = { Text("Найти телеканал или радио") })
         Spacer(Modifier.height(7.dp))
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -492,7 +485,7 @@ internal fun RuVideoHubTvScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .musicFlowGlass(palette, 12.dp)
-                        .clickable { playChannel(channel) }
+                        .clickable { liveSearch.finish(); playChannel(channel) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
