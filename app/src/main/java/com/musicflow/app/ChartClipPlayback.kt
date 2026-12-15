@@ -131,7 +131,8 @@ internal class ChartClipPlayback(
         acceptActiveClip()
         if (currentIsClip()) {
             audioOnly(original == null && !mutableUi.value.enabled)
-            updateCurrentTracks()
+            // replaceMediaItem can expose the new URI alongside the previous
+            // audio-only tracks. Inspect the new tracks only from onEvents.
             return
         }
         audioOnly(false)
@@ -168,8 +169,11 @@ internal class ChartClipPlayback(
         if (hasVideo && hasAudio) {
             clipReady = true
             mutableUi.value = mutableUi.value.copy(available = true, checking = false)
-        } else if (original != null) restoreAudio()
-        else mutableUi.value = ChartClipUi(message = "Клип недоступен")
+        } else if (original == null) {
+            mutableUi.value = ChartClipUi(message = "Клип недоступен")
+        }
+        // During a manual switch a transient audio-only READY is not final.
+        // An error or the bounded switch timeout restores the original song.
     }
 
     private suspend fun probeSafely(clip: ChartClipSource.Candidate): Boolean = try {

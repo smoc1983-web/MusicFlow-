@@ -195,7 +195,7 @@ jobs:
           path: vinyl.zip
           retention-days: 1
       - name: Check cinema portrait remote at 1080x2340
-        if: github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-chart-clip-v0.7.99'
+        if: always() && (github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-chart-clip-v0.7.99') && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

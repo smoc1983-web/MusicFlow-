@@ -15,20 +15,20 @@ run_suite() {
     fi
 }
 
-bash scripts/test-search-history.sh
-run_suite GenrePagingAndroidTest "1 test"
-run_suite CatalogRelevanceAndroidTest "2 tests"
+result=0
+bash scripts/test-search-history.sh || result=$?
+run_suite GenrePagingAndroidTest "1 test" || result=$?
+run_suite CatalogRelevanceAndroidTest "2 tests" || result=$?
 adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=|shelf=' || true
-run_suite MusicRecoveryAndroidTest "5 tests"
-run_suite ChartClipPlaybackAndroidTest "4 tests"
-run_suite ChartClipServiceBackgroundAndroidTest "1 test"
-run_suite ChartClipUiAndroidTest "1 test"
-run_suite VinylArtworkAndroidTest "1 test"
+run_suite MusicRecoveryAndroidTest "5 tests" || result=$?
+run_suite ChartClipPlaybackAndroidTest "4 tests" || result=$?
+run_suite ChartClipServiceBackgroundAndroidTest "1 test" || result=$?
+run_suite ChartClipUiAndroidTest "1 test" || result=$?
+run_suite VinylArtworkAndroidTest "1 test" || result=$?
 if [[ "${VINYL_FRAMES:-false}" == true ]]; then
     adb exec-out run-as com.musicflow.preview.dev cat cache/vinyl.zip > vinyl.zip
     unzip -tq vinyl.zip
 fi
-result=0
 run_suite 'MusicSourcesEmulatorTest#chartSelectionAndDeferredTracksAdvanceOnMedia3' "1 test" || result=$?
 run_suite 'MusicSourcesEmulatorTest#publicChartClipAvailability' "1 test" || result=$?
 adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'chart=|clip=' || true
