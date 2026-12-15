@@ -21,7 +21,7 @@ class CatalogRelevanceAndroidTest {
     }
 
     /** Separate availability from deterministic checks. Log counts only, never raw provider data. */
-    @Test fun publicCatalogProbe() = runBlocking {
+    @Test fun publicCatalogProbe() = runBlocking<Unit> {
         for (genre in listOf("metal","jazz")) {
             try {
                 val page = getZaycevPage("https://zaycev.net/genres/$genre/index.html")
