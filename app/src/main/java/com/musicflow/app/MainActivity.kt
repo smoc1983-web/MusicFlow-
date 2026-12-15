@@ -560,6 +560,7 @@ private fun MusicScreen(
             p.repeatMode = androidx.media3.common.Player.REPEAT_MODE_OFF
         }
         AppDiagnostics.info("Player", "queue size=" + list.size + "; index=" + index)
+        ChartClipPlayback.newQueue()
         p.setMediaItems(list.map { t ->
             MediaItem.Builder()
                 .setMediaId(t.id)
@@ -636,9 +637,9 @@ private fun MusicScreen(
                 null
             }
             if (request != homeSequence.get()) return@launch
-            pendingHomeSong = null
             val playable = candidate ?: ChartClipSource.fallback(song.artist, song.title)
             if (request != homeSequence.get()) return@launch
+            pendingHomeSong = null
             val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
             if (chartQueue != null) {
                 queueAndPlay(chartQueue.tracks, chartQueue.selectedIndex,

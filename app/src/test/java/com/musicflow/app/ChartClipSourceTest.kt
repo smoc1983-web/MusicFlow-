@@ -16,7 +16,12 @@ class ChartClipSourceTest {
         assertNull(ChartClipSource.candidate(first.artist, first.title + " remix"))
         assertNull(ChartClipSource.candidate("Other", first.title))
         assertEquals(first, ChartClipSource.fromUri(first.uri))
-        assertNull(ChartClipSource.fromUri(first.uri + "?override=1"))
+        assertNull(ChartClipSource.fromUri(first.uri + "&override=1"))
+        assertNull(ChartClipSource.fromUri(first.uri + "#fragment"))
+        val generic = ChartClipSource.Candidate("0123456789abcdef0123456789abcdef", "Дуэт & певец", "Новый трек")
+        assertEquals(generic, ChartClipSource.fromUri(generic.uri))
+        assertTrue(ChartClipSource.matches(generic, "Дуэт & певец - Новый трек"))
+        assertFalse(ChartClipSource.matches(generic, "Дуэт & певец - Новый трек (cover)"))
     }
 
     @Test fun metadataDoesNotAcceptAlternateRecordings() {

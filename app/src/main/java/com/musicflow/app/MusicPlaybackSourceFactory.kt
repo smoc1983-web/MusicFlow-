@@ -28,7 +28,8 @@ internal fun musicPlaybackSourceFactory(
                 ?: throw java.io.IOException("Invalid RUTUBE chart clip")
             val stream = runBlocking { ChartClipSource.resolve(candidate) }
                 ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
-            spec.withUri(android.net.Uri.parse(stream))
+            spec.withUri(android.net.Uri.parse(stream)).withAdditionalHeaders(
+                mapOf("Referer" to "https://rutube.ru/video/${candidate.id}/"))
         } else if (spec.uri.scheme == "chart") {
             // The playback loader (not Compose UI) requests exactly one
             // deferred chart entry when Next/Previous or autoplay reaches it.
