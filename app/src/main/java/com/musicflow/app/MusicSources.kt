@@ -130,12 +130,3 @@ internal suspend fun findRecording(
     }
     return matches
 }
-
-internal suspend fun findChartRecording(
-    artist: String, title: String, owner: kotlinx.coroutines.CoroutineScope? = null
-): ChartResult {
-    val result = if (owner == null) lookupChartRecording(artist, title, providers)
-        else startChartLookup(artist, title, providers, owner, AlbumAlternatives::remember)
-    AppDiagnostics.info("Charts", "streams=${result.track?.streams()?.size ?: 0} incomplete=${result.incomplete}")
-    return result
-}

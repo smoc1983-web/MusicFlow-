@@ -25,18 +25,10 @@ class CatalogRelevanceAndroidTest {
         for (genre in listOf("metal","jazz")) {
             try {
                 val page = getZaycevPage("https://zaycev.net/genres/$genre/index.html")
-                val first = GenrePage.parse(page,genre,1)
-                val rows = first.songs.take(12)
+                val rows = ZaycevGenre.candidates(page,genre).take(12)
                 val verifier = ZaycevGenre { getZaycevPage(ZaycevGenre.ORIGIN + it, true) }
                 val accepted = rows.chunked(4).flatMap { verifier.matching(it,genre) }
                 Log.i("MF_CATALOG","genre=$genre sampled=${rows.size} accepted=${accepted.size}")
-                if (first.hasNext) {
-                    val next = GenrePage.parse(getZaycevPage(GenrePage.url(genre,2)),genre,2)
-                    val ids = first.songs.map { it.id }.toSet()
-                    val added = next.songs.count { it.id !in ids }
-                    Log.i("MF_CATALOG","genre=$genre page=2 new=$added")
-                    assertTrue(added > 0)
-                }
                 if (rows.size == 12) assertTrue("No verified primary genre in $genre", accepted.isNotEmpty())
             } catch (e: java.io.IOException) {
                 Log.i("MF_CATALOG","genre=$genre unavailable=${e.javaClass.simpleName}")

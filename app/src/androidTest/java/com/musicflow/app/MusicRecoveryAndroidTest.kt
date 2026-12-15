@@ -64,7 +64,7 @@ class MusicRecoveryAndroidTest {
             ExoPlayer.Builder(context).setMediaSourceFactory(DefaultMediaSourceFactory(factory))
                 .build().apply { volume = 0f }
         }
-        val recovery = MusicPlaybackRecovery(player, scope, context)
+        val recovery = MusicPlaybackRecovery(player, scope)
         try {
             main {
                 player.addListener(recovery)
@@ -108,35 +108,6 @@ class MusicRecoveryAndroidTest {
         assertFalse(main { player.playWhenReady })
         assertEquals(0, opens.get())
         assertNull(MusicPlaybackRecovery.message.value)
-    }
-
-    @Test fun chartFailureUsesOtherAudioBeforeVideo() = withPlayer { player, recovery, _ ->
-        main {
-            val current = item()
-            val extras = Bundle(current.mediaMetadata.extras!!).apply { putBoolean(MUSIC_CHART_PLAYLIST, true) }
-            player.setMediaItem(current.buildUpon().setMediaMetadata(current.mediaMetadata.buildUpon()
-                .setArtist("ICEGERGERT, A-THIS 52").setTitle("Не виновен").setExtras(extras).build()).build())
-            recovery.onPlayerError(PlaybackException("unavailable", null,
-                PlaybackException.ERROR_CODE_IO_FILE_NOT_FOUND))
-        }
-        awaitPlayback(player)
-        assertEquals(second.uri, main { player.currentMediaItem?.localConfiguration?.uri.toString() })
-    }
-
-    @Test fun restartAfterViewingClipPrefersOriginalMusicStream() = withPlayer { player, _, _ ->
-        val clip = requireNotNull(ChartClipSource.candidate("ICEGERGERT, A-THIS 52", "Не виновен"))
-        main {
-            val current = item()
-            val extras = Bundle(current.mediaMetadata.extras!!).apply { putBoolean(MUSIC_CHART_PLAYLIST, true) }
-            player.setMediaItem(current.buildUpon().setUri(clip.uri)
-                .setMediaMetadata(current.mediaMetadata.buildUpon().setTitle(clip.title)
-                    .setArtist(clip.artist).setExtras(extras).build()).build())
-            PlaybackJournal(context, player).persist()
-            player.stop()
-            player.clearMediaItems()
-            PlaybackJournal(context, player).restore()
-            assertEquals(first.uri, player.currentMediaItem?.localConfiguration?.uri.toString())
-        }
     }
 
     @Test fun alternateStreamKeepsIdentityAndRestoresAfterRestart() = withPlayer { player, recovery, _ ->

@@ -51,18 +51,6 @@ internal class ChartClipPlayback(
     private var original: MediaItem? = null
     private var restorePosition = 0L
     private var clipReady = false
-    private var videoDisabledByUs = false
-
-    // A clip may be the only available audio. Avoid decoding its video while
-    // listening, and undo only our own override when leaving this entry.
-    private fun audioOnly(enabled: Boolean) {
-        if (enabled == videoDisabledByUs) return
-        val params = player.trackSelectionParameters
-        if (enabled && C.TRACK_TYPE_VIDEO in params.disabledTrackTypes) return
-        videoDisabledByUs = enabled
-        player.trackSelectionParameters = params.buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_VIDEO, enabled).build()
-    }
     private var generation = 0L
 
     fun attach() {
@@ -79,7 +67,6 @@ internal class ChartClipPlayback(
 
     private fun reset() {
         itemKey = null
-        audioOnly(false)
         generation++
         lookup?.cancel()
         switching?.cancel()
@@ -112,37 +99,24 @@ internal class ChartClipPlayback(
     private fun refresh() {
         val item = player.currentMediaItem
         val key = item?.let { player.currentMediaItemIndex to it.mediaId }
-        if (key != itemKey) {
-            val previous = original
-            val oldIndex = itemKey?.first
-            val clipUri = candidate?.let(uriFor)
-            reset()
-            itemKey = key
-            // A manual video switch is temporary. Previous/Next must revisit
-            // the original audio, never the temporary clip left in the queue.
-            if (previous != null && oldIndex != null && oldIndex != key?.first &&
-                oldIndex in 0 until player.mediaItemCount) {
-                val old = player.getMediaItemAt(oldIndex)
-                if (old.mediaId == previous.mediaId && old.localConfiguration?.uri.toString() == clipUri)
-                    player.replaceMediaItem(oldIndex, previous)
-            }
+        if (key == itemKey) {
+            acceptActiveClip()
+            return
         }
+        reset()
+        itemKey = key
         val (artist, title) = chartIdentity() ?: return
         acceptActiveClip()
         if (currentIsClip()) {
-            audioOnly(original == null && !mutableUi.value.enabled)
-            // replaceMediaItem can expose the new URI alongside the previous
-            // audio-only tracks. Inspect the new tracks only from onEvents.
+            updateCurrentTracks()
             return
         }
-        audioOnly(false)
-        // Never compete with audio startup or resolve video while the audio
-        // source is still being selected. Probe media only on an explicit tap.
-        if (lookup != null || player.playbackState != Player.STATE_READY || !player.isPlaying) return
         val token = generation
+        // Verify a candidate without touching the ongoing audio. The temporary
+        // verifier is always paused and muted and never owns a MediaSession.
         lookup = scope.launch {
             val found = if (discoverOverride == null) {
-                ChartClipSource.discover(artist, title) { ChartClipSource.resolve(it) != null }
+                ChartClipSource.discover(artist, title, ::probeSafely)
             } else {
                 val proposed = discoverOverride.invoke(artist, title)
                 if (proposed != null && probeSafely(proposed)) proposed else null
@@ -169,11 +143,8 @@ internal class ChartClipPlayback(
         if (hasVideo && hasAudio) {
             clipReady = true
             mutableUi.value = mutableUi.value.copy(available = true, checking = false)
-        } else if (original == null) {
-            mutableUi.value = ChartClipUi(message = "Клип недоступен")
-        }
-        // During a manual switch a transient audio-only READY is not final.
-        // An error or the bounded switch timeout restores the original song.
+        } else if (original != null) restoreAudio()
+        else mutableUi.value = ChartClipUi(message = "Клип недоступен")
     }
 
     private suspend fun probeSafely(clip: ChartClipSource.Candidate): Boolean = try {
@@ -187,20 +158,13 @@ internal class ChartClipPlayback(
     private fun select(enabled: Boolean) {
         val state = mutableUi.value
         if (!enabled) {
-            if (currentIsClip() && original != null) {
-                restoreAudio(userSelected = true)
-            } else {
-                // A video-only fallback has no separate audio file to restore.
-                mutableUi.value = state.copy(enabled = false)
-                if (currentIsClip()) audioOnly(true)
-            }
+            mutableUi.value = state.copy(enabled = false)
             return
         }
         if (!state.available || state.checking) return
         val clip = candidate ?: return
         if (currentIsClip()) {
             mutableUi.value = state.copy(enabled = true, message = null)
-            audioOnly(false)
             return
         }
         val token = generation
@@ -240,11 +204,10 @@ internal class ChartClipPlayback(
         if (currentIsClip()) restoreAudio()
     }
 
-    private fun restoreAudio(userSelected: Boolean = false) {
+    private fun restoreAudio() {
         val previous = original
         original = null
-        mutableUi.value = if (userSelected) ChartClipUi(available = true)
-            else ChartClipUi(message = "Клип недоступен")
+        mutableUi.value = ChartClipUi(message = "Клип недоступен")
         if (previous == null) return
         val index = player.currentMediaItemIndex
         // A newly failed timeline can report position zero. Once the clip

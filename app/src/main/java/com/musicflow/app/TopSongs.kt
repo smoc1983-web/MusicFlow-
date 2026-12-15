@@ -45,9 +45,6 @@ internal data class TopSong(
     val artwork: String? = null
 )
 
-internal val TopSong.playbackKey: String
-    get() = "chart:" + musicKey(artist) + ":" + musicKey(title)
-
 /** Keep Russian provider artwork; world chart data has no picture, so prefer
  * a verified cover resolved from the existing artwork services. Never load
  * non-HTTPS content into Coil. */
@@ -155,7 +152,7 @@ internal fun TopSongHomeRow(
     song: TopSong,
     index: Int,
     isPending: Boolean,
-    failure: String?,
+    enabled: Boolean,
     isRussia: Boolean,
     onPlay: () -> Unit
 ) {
@@ -173,7 +170,7 @@ internal fun TopSongHomeRow(
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().clickable(enabled = !isPending, onClick = onPlay)
+            modifier = Modifier.fillMaxWidth().clickable(enabled = enabled, onClick = onPlay)
                 .padding(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -194,9 +191,7 @@ internal fun TopSongHomeRow(
                     color = palette.foreground, fontWeight = FontWeight.Medium)
                 Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     color = palette.muted, style = MaterialTheme.typography.bodySmall)
-                if (failure != null) {
-                    Text(failure, color = palette.accent, style = MaterialTheme.typography.bodySmall)
-                } else Text(
+                Text(
                     numberFormat.format(song.listenCount) + if (isRussia)
                         " · сумма дневных слушателей" else " · прослушиваний",
                     color = palette.muted, style = MaterialTheme.typography.labelSmall,

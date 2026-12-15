@@ -35,11 +35,8 @@ internal fun buildHomePlaylistQueue(
     section: List<HomeSong>,
     selectedPlayable: Track?
 ): HomePlaylistQueue? {
-    val songs = section.distinctBy { it.id }
-    val position = songs.indexOfFirst { it.id == selected.id }
-    // A paged list can be much larger than the queue. Keep the selected song and its neighbors.
-    val ordered = if (position < 0) listOf(selected) + songs.take(QUEUE_SNAPSHOT_SIZE - 1)
-        else songs.slice(queueSnapshotRange(songs.size, position))
+    val ordered = (if (section.any { it.id == selected.id }) section
+                   else listOf(selected) + section).distinctBy { it.id }.take(50)
     val tracks = ArrayList<Track>(ordered.size)
     var selectedIndex = -1
     for (song in ordered) {

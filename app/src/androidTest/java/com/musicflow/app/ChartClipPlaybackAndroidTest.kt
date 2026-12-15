@@ -93,25 +93,12 @@ class ChartClipPlaybackAndroidTest {
         assertTrue(main { player.currentPosition >= 1_300L })
         val before = main { player.currentPosition }
         main { ChartClipPlayback.toggle(false) }
-        await { player.currentPosition > before && player.isPlaying &&
-            player.currentMediaItem?.localConfiguration?.uri.toString() == audioUri }
+        await { player.currentPosition > before && player.isPlaying }
         assertFalse(main { ChartClipPlayback.ui.value.enabled })
-        assertTrue(main { ChartClipPlayback.ui.value.available })
+        assertEquals(clipUri, main { player.currentMediaItem?.localConfiguration?.uri.toString() })
         main { player.seekToNextMediaItem() }
         await { player.currentMediaItemIndex == 1 && player.isPlaying }
         assertFalse(main { ChartClipPlayback.ui.value.available })
-        assertFalse(main { ChartClipPlayback.ui.value.enabled })
-    }
-
-    @Test fun nextWhileViewingClipRestoresAudioWhenGoingBack() = withPlayer { player, audioUri, clipUri ->
-        main { ChartClipPlayback.toggle(true) }
-        await { player.isPlaying && !ChartClipPlayback.ui.value.checking &&
-            player.currentMediaItem?.localConfiguration?.uri.toString() == clipUri }
-        main { player.seekToNextMediaItem() }
-        await { player.currentMediaItemIndex == 1 && player.isPlaying }
-        main { player.seekToPreviousMediaItem() }
-        await { player.currentMediaItemIndex == 0 && player.isPlaying }
-        assertEquals(audioUri, main { player.currentMediaItem?.localConfiguration?.uri.toString() })
         assertFalse(main { ChartClipPlayback.ui.value.enabled })
     }
 

@@ -8,8 +8,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.ui.platform.testTag
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
@@ -66,9 +64,7 @@ internal fun MusicHomeScreen(
     onPlayChart: (TopSong, List<TopSong>) -> Unit,
     pendingSongId: String?,
     playbackMessage: String?,
-    modifier: Modifier = Modifier,
-    chartFailure: Pair<String, String>? = null,
-    loadPage: suspend (String, Boolean) -> Document = ::getZaycevPage
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalMusicFlowPalette.current
     var popular by remember { mutableStateOf<List<HomeSong>>(emptyList()) }
@@ -77,37 +73,19 @@ internal fun MusicHomeScreen(
     var collections by remember { mutableStateOf<List<HomeCollection>>(emptyList()) }
     var selection by remember { mutableStateOf<HomeCollection?>(null) }
     var revision by remember { mutableIntStateOf(0) }
-    val listState = rememberLazyListState()
+    var candidates by remember { mutableStateOf<List<HomeSong>>(emptyList()) }
+    var checked by remember { mutableIntStateOf(0) }
     var batch by remember { mutableIntStateOf(0) }
     var sectionLoading by remember { mutableStateOf(false) }
     var sectionError by remember { mutableStateOf<String?>(null) }
-    val verifier = remember(loadPage) { ZaycevGenre { path -> loadPage(ZaycevGenre.ORIGIN + path, true) } }
-    val pager = remember(revision) {
-        selection?.genre?.let { slug ->
-            GenrePager(
-                load = { number ->
-                    withContext(Dispatchers.IO) {
-                        val document = loadPage(GenrePage.url(slug, number), false)
-                        GenrePage.parse(document, slug, number)
-                    }
-                },
-                verify = { rows -> withContext(Dispatchers.IO) { verifier.matching(rows, slug) } }
-            )
-        }
-    }
-
-    fun loadMore() {
-        if (sectionLoading || pager?.hasMore != true) return
-        sectionLoading = true
-        sectionError = null
-        batch++
-    }
+    val verifier = remember { ZaycevGenre { path -> getZaycevPage(ZaycevGenre.ORIGIN + path, true) } }
 
     fun selectSection(next: HomeCollection?) {
         selection = next
         revision++
         batch = 0
-        listState.requestScrollToItem(0)
+        checked = 0
+        candidates = emptyList()
         collected = emptyList()
         sectionError = null
         sectionLoading = next != null
@@ -138,9 +116,9 @@ internal fun MusicHomeScreen(
         message = null
         try {
             coroutineScope {
-                val topJob = async { runCatching { parseHomeSongs(loadPage("https://zaycev.net/popular/index.html", false)) } }
-                val freshJob = async { runCatching { parseHomeSongs(loadPage("https://zaycev.net/new/index.html", false)) } }
-                val collectionsJob = async { runCatching { parseCollections(loadPage("https://zaycev.net/", false)) } }
+                val topJob = async { runCatching { parseHomeSongs(getZaycevPage("https://zaycev.net/popular/index.html")) } }
+                val freshJob = async { runCatching { parseHomeSongs(getZaycevPage("https://zaycev.net/new/index.html")) } }
+                val collectionsJob = async { runCatching { parseCollections(getZaycevPage("https://zaycev.net/")) } }
                 popular = topJob.await().getOrDefault(emptyList())
                 fresh = freshJob.await().getOrDefault(emptyList())
                 collections = collectionsJob.await().getOrDefault(emptyList())
@@ -188,8 +166,7 @@ internal fun MusicHomeScreen(
     val popularQueue = popular.take(20)
     val freshQueue = fresh.take(15)
     LazyColumn(
-        state = listState,
-        modifier = modifier.testTag("music-home-list"),
+        modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
@@ -269,9 +246,10 @@ internal fun MusicHomeScreen(
                     style = MaterialTheme.typography.labelMedium,
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
-            if (selection == null) {
-                if (loading) LinearProgressIndicator(Modifier.fillMaxWidth())
-                message?.let { Text(it, color = Color(0xFFFFB3A8)) }
+            if (sectionLoading || (selection == null && loading))
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            (if (selection == null) message else sectionError)?.let {
+                Text(it, color = Color(0xFFFFB3A8))
             }
             playbackMessage?.let {
                 Text(it, color = palette.accent, style = MaterialTheme.typography.bodySmall,
@@ -364,78 +342,66 @@ internal fun MusicHomeScreen(
                     itemsIndexed(chartSongs, key = { index, _ ->
                         "chart:" + chartRegion.name + ":" + chartPeriod.name + ":" + index
                     }) { index, song ->
+                        val playbackKey = "chart:" + musicKey(song.artist) + ":" + musicKey(song.title)
                         TopSongHomeRow(
                             song = song,
                             index = index,
-                            isPending = pendingSongId == song.playbackKey,
-                            failure = chartFailure?.takeIf { it.first == song.playbackKey }?.second,
+                            isPending = pendingSongId == playbackKey,
+                            enabled = pendingSongId == null,
                             isRussia = chartRegion == TopSongsRegion.RUSSIA,
                             onPlay = { onPlayChart(song, chartSongs.toList()) }
                         )
                     }
                 }
             }
-        } else {
-            item(key = "collection-footer") {
-                Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    if (sectionLoading) {
-                        LinearProgressIndicator(Modifier.fillMaxWidth())
-                        Text("Загружаем треки…", color = palette.muted)
-                    } else {
-                        sectionError?.let { Text(it, color = Color(0xFFFFB3A8)) }
-                        if (collected.isEmpty() && sectionError == null) {
-                            Text(if (pager != null) "Пока нет треков с подтверждённым жанром"
-                                else "В этом разделе пока нет доступных треков", color = palette.muted)
-                        }
-                        when {
-                            sectionError != null -> OutlinedButton(onClick = {
-                                if (pager != null) loadMore() else selectSection(selection)
-                            }) { Text("Повторить") }
-                            pager?.hasMore == true -> OutlinedButton(
-                                onClick = ::loadMore, modifier = Modifier.fillMaxWidth()
-                            ) { Text("Загрузить ещё треки") }
-                            pager != null && collected.isNotEmpty() ->
-                                Text("Все треки загружены", color = palette.muted)
-                        }
-                    }
-                    TextButton(onClick = { selectSection(null) }) { Text("К главной") }
+        } else if (!sectionLoading) {
+            if (collected.isEmpty() && sectionError == null) {
+                item {
+                    Text(if (selection?.genre != null) "Пока нет треков с подтверждённым жанром"
+                        else "В этом разделе пока нет доступных треков",
+                        color = palette.muted, style = MaterialTheme.typography.bodySmall)
                 }
             }
+            if (checked < candidates.size) item {
+                TextButton(onClick = { sectionLoading = true; batch++ }) { Text("Проверить ещё") }
+            }
+            if (sectionError != null || collected.isEmpty()) item {
+                TextButton(onClick = { selectSection(selection) }) { Text("Повторить") }
+            }
+            item { TextButton(onClick = { selectSection(null) }) { Text("К главной") } }
         }
         item { Spacer(Modifier.height(8.dp)) }
-    }
-
-    // Only react to forward movement. An idle short list must not drain the whole catalogue.
-    LaunchedEffect(pager) {
-        if (pager == null) return@LaunchedEffect
-        snapshotFlow {
-            val moved = listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 0
-            if (moved && listState.lastScrolledForward)
-                listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
-            else 0
-        }.collect { last ->
-            // The header occupies index 0. Songs occupy indices 1 through collected.size.
-            if (last > 0 && last >= collected.size - 2 && sectionError == null) loadMore()
-        }
     }
 
     LaunchedEffect(revision, batch) {
         val active = selection ?: return@LaunchedEffect
         val request = revision
         try {
-            if (pager == null) {
-                val songs = withContext(Dispatchers.IO) { parseHomeSongs(loadPage(active.link, false)) }
+            val slug = active.genre
+            if (slug == null) {
+                val songs = withContext(Dispatchers.IO) { parseHomeSongs(getZaycevPage(active.link)) }
                 if (revision == request) collected = songs
-            } else {
-                pager.loadMore { matches ->
-                    if (revision == request) collected = collected + matches
-                }
-                AppDiagnostics.info("Home", "genre matches=${collected.size} more=${pager.hasMore}")
+                return@LaunchedEffect
             }
+            if (batch == 0) {
+                val songs = withContext(Dispatchers.IO) {
+                    ZaycevGenre.candidates(getZaycevPage(active.link), slug)
+                }
+                if (revision != request) return@LaunchedEffect
+                candidates = songs
+            }
+            // Show verified rows progressively. More requests require a user action.
+            for (group in candidates.drop(checked).take(12).chunked(4)) {
+                val matches = withContext(Dispatchers.IO) { verifier.matching(group, slug) }
+                if (revision != request) return@LaunchedEffect
+                collected = collected + matches
+                checked += group.size
+            }
+            AppDiagnostics.info("Home", "genre checked=$checked matched=${collected.size}")
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (failure: Exception) {
-            if (revision == request) sectionError = "Не удалось загрузить треки"
+            if (revision == request) sectionError = "Не удалось загрузить выбранный раздел"
             AppDiagnostics.failure("Home", "collection", failure)
         } finally {
             if (revision == request) sectionLoading = false

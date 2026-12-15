@@ -10,28 +10,24 @@ run_suite() {
     adb shell am instrument -w -e vinylFrames "${VINYL_FRAMES:-false}" -e class "com.musicflow.app.$selection" \
         com.musicflow.preview.dev.test/androidx.test.runner.AndroidJUnitRunner > "$report"
     if ! grep -F "OK ($expected)" "$report"; then
-        grep -E '^([0-9]+\) |Tests run:|FAILURES|INSTRUMENTATION_FAILED|Process crashed|java.lang.AssertionError|.*at com.musicflow.app.*AndroidTest\.kt:)' "$report" || true
+        grep -E '^([0-9]+\) |Tests run:|FAILURES|INSTRUMENTATION_FAILED|Process crashed)' "$report" || true
         return 1
     fi
 }
 
-result=0
-bash scripts/test-search-history.sh || result=$?
-run_suite GenrePagingAndroidTest "1 test" || result=$?
-run_suite CatalogRelevanceAndroidTest "2 tests" || result=$?
+bash scripts/test-search-history.sh
+run_suite CatalogRelevanceAndroidTest "2 tests"
 adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=|shelf=' || true
-run_suite MusicRecoveryAndroidTest "5 tests" || result=$?
-run_suite ChartClipPlaybackAndroidTest "4 tests" || result=$?
-run_suite ChartClipServiceBackgroundAndroidTest "1 test" || result=$?
-run_suite ChartClipUiAndroidTest "1 test" || result=$?
-run_suite VinylArtworkAndroidTest "1 test" || result=$?
+run_suite MusicRecoveryAndroidTest "3 tests"
+run_suite ChartClipPlaybackAndroidTest "3 tests"
+run_suite ChartClipServiceBackgroundAndroidTest "1 test"
+run_suite ChartClipUiAndroidTest "1 test"
+run_suite VinylArtworkAndroidTest "1 test"
 if [[ "${VINYL_FRAMES:-false}" == true ]]; then
     adb exec-out run-as com.musicflow.preview.dev cat cache/vinyl.zip > vinyl.zip
     unzip -tq vinyl.zip
 fi
-run_suite 'MusicSourcesEmulatorTest#chartSelectionAndDeferredTracksAdvanceOnMedia3' "1 test" || result=$?
-run_suite 'MusicSourcesEmulatorTest#publicChartClipAvailability' "1 test" || result=$?
-adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'chart=|clip=' || true
+result=0
 run_suite 'MusicSourcesEmulatorTest#searchAndPlaybackOfAllRegisteredSources' "1 test" || result=$?
 adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'source=(mailru|zaycev) ' || true
 exit "$result"
