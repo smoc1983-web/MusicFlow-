@@ -63,8 +63,13 @@ func OpenSession(metadata []byte, root string, path string, length int64,
         cfg.DisableWebseeds = true
     }
     if downloadLimit > 0 { cfg.DownloadRateLimiter = rate.NewLimiter(rate.Limit(downloadLimit), 64<<10) }
+    routeMu.Lock()
+    defer routeMu.Unlock()
+    route := active
+    if err := route.prepare(cfg,meta); err != nil { return nil,err }
     client, err := torrent.NewClient(cfg)
     if err != nil { return nil, err }
+    if route.client != nil { client.AddDialer(torrent.NetworkDialer{Network:"tcp",Dialer:route}) }
     t, err := client.AddTorrent(meta)
     if err != nil { client.Close(); return nil, err }
     select {
@@ -75,10 +80,12 @@ func OpenSession(metadata []byte, root string, path string, length int64,
     }
     for _, f := range t.Files() {
         if f.Path() == path && f.Length() == length {
-            ctx, cancel := context.WithCancel(context.Background())
+            ctx, cancel := context.WithCancel(route.ctx)
             reader := f.NewReader()
             reader.SetReadahead(readahead)
-            return &Session{client: client, torrent: t, file: f, reader: reader, ctx: ctx, cancel: cancel}, nil
+            session := &Session{client: client, torrent: t, file: f, reader: reader, ctx: ctx, cancel: cancel}
+            route.sessions[session] = struct{}{}
+            return session,nil
         }
     }
     client.Close()
@@ -124,6 +131,13 @@ func (s *Session) StatsJson() string {
 }
 
 func (s *Session) Close() {
+    routeMu.Lock()
+    delete(active.sessions,s)
+    s.shutdown()
+    routeMu.Unlock()
+}
+
+func (s *Session) shutdown() {
     s.once.Do(func() {
         s.cancel()
         s.readMu.Lock()
