@@ -132,9 +132,10 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                         }
                     }.awaitAll()
                 }
-                shelfCache = list.mapNotNull { (url, data) ->
+                val initialCache = list.mapNotNull { (url, data) ->
                     if (data == null) null else url to data
                 }.toMap()
+                shelfCache = initialCache + shelfCache
             }
             val extras = sources.filter { it.format != CinemaSourceFormat.RUTUBE_FEED }
             for (source in extras) {
@@ -160,14 +161,14 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         }
     }
 
-    LaunchedEffect(selectedShelf?.url, firstSource?.id) {
+    LaunchedEffect(selectedShelf?.url, firstSource?.id, refresh, sources) {
         val wanted = selectedShelf ?: return@LaunchedEffect
         val src = firstSource ?: return@LaunchedEffect
         if (shelfCache.containsKey(wanted.url)) return@LaunchedEffect
         shelfBusy = true
         try {
-            shelfCache = shelfCache + (wanted.url to
-                CinemaRutubeCatalog.loadShelf(wanted, src.id))
+            val page = CinemaRutubeCatalog.loadShelf(wanted, src.id)
+            shelfCache = shelfCache + (wanted.url to page)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
@@ -177,10 +178,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         }
     }
 
-    LaunchedEffect(query, firstSource?.id, shelves, selectedSource, repeatSearch) {
+    val catalogFilter = CinemaCatalogFilter(section, selectedShelf, displayMedia, query.trim())
+    LaunchedEffect(query, firstSource?.id, shelves, selectedSource, selectedShelf?.url, repeatSearch) {
         searched = emptyList()
         val text = query.trim()
-        if (text.length < 2 || firstSource == null || !displayMedia) return@LaunchedEffect
+        if (!catalogFilter.globalSearch || firstSource == null) return@LaunchedEffect
         delay(550)
         searchBusy = true
         try {
@@ -454,19 +456,9 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         otherCatalogs.values.flatten()
     ).distinctBy { it.key }
     val activeSelected = selectedShelf
-    val shelfTitles = if (activeSelected == null) emptyList()
-        else shelfCache[activeSelected.url]?.films.orEmpty()
-    val categoryTitles = when {
-        selectedSource != "all" && selectedSource != firstSource?.id ->
-            otherCatalogs[selectedSource].orEmpty()
-        query.trim().length >= 2 && displayMedia -> searched
-        activeSelected != null -> shelfTitles
-        section == "Избранное" -> allItems.filter { it.key in favorites }
-        section == "Сериалы" -> allItems.filter { it.kind == CinemaKind.SERIES }
-        section == "Фильмы" -> allItems.filter { it.kind == CinemaKind.MOVIE }
-        else -> allItems
-    }.filter { query.isBlank() || (displayMedia && query.trim().length >= 2) ||
-        it.title.contains(query.trim(), ignoreCase = true) }
+    val selectedTitles = if (displayMedia) activeSelected?.let { shelfCache[it.url]?.films }.orEmpty()
+        else otherCatalogs[selectedSource].orEmpty()
+    val categoryTitles = catalogFilter.results(allItems, selectedTitles, searched, favorites)
     val groupedSeries = CinemaSeriesGrouping.group(categoryTitles)
     val groupingEnabled = section == "Сериалы" &&
         selectedShelf == null && query.isBlank()
@@ -567,7 +559,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         LiveSearchField(
             liveSearch, query, { query = it }, limit = 90, onRepeat = { repeatSearch++ },
             modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 7.dp),
-            placeholder = { Text("Название фильма или сериала") },
+            placeholder = { Text(activeSelected?.let { "Поиск в подборке «${it.title}»" } ?: "Название фильма или сериала", maxLines = 1, overflow = TextOverflow.Ellipsis) },
             leadingIcon = { Icon(Icons.Filled.Search, null) },
             shape = RoundedCornerShape(18.dp)
         )
@@ -726,9 +718,12 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 }
                 if (categoryTitles.isEmpty() && !loading && !shelfBusy && !searchBusy) {
                     item(key = "empty") {
-                        Text(if (query.length >= 2)
-                            "В доступных подборках совпадений нет. Попробуйте другое название."
-                            else "Выберите жанр или обновите каталог.",
+                        Text(when {
+                            catalogFilter.needsGenre -> "Выберите жанр выше"
+                            query.isNotBlank() && activeSelected != null -> "В загруженной части подборки совпадений нет."
+                            query.isNotBlank() -> "Фильмы и серии не найдены. Попробуйте другое название."
+                            else -> "В этой подборке пока нет доступных видео."
+                        },
                             color = CinemaTextMuted, modifier = Modifier.padding(15.dp))
                     }
                 }

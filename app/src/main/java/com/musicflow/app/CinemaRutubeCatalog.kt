@@ -147,6 +147,7 @@ internal object CinemaRutubeCatalog {
             val id = item.optString("id").trim()
             if (!id.matches(Regex("[a-fA-F0-9]{32}"))) continue
             if (item.optBoolean("is_paid", false) || item.optBoolean("is_hidden", false)) continue
+            if (CinemaPromotion.isPromo(item)) continue
             val title = item.optString("title").trim().take(170)
             if (title.isBlank()) continue
             val category = item.optJSONObject("category")?.optString("name").orEmpty()
@@ -226,20 +227,34 @@ internal object CinemaRutubeCatalog {
         found.distinctBy { it.key }
     }
 
+    /** A search page can contain nothing but trailers. Follow only the same public search. */
+    internal suspend fun searchPages(
+        term: String, sourceId: String, fetch: (String) -> String
+    ): List<CinemaTitle> = withContext(Dispatchers.IO) {
+        val base = "https://rutube.ru/api/search/video/?query=" + URLEncoder.encode(term, "UTF-8")
+        val results = linkedMapOf<String, CinemaTitle>()
+        for (page in 1..3) {
+            val parsed = try {
+                parseVideos(fetch("$base&page=$page&limit=50"), sourceId, "Поиск RUTUBE")
+            } catch (cancel: kotlinx.coroutines.CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                break
+            }
+            parsed.films.forEach { results.putIfAbsent(it.key, it) }
+            if (results.size >= 8 || parsed.next == null) break
+        }
+        results.values.take(80)
+    }
+
     /** Search the connected RUTUBE source, not just currently visible cards. */
     suspend fun search(
         title: String, sourceId: String, shelves: List<CinemaRutubeShelf>
     ): List<CinemaTitle> = coroutineScope {
         val clean = title.trim().take(90)
         if (clean.length < 2) return@coroutineScope emptyList()
-        val url = "https://rutube.ru/api/search/video/?query=" +
-            URLEncoder.encode(clean, "UTF-8") + "&page=1&limit=50"
-        val result = runCatching {
-            withContext(Dispatchers.IO) {
-                parseVideos(get(url), sourceId, "Поиск RUTUBE").films
-            }
-        }.getOrDefault(emptyList())
-        if (result.isNotEmpty()) return@coroutineScope result.take(80)
+        val result = searchPages(clean, sourceId, ::get)
+        if (result.isNotEmpty()) return@coroutineScope result
 
         // Search API may return 0 to automated clients. In that case search
         // across several actual RUTUBE shelves; do not pretend global coverage.
