@@ -25,10 +25,11 @@ class CatalogRelevanceAndroidTest {
         for (genre in listOf("metal","jazz")) {
             try {
                 val page = getZaycevPage("https://zaycev.net/genres/$genre/index.html")
-                val rows = ZaycevGenre.candidates(page,genre).take(4)
+                val rows = ZaycevGenre.candidates(page,genre).take(12)
                 val verifier = ZaycevGenre { getZaycevPage(ZaycevGenre.ORIGIN + it, true) }
-                val accepted = verifier.matching(rows,genre)
+                val accepted = rows.chunked(4).flatMap { verifier.matching(it,genre) }
                 Log.i("MF_CATALOG","genre=$genre sampled=${rows.size} accepted=${accepted.size}")
+                if (rows.size == 12) assertTrue("No verified primary genre in $genre", accepted.isNotEmpty())
             } catch (e: java.io.IOException) {
                 Log.i("MF_CATALOG","genre=$genre unavailable=${e.javaClass.simpleName}")
             }
@@ -49,6 +50,18 @@ class CatalogRelevanceAndroidTest {
             val rows = CinemaRutubeCatalog.parseVideos(raw,"source","Поиск RUTUBE").films
             assertFalse(rows.any { CinemaPromotion.marked(it.title) })
             Log.i("MF_CATALOG","cinema=$index sampled=${items.length()} promo=$promos accepted=${rows.size}")
+        }
+        try {
+            val shelf = CinemaRutubeCatalog.shelves().first { it.section == "По жанрам" }
+            val rows = CinemaRutubeCatalog.loadShelf(shelf,"source").films
+            val movie = rows.firstOrNull { it.title.length in 2..90 }
+            if (movie != null) {
+                val found = CinemaRutubeCatalog.search(movie.title,"source",listOf(shelf))
+                Log.i("MF_CATALOG","shelf=${rows.size} found=${found.size} exact=${found.any { it.id == movie.id }}")
+                assertFalse(found.any { CinemaPromotion.marked(it.title) })
+            } else Log.i("MF_CATALOG","shelf=empty")
+        } catch (e: Exception) {
+            Log.i("MF_CATALOG","shelf=unavailable error=${e.javaClass.simpleName}")
         }
     }
 }

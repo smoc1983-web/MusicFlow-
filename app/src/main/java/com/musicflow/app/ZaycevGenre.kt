@@ -4,6 +4,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import org.json.JSONException
+import org.json.JSONObject
 import org.jsoup.nodes.Document
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -26,10 +28,30 @@ internal class ZaycevGenre(private val load: suspend (String) -> Document) {
         if (page.selectFirst("link[rel=canonical]")?.attr("href") != ORIGIN + path) return null
         val link = page.select("main article a[href^=/genres/]").firstOrNull {
             it.parent()?.ownText()?.trim()?.trimEnd(':')?.equals("Жанр", true) == true
+        }
+        val slug = if (link != null) {
+            genrePath.matchEntire(link.attr("href"))?.groupValues?.get(1)
+        } else {
+            mobileGenre(page, path.substringAfterLast('/').substringBefore('.'))
         } ?: return null
-        val slug = genrePath.matchEntire(link.attr("href"))?.groupValues?.get(1) ?: return null
         cache[path] = slug
         return slug
+    }
+
+    /** Mobile markup often omits the genre label. Match the same recording and
+     * only its first genre, which corresponds to the desktop label. */
+    private fun mobileGenre(page: Document, id: String): String? {
+        val raw = page.selectFirst("script#__NEXT_DATA__")?.data() ?: return null
+        val info = try {
+            JSONObject(raw).optJSONObject("props")?.optJSONObject("initialReduxState")
+                ?.optJSONObject("track")?.optJSONObject("info")
+        } catch (_: JSONException) {
+            null
+        } ?: return null
+        if (info.optString("id") != id) return null
+        val first = info.optJSONArray("genres")?.optJSONObject(0) ?: return null
+        return first.optString("mainUrl").takeUnless { first.isNull("mainUrl") || it.isBlank() }
+            ?: first.optString("url").takeIf { it.isNotBlank() && !first.isNull("url") }
     }
 
     /** Caller passes one small batch so selection changes can cancel remaining work. */

@@ -17,7 +17,7 @@ run_suite() {
 
 bash scripts/test-search-history.sh
 run_suite CatalogRelevanceAndroidTest "2 tests"
-adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=' || true
+adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=|shelf=' || true
 run_suite MusicRecoveryAndroidTest "3 tests"
 run_suite VinylArtworkAndroidTest "1 test"
 if [[ "${VINYL_FRAMES:-false}" == true ]]; then

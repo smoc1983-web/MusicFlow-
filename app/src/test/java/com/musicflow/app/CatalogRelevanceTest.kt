@@ -100,4 +100,19 @@ class CatalogRelevanceTest {
         assertTrue(filter.copy(shelf = null, term = "").results(listOf(other),emptyList(),emptyList(),emptySet()).isEmpty())
         assertEquals(listOf(other), filter.copy(shelf = null).results(listOf(film),emptyList(),listOf(other),emptySet()))
     }
+
+    @Test fun mobileMetadataMustMatchTrackAndFirstGenreOnly() = runBlocking {
+        fun page(id: Int, infoId: Int, first: String) = Jsoup.parse("""
+            <link rel="canonical" href="https://zaycev.net/pages/10/$id.shtml">
+            <script id="__NEXT_DATA__" type="application/json">
+            {"props":{"initialReduxState":{"track":{"info":{"id":"$infoId",
+                "genres":[$first,{"url":"metal"}]}}}}}
+            </script>""")
+        val pages = listOf(page(1,1,"""{"mainUrl":"metal","url":"heavymetal"}"""),
+            page(2,2,"""{"url":"pop"}"""),page(3,3,"""{"mainUrl":null,"url":"metal"}"""),
+            page(4,5,"""{"url":"metal"}"""))
+        val songs = (1..4).map(::song)
+        val genre = ZaycevGenre { id -> pages[songs.indexOfFirst { it.id == id }] }
+        assertEquals(listOf(song(1),song(3)),genre.matching(songs,"metal"))
+    }
 }

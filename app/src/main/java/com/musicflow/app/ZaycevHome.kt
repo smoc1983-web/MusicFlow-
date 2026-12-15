@@ -45,7 +45,7 @@ internal suspend fun getZaycevPage(address: String, trackCard: Boolean = false):
     ).header("Accept-Language", "ru-RU,ru;q=0.9")
         .followRedirects(!trackCard)
         .timeout(if (trackCard) 6_000 else 14_000)
-        .maxBodySize(if (trackCard) 240_000 else 1_500_000).get()
+        .maxBodySize(if (trackCard) 700_000 else 1_500_000).get()
 }
 
 private fun parseCollections(document: Document): List<HomeCollection> =
