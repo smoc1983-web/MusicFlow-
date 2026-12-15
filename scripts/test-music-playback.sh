@@ -26,6 +26,8 @@ if [[ "${VINYL_FRAMES:-false}" == true ]]; then
     unzip -tq vinyl.zip
 fi
 result=0
+run_suite 'MusicSourcesEmulatorTest#chartSelectionAndDeferredTracksAdvanceOnMedia3' "1 test" || result=$?
+adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'chart=' || true
 run_suite 'MusicSourcesEmulatorTest#searchAndPlaybackOfAllRegisteredSources' "1 test" || result=$?
 adb logcat -d -s MUSICFLOW_SOURCE_PROBE:I | grep -E 'source=(mailru|zaycev) ' || true
 exit "$result"

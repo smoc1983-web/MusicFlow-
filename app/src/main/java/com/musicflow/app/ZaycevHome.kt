@@ -67,6 +67,7 @@ internal fun MusicHomeScreen(
     pendingSongId: String?,
     playbackMessage: String?,
     modifier: Modifier = Modifier,
+    chartFailure: Pair<String, String>? = null,
     loadPage: suspend (String, Boolean) -> Document = ::getZaycevPage
 ) {
     val palette = LocalMusicFlowPalette.current
@@ -363,12 +364,11 @@ internal fun MusicHomeScreen(
                     itemsIndexed(chartSongs, key = { index, _ ->
                         "chart:" + chartRegion.name + ":" + chartPeriod.name + ":" + index
                     }) { index, song ->
-                        val playbackKey = "chart:" + musicKey(song.artist) + ":" + musicKey(song.title)
                         TopSongHomeRow(
                             song = song,
                             index = index,
-                            isPending = pendingSongId == playbackKey,
-                            enabled = pendingSongId == null,
+                            isPending = pendingSongId == song.playbackKey,
+                            failure = chartFailure?.takeIf { it.first == song.playbackKey }?.second,
                             isRussia = chartRegion == TopSongsRegion.RUSSIA,
                             onPlay = { onPlayChart(song, chartSongs.toList()) }
                         )

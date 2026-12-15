@@ -165,16 +165,20 @@ internal class MusicPlaybackRecovery(
                 error.errorCodeName.startsWith("ERROR_CODE_DRM")
             if (blocked) blockedSources.add(active.source)
             var candidate = available.firstOrNull { it.uri !in attempted && it.source !in blockedSources }
-            if (candidate == null && !searchedAgain) {
+            if (candidate == null && !searchedAgain && causes.none { it is MissingChartRecording }) {
                 searchedAgain = true
                 val artist = failed.mediaMetadata.artist?.toString().orEmpty()
                 val title = failed.mediaMetadata.title?.toString().orEmpty()
                 val seconds = extras.getLong(MUSIC_DURATION_SECONDS)
                 val cached = AlbumAlternatives.matching(artist, title, seconds)
-                    .filter { it.stream !in attempted && it.id.substringBefore(':') !in blockedSources }
-                val matches = cached.ifEmpty { findRecording(artist, title, seconds) }
-                val refreshed = matches.flatMap { it.streams() }
-                    .filter { it.source !in blockedSources }
+                    .flatMap { it.streams() }
+                    .filter { it.uri !in attempted && it.source !in blockedSources }
+                val refreshed = cached.ifEmpty {
+                    val matches = if (extras.getBoolean(MUSIC_CHART_PLAYLIST, false))
+                        listOfNotNull(findChartRecording(artist, title).track)
+                    else findRecording(artist, title, seconds)
+                    matches.flatMap { it.streams() }.filter { it.source !in blockedSources }
+                }
                 available = (streams + refreshed).distinctBy { it.uri }
                 candidate = refreshed.firstOrNull { it.uri !in attempted }
             }

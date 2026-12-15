@@ -30,7 +30,11 @@ internal fun musicPlaybackSourceFactory(
                 ?: throw java.io.IOException("Invalid chart track")
             val track = try {
                 runBlocking {
-                    resolvePlayableAlbumTrack(request.artist, request.title,
+                    if (request.top) {
+                        val result = findChartRecording(request.artist, request.title, owner)
+                        if (result.track == null && !result.incomplete) throw MissingChartRecording()
+                        result.track
+                    } else resolvePlayableAlbumTrack(request.artist, request.title,
                         AlbumAlternatives.matching(request.artist, request.title, request.durationSec),
                         request.durationSec, owner)
                 }
