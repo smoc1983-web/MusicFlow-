@@ -21,3 +21,10 @@ internal fun tvTime(ms: Long): String {
     val seconds = ms.coerceAtLeast(0) / 1000
     return (seconds / 60).toString() + ":" + (seconds % 60).toString().padStart(2, '0')
 }
+
+// Some x86 TVs advertise an ARM ABI through translation. Loading the Go
+// runtime through that bridge can abort the process before Kotlin can catch it.
+internal fun tvNeedsX86Engine(cpu: String, nativeLibraryDir: String): Boolean {
+    val intel = cpu in setOf("x86", "x86_64", "i386", "i686", "amd64")
+    return intel && nativeLibraryDir.trimEnd('/').substringAfterLast('/') in setOf("arm", "arm64")
+}

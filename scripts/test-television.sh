@@ -27,12 +27,16 @@ check_tv_apk() {
     adb shell cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LEANBACK_LAUNCHER -p "$app" | grep -F 'MainActivity'
     adb shell dumpsys package "$app" | grep 'primaryCpuAbi='
     check_tv_method "$variant" remoteAndMediaSession || failed=1
-    for shot in home chart player; do
+    if [[ "$variant" == arm && "$abis" == x86* ]]; then
+        check_tv_method "$variant" armPackageExplainsIncompatibleX86Bridge || failed=1
+    else
+        check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
+    fi
+    for shot in home chart player compatibility; do
         if adb shell run-as "$app" test -s "cache/tv-$shot.png"; then
             adb exec-out run-as "$app" cat "cache/tv-$shot.png" > "tv-proof/$variant-$shot.png"
         fi
     done
-    check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
 }
 
 failed=0

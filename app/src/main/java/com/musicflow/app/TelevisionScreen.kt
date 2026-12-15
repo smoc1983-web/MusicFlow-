@@ -40,6 +40,11 @@ internal fun TelevisionScreen(
     busy: Boolean, notice: String?, torrentReturn: Int
 ) {
     val context = LocalContext.current
+    val needsX86 = remember(context) {
+        val dir = context.applicationInfo.nativeLibraryDir.orEmpty()
+        tvNeedsX86Engine(android.os.Build.SUPPORTED_ABIS.firstOrNull().orEmpty(), dir) ||
+            tvNeedsX86Engine(android.system.Os.uname().machine, dir)
+    }
     var page by rememberSaveable { mutableStateOf(TvPage.Home) }
     var origin by rememberSaveable { mutableStateOf(TvPage.Home) }
     var warning by remember { mutableStateOf(false) }
@@ -51,7 +56,7 @@ internal fun TelevisionScreen(
     var genre by rememberSaveable { mutableStateOf("pop") }
     val player = now.controller as? MediaController
     fun navigate(next: TvPage) {
-        if (next == TvPage.Torrents && !TorrentPreferences.skipVpnWarning(context)) {
+        if (next == TvPage.Torrents && !needsX86 && !TorrentPreferences.skipVpnWarning(context)) {
             warning = true
             return
         }
@@ -167,7 +172,13 @@ internal fun TelevisionScreen(
                                     TvPage.Diagnostics -> DiagnosticsScreen(content)
                                     TvPage.Channels -> RuVideoHubTvScreen(player, content)
                                     TvPage.Cinema -> CinemaLabScreen(content)
-                                    TvPage.Torrents -> TorrentStreamLab({ page = TvPage.Home },content,embedded = true)
+                                    TvPage.Torrents -> if (needsX86) {
+                                        Text("Для торрентов на этой приставке нужна версия MusicFlow TV для x86. " +
+                                            "Сейчас установлена версия для ARM.", color = cream,
+                                            modifier = Modifier.padding(16.dp))
+                                    } else {
+                                        TorrentStreamLab({ page = TvPage.Home }, content, embedded = true)
+                                    }
                                     TvPage.Radio -> RussianRadioScreen(activeId = now.id, playing = now.playing,
                                         onPlay = actions.station, onStop = actions.stop, modifier = content)
                                     else -> Unit

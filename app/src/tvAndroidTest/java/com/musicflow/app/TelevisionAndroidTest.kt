@@ -36,6 +36,15 @@ class TelevisionAndroidTest {
         }
         assertTrue(ui.runOnUiThread(check))
     }
+    @Test fun armPackageExplainsIncompatibleX86Bridge() {
+        ui.waitForIdle()
+        ui.onAllNodesWithText("Торренты").onFirst().performClick()
+        ui.onNodeWithText("для x86", substring = true).assertIsDisplayed()
+        capture("compatibility")
+        device.pressBack()
+        ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
+    }
+
     @Test fun compressedEngineReadsPrivateVideo() {
         val expected = instrumentation.context.assets.open("cinema-single.mp4").use { it.readBytes() }
         TorrentVideoFixture(series = false).use { fixture ->
