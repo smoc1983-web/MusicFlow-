@@ -1,0 +1,42 @@
+name: Extract checked MusicFlow 0.7.98 APK for offline signing
+on:
+  push:
+    branches: [feature/official-0798-transfer]
+    paths: [.github/workflows/extract-v0798.yml]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  extract:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Validate immutable main run and preflight archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: '49559078444'
+          SHA: a9c091b2d00b626f84e03e96fb03de47f75da468
+        run: |
+          set -euo pipefail
+          api="repos/$GITHUB_REPOSITORY/actions"
+          gh api "$api/runs/$RUN" | jq -e --arg sha "$SHA" '.head_sha==$sha and .head_branch=="main" and .conclusion=="success" and .event=="push"'
+          gh api "$api/runs/$RUN/artifacts" | jq -e '.artifacts[] | select(.name=="MusicFlow-0.7.98-official-preflight" and .expired==false)' > asset.json
+          id=$(jq -r .id asset.json)
+          test "$id" = "16892456662"
+          gh api "$api/artifacts/$id/zip" > preflight.zip
+          echo "b9040197187f7e15ffd0f243f59e04fd9ba6e310058377eaee4515202888873d  preflight.zip" | sha256sum -c -
+          unzip -q preflight.zip build/outputs/apk/release/app-release-unsigned.apk build/official-sources/MusicFlow-third-party-sources.zip
+          cp build/outputs/apk/release/app-release-unsigned.apk unsigned.apk
+          echo "60a2f9b531ace268062e4b2ca948ce2a84a8d334c2f87a519c97c0869a24b1ae  unsigned.apk" | sha256sum -c -
+          sha256sum build/official-sources/MusicFlow-third-party-sources.zip unsigned.apk | tee proof.txt
+          unzip -tq unsigned.apk
+          unzip -tq build/official-sources/MusicFlow-third-party-sources.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-0.7.98-checked-apk
+          retention-days: 2
+          if-no-files-found: error
+          path: |
+            unsigned.apk
+            proof.txt
+            asset.json
