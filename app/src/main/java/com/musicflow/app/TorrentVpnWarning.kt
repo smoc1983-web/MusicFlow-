@@ -20,7 +20,7 @@ internal fun TorrentVpnWarning(onCancel: () -> Unit, onContinue: () -> Unit, onR
         containerColor = androidx.compose.ui.graphics.Color(0xFF202633),
         text = {
             Column {
-                Text("Для воспроизведения торрентов может потребоваться VPN. При включённом VPN музыка и фильмы из обычных источников могут не работать. После просмотра или прослушивания торрента верните прежние настройки VPN.")
+                Text("Для воспроизведения торрентов может потребоваться VPN. При включённом VPN музыка и фильмы из обычных источников могут не работать. В настройках торрентов можно включить отдельный SSH-туннель. Он не меняет правила системного VPN.")
                 Row(verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.clickable { rememberChoice = !rememberChoice }) {
                     Checkbox(checked = rememberChoice, onCheckedChange = null)

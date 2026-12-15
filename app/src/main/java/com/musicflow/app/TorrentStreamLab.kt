@@ -1,6 +1,8 @@
 package com.musicflow.app
 
 import android.net.Uri
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.os.Build
 import androidx.compose.ui.Alignment
 import androidx.activity.compose.BackHandler
@@ -46,6 +48,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     var downloadCatalog by remember { mutableStateOf<TorrentCatalog?>(null) }
     val audioQueue by TorrentAudioPlayback.queue.collectAsState()
     var showAudioPlayer by remember { mutableStateOf(TorrentAudioPlayback.queue.value != null) }
+    val route by TorrentTunnel.status.collectAsState()
     val download by TorrentDownloads.status.collectAsState()
     val canDownload = consent && Build.VERSION.SDK_INT >= 29 && download?.running != true
     var query by remember { mutableStateOf("") }
@@ -65,8 +68,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     // Same state lifetime as Cinema: keep scroll outside player visibility.
     val homeScroll = key(submittedQuery, homeKind, refresh) { rememberLazyListState() }
     val fileScroll = key(catalog?.key, query.trim(), kind) { rememberLazyListState() }
-    LaunchedEffect(consent, refresh, submittedQuery) {
-        if (!consent) return@LaunchedEffect
+    LaunchedEffect(consent, refresh, submittedQuery, route) {
+        if (!consent || route !in setOf("off", "connected")) return@LaunchedEffect
         homeLoading = true
         homeError = null
         val requested = submittedQuery
@@ -198,7 +201,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                 vertical = if (selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
                 val current = catalog
                 val video = selected?.takeIf { it.kind == TorrentMediaKind.VIDEO }
-                if (video != null && current != null && consent) {
+                if (video != null && current != null && consent && routeReason(route) == null) {
                     TorrentVideoHost(current, video, sessionMutex,
                         onSelect = { selected = it }, onCatalog = { selected = null },
                         onDownload = if (canDownload) ({ requestDownload(current, listOf(video)) }) else null,
@@ -212,6 +215,9 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     }
                     IconButton(onClick = { settingsOpen = true }) { Icon(Icons.Filled.Settings, "Настройки торрентов") }
                     IconButton(onClick = onDismiss) { Icon(Icons.Filled.Close, "Закрыть торренты") }
+                }
+                routeReason(route)?.let { reason ->
+                    TextButton(onClick = { settingsOpen = true }) { Text("Торренты остановлены. $reason") }
                 }
                 val playingAudio = audioQueue
                 if (showAudioPlayer && playingAudio != null && consent) {
@@ -384,7 +390,8 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         onDismissRequest = { settingsOpen = false },
         title = { Text("Настройки торрентов") },
         text = {
-            Column {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                TorrentTunnelSettings()
                 var skip by remember { mutableStateOf(TorrentPreferences.skipVpnWarning(context)) }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Checkbox(skip, { skip = it; TorrentPreferences.setSkipVpnWarning(context, it) })

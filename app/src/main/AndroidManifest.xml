@@ -24,6 +24,7 @@
         <package android:name="ru.ozon.fintech.finance" />
     </queries>
     <application
+        android:name=".MusicFlowApplication"
         android:label="MusicFlow"
         android:icon="@mipmap/ic_launcher_christmas"
         android:roundIcon="@mipmap/ic_launcher_christmas"

@@ -65,6 +65,7 @@ internal class GoTorrentPlaybackSession private constructor(
         fun start(cacheRoot: File, catalog: TorrentCatalog, media: TorrentMediaFile,
             localOnly: Boolean = false, downloadLimit: Int = 0): GoTorrentPlaybackSession {
             require(media in catalog.files)
+            TorrentTunnel.requireReady()
             require(cacheRoot.usableSpace > media.size + 64L * 1024 * 1024) { "Недостаточно места для временного буфера" }
             val root = File.createTempFile("anacrolix-", ".tmp", cacheRoot)
             check(root.delete() && root.mkdir())

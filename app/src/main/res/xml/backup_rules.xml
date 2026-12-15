@@ -1,4 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
     <exclude domain="sharedpref" path="search_history.xml"/>
+    <exclude domain="sharedpref" path="torrent_route.xml"/>
 </full-backup-content>

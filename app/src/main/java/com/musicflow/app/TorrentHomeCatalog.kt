@@ -10,9 +10,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.delay
 import java.net.URI
 import java.net.URLEncoder
-import java.util.concurrent.TimeUnit
-import okhttp3.OkHttpClient
-import okhttp3.Request
+import mfengine.Mfengine
 import org.jsoup.Jsoup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -40,12 +38,6 @@ internal object TorrentHomeCatalog {
     private val excluded = Regex("""(?i)\b(?:RePack|Portable|aPC|PC|APK|FB2|EPUB|PDF|DJVU|Windows|Android)\b""")
     private val sizePattern = Regex("""(?i)\d+(?:[.,]\d+)?\s*(?:GB|MB|TB|KB)""")
     private val detailPath = Regex("""/torrent/\d+(?:/[^/]*)?/?""")
-    private val client = OkHttpClient.Builder().connectTimeout(15, TimeUnit.SECONDS)
-        .readTimeout(20, TimeUnit.SECONDS).callTimeout(35, TimeUnit.SECONDS)
-        .followRedirects(false).followSslRedirects(false).build()
-    private val coverClient = client.newBuilder().connectTimeout(6, TimeUnit.SECONDS)
-        .readTimeout(8, TimeUnit.SECONDS).callTimeout(12, TimeUnit.SECONDS).build()
-
     private fun allowed(raw: String, hosts: Set<String>): String? {
         val uri = runCatching { URI(raw) }.getOrNull() ?: return null
         if (uri.scheme !in setOf("https", "http") || uri.host !in hosts ||
@@ -54,32 +46,25 @@ internal object TorrentHomeCatalog {
         return "https://" + uri.host + path + (uri.rawQuery?.let { "?" + it } ?: "")
     }
 
-    private fun get(url: String, hosts: Set<String>, max: Int, transport: OkHttpClient = client): ByteArray {
+    private fun get(url: String, hosts: Set<String>, max: Int, cover: Boolean = false): ByteArray {
         var safe = allowed(url, hosts) ?: throw IOException("Недопустимый адрес")
         repeat(5) {
-            val request = Request.Builder().url(safe).header("User-Agent", "MusicFlow/0.7.82").build()
-            transport.newCall(request).execute().use { response ->
-                if (response.code in setOf(301, 302, 303, 307, 308)) {
-                    val location = response.header("Location") ?: throw IOException("Пустое перенаправление")
-                    val target = runCatching { URI(safe).resolve(location).toString() }.getOrNull()
-                        ?: throw IOException("Некорректное перенаправление")
-                    safe = allowed(target, hosts) ?: throw IOException("Перенаправление на посторонний сайт")
-                } else {
-                    if (!response.isSuccessful) throw TorrentHttpFailure(response.code)
-                    val body = response.body ?: throw IOException("Пустой ответ")
-                    require(body.contentLength() <= max.toLong()) { "Ответ слишком большой" }
-                    return body.byteStream().use { input ->
-                        val out = java.io.ByteArrayOutputStream()
-                        val buffer = ByteArray(8192)
-                        while (true) {
-                            val count = input.read(buffer)
-                            if (count < 0) break
-                            require(out.size() + count <= max) { "Ответ слишком большой" }
-                            out.write(buffer, 0, count)
-                        }
-                        out.toByteArray()
-                    }
-                }
+            TorrentTunnel.requireReady()
+            val response = try { Mfengine.fetchCatalog(safe, max.toLong(), cover) }
+            catch (e: Exception) {
+                if (e.message == "Каталог недоступен") throw ConnectException(e.message)
+                throw IOException(e.message, e)
+            }
+            val code = String(response, 0, 3, Charsets.US_ASCII).toInt()
+            val body = response.copyOfRange(3, response.size)
+            if (code in setOf(301, 302, 303, 307, 308)) {
+                if (body.isEmpty()) throw IOException("Пустое перенаправление")
+                val target = runCatching { URI(safe).resolve(body.decodeToString()).toString() }.getOrNull()
+                    ?: throw IOException("Некорректное перенаправление")
+                safe = allowed(target, hosts) ?: throw IOException("Перенаправление на посторонний сайт")
+            } else {
+                if (code !in 200..299) throw TorrentHttpFailure(code)
+                return body
             }
         }
         throw IOException("Слишком много перенаправлений")
@@ -151,9 +136,9 @@ internal object TorrentHomeCatalog {
             val result = try {
                 val page = allowed(entry.url, pageHosts) ?: return@withPermit null
                 if (!URI(page).path.matches(detailPath)) return@withPermit null
-                val html = get(page, pageHosts, HTML_LIMIT, coverClient).toString(Charsets.UTF_8)
+                val html = get(page, pageHosts, HTML_LIMIT, cover = true).toString(Charsets.UTF_8)
                 val image = coverLink(html, page) ?: return@withPermit null
-                get(image, setOf(URI(image).host), COVER_LIMIT, coverClient)
+                get(image, setOf(URI(image).host), COVER_LIMIT, cover = true)
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
               catch (_: Exception) { null }
             if (result != null) synchronized(covers) { covers[entry.url] = result }
