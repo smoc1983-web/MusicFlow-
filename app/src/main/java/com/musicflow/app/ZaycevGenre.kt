@@ -1,6 +1,5 @@
 package com.musicflow.app
 
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -18,13 +17,7 @@ internal class ZaycevGenre(private val load: suspend (String) -> Document) {
     private suspend fun primary(path: String): String? {
         cache[path]?.let { return it }
         if (!trackPath.matches(path)) return null
-        val page = try {
-            load(path)
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: IOException) {
-            return null
-        }
+        val page = load(path)
         if (page.selectFirst("link[rel=canonical]")?.attr("href") != ORIGIN + path) return null
         val link = page.select("main article a[href^=/genres/]").firstOrNull {
             it.parent()?.ownText()?.trim()?.trimEnd(':')?.equals("Жанр", true) == true
@@ -56,7 +49,17 @@ internal class ZaycevGenre(private val load: suspend (String) -> Document) {
 
     /** Caller passes one small batch so selection changes can cancel remaining work. */
     suspend fun matching(rows: List<HomeSong>, genre: String): List<HomeSong> = coroutineScope {
-        rows.map { row -> async { row.takeIf { primary(it.id) == genre } } }.awaitAll().filterNotNull()
+        val checked = rows.map { row ->
+            async {
+                try {
+                    row to primary(row.id)
+                } catch (_: IOException) {
+                    null
+                }
+            }
+        }.awaitAll().filterNotNull()
+        if (rows.isNotEmpty() && checked.isEmpty()) throw IOException("Нет связи с каталогом")
+        checked.mapNotNull { (row, primary) -> row.takeIf { primary == genre } }
     }
 
     companion object {
