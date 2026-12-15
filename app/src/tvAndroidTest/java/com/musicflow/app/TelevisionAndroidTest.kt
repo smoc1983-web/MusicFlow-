@@ -36,6 +36,24 @@ class TelevisionAndroidTest {
         }
         assertTrue(ui.runOnUiThread(check))
     }
+    @Test fun compressedEngineReadsPrivateVideo() {
+        val expected = instrumentation.context.assets.open("cinema-single.mp4").use { it.readBytes() }
+        TorrentVideoFixture(series = false).use { fixture ->
+            fixture.share()
+            val catalog = fixture.catalog
+            GoTorrentPlaybackSession.start(app.cacheDir, catalog, catalog.files.single(), localOnly = true).use { session ->
+                val data = ByteArray(expected.size)
+                var position = 0
+                while (position < data.size) {
+                    val read = session.read(position.toLong(), data, position, data.size - position)
+                    assertTrue(read > 0)
+                    position += read
+                }
+                assertArrayEquals(expected, data)
+            }
+        }
+    }
+
     @Test fun remoteAndMediaSession() {
         assertTrue(app.packageManager.hasSystemFeature("android.software.leanback"))
         ui.waitForIdle()
