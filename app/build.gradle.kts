@@ -60,8 +60,9 @@ android {
     }
     kotlinOptions { jvmTarget = "17" }
     buildFeatures { compose = true }
-    // Kotlin package-part maps are compiler inputs, unused by the installed app.
-    packaging.resources.excludes += "META-INF/*.kotlin_module"
+    // Keep the universal APK under the size budget without removing ABIs.
+    // Android extracts compressed JNI libraries during installation.
+    packaging.jniLibs.useLegacyPackaging = true
 }
 dependencies {
     implementation(platform("androidx.compose:compose-bom:2025.09.00"))
