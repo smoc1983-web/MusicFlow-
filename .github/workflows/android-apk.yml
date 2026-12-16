@@ -152,7 +152,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > tv-package.txt
-          grep -F "name='com.musicflow.preview.tv.dev' versionCode='798' versionName='0.7.98-tv'" tv-package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='800' versionName='0.8.0-tv'" tv-package.txt
           grep -F 'leanback-launchable-activity:' tv-package.txt
           sha256sum "$apk"
       - name: Upload APK

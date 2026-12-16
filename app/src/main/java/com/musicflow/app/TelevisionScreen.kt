@@ -48,6 +48,8 @@ internal fun TelevisionScreen(
     var page by rememberSaveable { mutableStateOf(TvPage.Home) }
     var origin by rememberSaveable { mutableStateOf(TvPage.Home) }
     var warning by remember { mutableStateOf(false) }
+    var showUpdate by remember { mutableStateOf(false) }
+    if (showUpdate) MusicFlowAboutDialog { showUpdate = false }
     val first = remember(page) { FocusRequester() }
     val chartState = rememberLazyListState()
     val searchState = rememberLazyListState()
@@ -130,7 +132,8 @@ internal fun TelevisionScreen(
                             TvPage.Genres -> TvGenres(first,genre,{ genre = it },actions.song)
                             TvPage.Settings -> {
                                 var resume by remember { mutableStateOf(TrackResumeSettings.enabled(context)) }
-                                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     TvControl("Продолжать с места остановки · " + if (resume) "Да" else "Нет",
                                         Modifier.focusRequester(first), Icons.Default.Restore) {
                                         resume = !resume
@@ -139,7 +142,8 @@ internal fun TelevisionScreen(
                                     TvControl("История прослушивания", icon = Icons.Default.History) { navigate(TvPage.History) }
                                     TvControl("Диагностика", icon = Icons.Default.Settings) { navigate(TvPage.Diagnostics) }
                                     TvControl("Остановить воспроизведение", icon = Icons.Default.Stop, onClick = actions.stop)
-                                    Text("MusicFlow TV   ·   0.7.98   ·   Тестовая сборка", color = quiet)
+                                    TvControl("Обновления MusicFlow TV", icon = Icons.Default.Download) { showUpdate = true }
+                                    Text("MusicFlow TV   ·   " + MusicFlowUpdates.currentVersion(context), color = quiet)
                                 }
                             }
                             TvPage.Queue -> {

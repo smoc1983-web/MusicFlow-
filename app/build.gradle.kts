@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 798
-        versionName = "0.7.98"
+        versionCode = if (tvBuild) 800 else 798
+        versionName = if (tvBuild) "0.8.0" else "0.7.98"
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
     // Local debug builds keep working when the release key is unavailable.
