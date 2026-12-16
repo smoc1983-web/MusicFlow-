@@ -170,7 +170,7 @@ internal suspend fun fetchIptvSource(
     parseUserIptvPlaylist(text, source)
 }
 
-private fun parseUserIptvPlaylist(raw: String, source: IptvSource): List<TvChannel> {
+internal fun parseUserIptvPlaylist(raw: String, source: IptvSource): List<TvChannel> {
     val text = raw.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
     require(text.startsWith("#EXTM3U", ignoreCase = true)) {
         "Ссылка не возвращает M3U-плейлист. Для одного потока выберите тип «Канал»."
