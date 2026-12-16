@@ -52,7 +52,9 @@ class IptvM3uAndroidTest {
                 ui.waitUntil(15_000) {
                     loadIptvSources(context).any { it.name == "Тестовый IPTV" }
                 }
-                ui.onNodeWithText("Тестовая категория").assertIsDisplayed()
+                val category = ui.onAllNodesWithText("Тестовая категория")
+                assertTrue("imported category must be visible",
+                    category.fetchSemanticsNodes().indices.any { category[it].isDisplayed() })
             }
         } finally {
             saveIptvSources(context, prior)
