@@ -10,6 +10,7 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
+import java.net.URI
 import java.net.URL
 import java.util.UUID
 
@@ -25,11 +26,22 @@ internal data class IptvSource(
 private const val IPTV_PREFS = "musicflow_custom_iptv_v1"
 private const val IPTV_ITEMS = "sources"
 
+internal fun selectedIptvSource(context: Context, sources: List<IptvSource>): String {
+    val saved = context.getSharedPreferences(IPTV_PREFS, Context.MODE_PRIVATE)
+        .getString("selected", null)
+    return saved?.takeIf { id -> sources.any { it.id == id } } ?: "ruvideohub"
+}
+
+internal fun saveSelectedIptvSource(context: Context, id: String) {
+    context.getSharedPreferences(IPTV_PREFS, Context.MODE_PRIVATE)
+        .edit().putString("selected", id).apply()
+}
+
 internal fun isSupportedIptvUrl(text: String): Boolean {
-    val parsed = runCatching { Uri.parse(text.trim()) }.getOrNull() ?: return false
-    val scheme = parsed.scheme?.lowercase()
-    return (scheme == "http" || scheme == "https") && !parsed.host.isNullOrBlank() &&
-        text.length <= 4096 && !text.any { it == '\n' || it == '\r' }
+    if (text.length > 4096 || text.any { it.isISOControl() }) return false
+    val parsed = runCatching { URI(text.trim()) }.getOrNull() ?: return false
+    return (parsed.scheme.equals("http", true) || parsed.scheme.equals("https", true)) &&
+        !parsed.host.isNullOrBlank() && parsed.rawUserInfo == null
 }
 
 internal fun isCubPluginUrl(text: String): Boolean {
@@ -133,7 +145,7 @@ internal suspend fun fetchIptvSource(
     }
     if (source.kind == IptvSourceKind.FILE) {
         val file = localIptvFileFromSource(source)
-        require(file.exists() && file.length() in 1..2_000_000) {
+        require(file.exists() && file.length() in 1..MAX_M3U_BYTES) {
             "Локальный IPTV-файл не найден или слишком большой."
         }
         return@withContext parseUserIptvPlaylist(file.readText(Charsets.UTF_8), source)
@@ -150,78 +162,83 @@ internal suspend fun fetchIptvSource(
         setRequestProperty("Accept", "*/*")
         setRequestProperty("User-Agent", "MusicFlowAndroid/0.6")
     }
-    val text = try {
+    val (text, finalAddress) = try {
         if (connection.responseCode !in 200..299) {
             error("Сервер плейлиста: HTTP " + connection.responseCode)
         }
-        val result = StringBuilder()
-        connection.inputStream.bufferedReader().use { reader ->
-            val buffer = CharArray(8192)
-            while (result.length < 1_000_000) {
-                val count = reader.read(buffer, 0, minOf(buffer.size, 1_000_000 - result.length))
-                if (count <= 0) break
-                result.append(buffer, 0, count)
-            }
-        }
-        result.toString()
+        connection.inputStream.use(::readIptvPlaylist) to connection.url.toExternalForm()
     } finally {
         connection.disconnect()
     }
-    parseUserIptvPlaylist(text, source)
+    parseUserIptvPlaylist(text, source, finalAddress)
 }
 
-internal fun parseUserIptvPlaylist(raw: String, source: IptvSource): List<TvChannel> {
+private val iptvAttributes = Regex("""(?:^|\s)([A-Za-z0-9_-]+)\s*=\s*["]([^"]*)["]""")
+private val iptvHeader = Regex("""^#EXTM3U(?:\s.*)?$""", RegexOption.IGNORE_CASE)
+private val hlsOnlyTags = setOf(
+    "#EXT-X-TARGETDURATION", "#EXT-X-STREAM-INF", "#EXT-X-I-FRAME-STREAM-INF",
+    "#EXT-X-MEDIA-SEQUENCE", "#EXT-X-PART", "#EXT-X-ENDLIST"
+)
+
+internal fun parseUserIptvPlaylist(
+    raw: String,
+    source: IptvSource,
+    baseAddress: String = source.address
+): List<TvChannel> {
     val text = raw.trimStart('\uFEFF', ' ', '\n', '\r', '\t')
-    require(text.startsWith("#EXTM3U", ignoreCase = true)) {
-        "Ссылка не возвращает M3U-плейлист. Для одного потока выберите тип «Канал»."
+    require(iptvHeader.matches(text.lineSequence().first().trimEnd())) {
+        "Нужен список каналов M3U/M3U8 с заголовком #EXTM3U."
     }
-    require(!text.contains("#EXT-X-TARGETDURATION") &&
-        !text.contains("#EXT-X-STREAM-INF")) {
-        "Это поток HLS, а не список каналов. Добавьте его как «Канал»."
+    require(text.lineSequence().none {
+        it.trimStart().substringBefore(':').trimEnd().uppercase(java.util.Locale.ROOT) in hlsOnlyTags
+    }) {
+        "Это поток HLS, а не список каналов. Добавьте его как «Один канал»."
+    }
+
+    fun streamUrl(value: String): String? {
+        val candidate = if (source.kind == IptvSourceKind.FILE) value else
+            runCatching { URI(baseAddress).resolve(value).toString() }.getOrNull() ?: return null
+        return candidate.takeIf(::isSupportedIptvUrl)
     }
 
     val result = mutableListOf<TvChannel>()
     var info: String? = null
-    var group = "Без категории"
-    for (rawLine in text.lineSequence()) {
-        val line = rawLine.trim()
+    var overrideGroup: String? = null
+    for (line in text.lineSequence().map { it.trim() }) {
         when {
             line.startsWith("#EXTINF:", true) -> {
                 info = line
-                group = iptvAttribute(line, "group-title") ?: "Без категории"
+                overrideGroup = null
             }
             line.startsWith("#EXTGRP:", true) -> {
-                group = line.substringAfter(':').trim().ifBlank { group }
+                overrideGroup = line.substringAfter(':').trim().ifBlank { null }
             }
             line.isBlank() || line.startsWith("#") -> Unit
-            info != null -> {
+            else -> {
                 val lastInfo = info ?: continue
                 info = null
-                val stream = if (source.kind == IptvSourceKind.FILE) {
-                    // Local playlists must use absolute HTTP(S) URLs: relative file paths
-                    // and file:// entries are never sent to the network player.
-                    line.takeIf { isSupportedIptvUrl(it) }
-                } else runCatching {
-                    URL(URL(source.address), line).toExternalForm()
-                }.getOrNull()
-                if (stream == null) continue
-                if (!isSupportedIptvUrl(stream)) continue
-                val title = (iptvAttribute(lastInfo, "tvg-name")
-                    ?: lastInfo.substringAfter(',', "").trim()).ifBlank {
-                    "Канал " + (result.size + 1)
+                val stream = streamUrl(line) ?: continue
+                var quoted = false
+                val separator = lastInfo.indexOfFirst { character ->
+                    if (character == '"') quoted = !quoted
+                    character == ',' && !quoted
                 }
-                val slug = iptvAttribute(lastInfo, "tvg-id")?.takeIf { it.isNotBlank() }
-                    ?: result.size.toString()
-                val logo = iptvAttribute(lastInfo, "tvg-logo")
-                    ?.takeIf { isSupportedIptvUrl(it) }
+                val meta = if (separator >= 0) lastInfo.substring(0, separator) else lastInfo
+                val attrs = iptvAttributes.findAll(meta).associate {
+                    it.groupValues[1].lowercase(java.util.Locale.ROOT) to it.groupValues[2].trim()
+                }
+                fun attr(key: String) = attrs[key]?.takeIf { it.isNotBlank() }
+                val title = (if (separator >= 0) lastInfo.substring(separator + 1).trim() else "")
+                    .ifBlank { attr("tvg-name") ?: "Канал " + (result.size + 1) }
+                val slug = attr("tvg-id") ?: result.size.toString()
                 result.add(
                     TvChannel(
                         id = "custom:" + source.id + ":" + slug + ":" + result.size,
                         title = title.take(100),
-                        group = group.take(70),
-                        logo = logo,
+                        group = (overrideGroup ?: attr("group-title") ?: "Без категории").take(70),
+                        logo = attr("tvg-logo")?.let(::streamUrl),
                         streamUrl = stream,
-                        epgId = iptvAttribute(lastInfo, "tvg-id")?.take(180)
+                        epgId = attr("tvg-id")?.take(180)
                     )
                 )
                 if (result.size >= 5000) break
@@ -232,11 +249,19 @@ internal fun parseUserIptvPlaylist(raw: String, source: IptvSource): List<TvChan
     return result
 }
 
-private fun iptvAttribute(line: String, name: String): String? =
-    Regex(Regex.escape(name) + "=\"([^\"]*)\"")
-        .find(line)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() }
+private const val MAX_M3U_BYTES = 2_000_000
 
-private const val MAX_LOCAL_M3U_BYTES = 2_000_000
+private fun readIptvPlaylist(input: java.io.InputStream): String {
+    val output = java.io.ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    while (true) {
+        val n = input.read(chunk)
+        if (n < 0) break
+        require(output.size() + n <= MAX_M3U_BYTES) { "Размер M3U-плейлиста превышает 2 МБ." }
+        output.write(chunk, 0, n)
+    }
+    return output.toString(Charsets.UTF_8.name())
+}
 
 private fun localIptvFileFromSource(source: IptvSource): File {
     require(source.kind == IptvSourceKind.FILE &&
@@ -265,18 +290,8 @@ internal suspend fun importLocalIptvPlaylist(context: Context, uri: Uri): IptvSo
                 if (cursor.moveToFirst()) cursor.getString(0) else null
             }
         }.getOrNull().orEmpty()
-        val text = context.contentResolver.openInputStream(uri)?.use { input ->
-            val output = java.io.ByteArrayOutputStream()
-            val chunk = ByteArray(8192)
-            while (true) {
-                val n = input.read(chunk)
-                if (n < 0) break
-                if (output.size() + n > MAX_LOCAL_M3U_BYTES)
-                    throw IllegalArgumentException("Максимальный размер файла — 2 МБ.")
-                output.write(chunk, 0, n)
-            }
-            output.toString(Charsets.UTF_8.name())
-        } ?: error("Не удалось прочитать выбранный файл")
+        val text = context.contentResolver.openInputStream(uri)?.use(::readIptvPlaylist)
+            ?: error("Не удалось прочитать выбранный файл")
         val id = UUID.randomUUID().toString()
         val src = IptvSource(
             id = id,

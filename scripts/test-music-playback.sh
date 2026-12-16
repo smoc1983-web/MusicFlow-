@@ -15,6 +15,7 @@ run_suite() {
     fi
 }
 
+run_suite IptvM3uAndroidTest "2 tests"
 bash scripts/test-search-history.sh
 run_suite CatalogRelevanceAndroidTest "2 tests"
 adb logcat -d -s MF_CATALOG:I | grep -E 'genre=|cinema=|shelf=' || true
