@@ -5,6 +5,8 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.platform.app.InstrumentationRegistry
 import java.io.File
+import java.net.InetAddress
+import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.runBlocking
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
@@ -21,7 +23,8 @@ class IptvM3uAndroidTest {
         val priorSelected = selectedIptvSource(context, prior)
         try {
             MockWebServer().use { server ->
-                server.start()
+                server.start(InetAddress.getByName("127.0.0.1"), 0)
+                val origin = "http://127.0.0.1:" + server.port
                 server.enqueue(MockResponse().setBody("<html>Not a playlist</html>"))
                 server.enqueue(MockResponse().setBody("""
                     #EXTM3U
@@ -33,15 +36,19 @@ class IptvM3uAndroidTest {
                 ui.onNodeWithText("Ссылка M3U").performClick()
                 ui.onNode(hasSetTextAction() and hasText("Название")).performTextInput("Тестовый IPTV")
                 val field = hasSetTextAction() and hasText("Прямая ссылка на M3U")
-                ui.onNode(field).performTextInput(server.url("/first.m3u").toString())
+                ui.onNode(field).performTextReplacement(origin + "/first.m3u")
                 ui.onNodeWithText("Добавить").performClick()
+                assertEquals("invalid playlist URL must be fetched", "/first.m3u",
+                    server.takeRequest(12, TimeUnit.SECONDS)?.path)
                 ui.waitUntil(15_000) {
                     ui.onAllNodesWithText("Нужен список каналов", substring = true)
                         .fetchSemanticsNodes().isNotEmpty()
                 }
                 assertEquals(prior, loadIptvSources(context))
-                ui.onNode(field).performTextReplacement(server.url("/second.m3u").toString())
+                ui.onNode(field).performTextReplacement(origin + "/second.m3u")
                 ui.onNodeWithText("Добавить").performClick()
+                assertEquals("valid playlist URL must be fetched", "/second.m3u",
+                    server.takeRequest(12, TimeUnit.SECONDS)?.path)
                 ui.waitUntil(15_000) {
                     loadIptvSources(context).any { it.name == "Тестовый IPTV" }
                 }

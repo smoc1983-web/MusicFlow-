@@ -10,7 +10,11 @@ run_suite() {
     adb shell am instrument -w -e vinylFrames "${VINYL_FRAMES:-false}" -e class "com.musicflow.app.$selection" \
         com.musicflow.preview.dev.test/androidx.test.runner.AndroidJUnitRunner > "$report"
     if ! grep -F "OK ($expected)" "$report"; then
-        grep -E '^([0-9]+\) |Tests run:|FAILURES|INSTRUMENTATION_FAILED|Process crashed)' "$report" || true
+        if [[ "$selection" == "IptvM3uAndroidTest" ]]; then
+            cat "$report"
+        else
+            grep -E '^([0-9]+\) |Tests run:|FAILURES|INSTRUMENTATION_FAILED|Process crashed)' "$report" || true
+        fi
         return 1
     fi
 }
