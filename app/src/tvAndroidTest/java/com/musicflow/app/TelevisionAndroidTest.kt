@@ -1,5 +1,13 @@
 package com.musicflow.app
 
+import androidx.activity.compose.setContent
+import androidx.compose.runtime.*
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
 import android.content.ComponentName
 import android.net.Uri
 import android.os.SystemClock
@@ -140,6 +148,233 @@ class TelevisionAndroidTest {
             ui.runOnUiThread { controller.stop(); MediaController.releaseFuture(future) }
             ui.mainClock.advanceTimeBy(350)
             ui.mainClock.autoAdvance = true
+            file.delete()
+        }
+    }
+
+    private fun textAppears(value: String) {
+        ui.waitUntil(20_000) { ui.onAllNodesWithText(value).fetchSemanticsNodes().isNotEmpty() }
+    }
+
+    private fun focusText(value: String) {
+        ui.onNodeWithText(value).performSemanticsAction(SemanticsActions.RequestFocus)
+        ui.onNodeWithText(value).assertIsFocused()
+    }
+
+    @Test fun remoteSectionsAndSearch() {
+        TorrentPreferences.setSkipVpnWarning(app,true)
+        fun imeVisible() = ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
+            ?.isVisible(WindowInsetsCompat.Type.ime()) == true
+        for (page in listOf(TvPage.Search, TvPage.Music, TvPage.Radio, TvPage.Cinema,
+            TvPage.Channels, TvPage.Favorites, TvPage.Settings, TvPage.Torrents)) {
+            ui.onNodeWithTag("rail-" + page.name).performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            ui.waitForIdle()
+            ui.onNodeWithTag("section-" + page.name).assertIsDisplayed()
+            assertFalse(ui.runOnUiThread { imeVisible() })
+            if (page == TvPage.Search) {
+                ui.onNode(hasSetTextAction()).assertIsFocused()
+                device.pressDPadCenter()
+                await { imeVisible() }
+                capture("keyboard")
+                device.pressBack()
+                await { !imeVisible() }
+                ui.onNodeWithTag("section-Search").assertIsDisplayed()
+            }
+            device.pressBack()
+            ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
+        }
+    }
+
+    private fun videoFile(): File = File(app.cacheDir,"tv-fixture.mp4").apply {
+        writeBytes(instrumentation.context.assets.open("cinema-single.mp4").use { it.readBytes() })
+    }
+
+    @Test fun movieRemoteScaleAndResume() {
+        val file = videoFile()
+        val key = "tv-movie-test"
+        val open = mutableStateOf(true)
+        CinemaLabSources.saveProgress(app,key,0L)
+        app.getSharedPreferences("tv_video",0).edit().clear().commit()
+        ui.runOnIdle {
+            ui.activity.setContent {
+                MaterialTheme {
+                    if (open.value) CinemaNativeInlinePlayer(
+                        title = "Последний свет за перевалом · Дорога через северные горы",
+                        sourceKey = key, streamUrl = Uri.fromFile(file).toString(), localFile = true,
+                        onClose = { open.value = false })
+                }
+            }
+        }
+        textAppears("+10 с")
+        device.pressDPadCenter()
+        textAppears("Играть")
+        device.pressDPadRight()
+        ui.onNodeWithText("+10 с").assertIsFocused()
+        device.pressDPadCenter()
+        ui.waitUntil(5000) { ui.onAllNodesWithText("0:1",substring=true).fetchSemanticsNodes().isNotEmpty() }
+        capture("movie")
+        val audio = requireNotNull(app.getSystemService(android.media.AudioManager::class.java))
+        val musicStream = android.media.AudioManager.STREAM_MUSIC
+        val volume = audio.getStreamVolume(musicStream)
+        device.pressKeyCode(android.view.KeyEvent.KEYCODE_VOLUME_UP)
+        SystemClock.sleep(300)
+        val after = audio.getStreamVolume(musicStream)
+        assertTrue(after >= volume)
+        if (after > volume) device.pressKeyCode(android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+        ui.onNodeWithText("Играть").assertIsDisplayed()
+        focusText("По размеру экрана")
+        device.pressDPadCenter()
+        textAppears("Заполнение")
+        device.pressDPadRight()
+        device.pressDPadCenter()
+        textAppears("Играть")
+        assertEquals("Fill",app.getSharedPreferences("tv_video",0).getString("scale",null))
+        focusText("Заполнение")
+        device.pressDPadCenter()
+        textAppears("Оригинальный размер")
+        ui.mainClock.advanceTimeBy(5500)
+        SystemClock.sleep(5300)
+        ui.onNodeWithText("Оригинальный размер").assertDoesNotExist()
+        ui.onNodeWithText("К каталогу").assertDoesNotExist()
+        device.pressDPadUp()
+        textAppears("Играть")
+        device.pressBack()
+        await { !open.value }
+        ui.waitForIdle()
+        assertTrue(CinemaLabSources.progress(app,key) >= 9500L)
+        ui.runOnUiThread { open.value = true }
+        textAppears("Продолжить")
+        capture("resume")
+        device.pressDPadRight()
+        device.pressDPadCenter()
+        textAppears("Пауза")
+        ui.onNodeWithText("Заполнение").assertIsDisplayed()
+        device.pressBack()
+        await { !open.value }
+        file.delete()
+    }
+
+    @Test fun radioToLiveWithBackupAndFinalFailure() {
+        val file = videoFile()
+        val future = ui.runOnUiThread {
+            MediaController.Builder(app,SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
+        }
+        val controller = future.get(15,TimeUnit.SECONDS)
+        val server = MockWebServer()
+        server.start(java.net.InetAddress.getByName("127.0.0.1"),0)
+        try {
+            for (id in listOf("local:track","radio:station")) {
+                ui.runOnUiThread {
+                    controller.setMediaItem(MediaItem.Builder().setMediaId(id).setUri(Uri.fromFile(file)).build())
+                    controller.prepare()
+                    controller.play()
+                }
+                await { controller.isPlaying && controller.currentMediaItem?.mediaId == id }
+            }
+            val bad = TvChannel("1","Север","Тест",null,server.url("/missing.mp4").toString(),"north")
+            val good = bad.copy(id = "2",streamUrl = Uri.fromFile(file).toString())
+            val other = good.copy(id = "3", title = "Юг", epgId = "south")
+            val open = mutableStateOf(true)
+            for (backup in listOf(true,false)) {
+                server.enqueue(MockResponse().setResponseCode(404))
+                val channels = if (backup) listOf(bad,other,good) else listOf(bad,other)
+                val session = TvLiveSession(bad,channels,{}, { open.value=false }) { emptyList() }
+                ui.runOnUiThread {
+                    open.value = true
+                    ui.activity.setContent {
+                        MaterialTheme {
+                            if (open.value) CinemaNativeInlinePlayer(title=bad.title,sourceKey="tv:test",
+                                streamUrl=bad.streamUrl,tvLive=session,onClose=session.close)
+                        }
+                    }
+                }
+                await { !controller.playWhenReady && controller.mediaItemCount == 0 }
+                if (backup) {
+                    textAppears("● В эфире")
+                    capture("live")
+                    device.pressBack()
+                } else {
+                    textAppears("Повторить")
+                    capture("failure")
+                    focusText("Сменить источник")
+                    device.pressDPadCenter()
+                }
+                await { !open.value }
+                ui.waitForIdle()
+            }
+            assertEquals(2,server.requestCount)
+        } finally {
+            ui.runOnUiThread { MediaController.releaseFuture(future) }
+            server.shutdown()
+            file.delete()
+        }
+    }
+
+    @Test fun launcherAtTvResolution() {
+        ui.onNodeWithText("Открыть чарт").assertIsDisplayed().assertIsFocused()
+        device.pressDPadRight()
+        ui.onNodeWithText("Жанры").assertIsDisplayed().assertIsFocused()
+        capture("resolution-" + device.displayWidth)
+    }
+
+    @Test fun musicMovieTorrentAndRadio() {
+        val file = videoFile()
+        val mode = mutableIntStateOf(0)
+        val future = ui.runOnUiThread {
+            MediaController.Builder(app,SessionToken(app,ComponentName(app,PlaybackService::class.java))).buildAsync()
+        }
+        val controller = future.get(15,TimeUnit.SECONDS)
+        fun play(id: String) {
+            ui.runOnUiThread {
+                controller.setMediaItem(MediaItem.Builder().setMediaId(id).setUri(Uri.fromFile(file)).build())
+                controller.prepare()
+                controller.play()
+            }
+            await { controller.isPlaying && controller.currentMediaItem?.mediaId == id }
+        }
+        try {
+            TorrentVideoFixture(series=false).use { fixture ->
+                fixture.share()
+                val catalog = fixture.catalog
+                val mutex = kotlinx.coroutines.sync.Mutex()
+                ui.runOnIdle {
+                    ui.activity.setContent {
+                        MaterialTheme {
+                            when (mode.intValue) {
+                                1 -> CinemaNativeInlinePlayer(title="Кино",sourceKey="film-switch",
+                                    streamUrl=Uri.fromFile(file).toString(),onClose={ mode.intValue=0 })
+                                2 -> TorrentVideoHost(catalog,catalog.files.single(),mutex,
+                                    onSelect={}, onCatalog={ mode.intValue=0 }, onDownload=null,
+                                    open={ GoTorrentPlaybackSession.start(app.cacheDir,catalog,it,localOnly=true) })
+                                else -> TvControl("Каталог") {}
+                            }
+                        }
+                    }
+                }
+                CinemaLabSources.saveProgress(app,"film-switch",0L)
+                play("local:fixture")
+                ui.runOnUiThread { mode.intValue=1 }
+                textAppears("+10 с")
+                await { !controller.isPlaying && controller.mediaItemCount == 0 }
+                device.pressBack()
+                await { mode.intValue == 0 }
+                ui.waitForIdle()
+                play("radio:fixture")
+                ui.runOnUiThread { mode.intValue=2 }
+                ui.waitUntil(20_000) {
+                    ui.onAllNodesWithTag("tv-video").fetchSemanticsNodes().isNotEmpty()
+                }
+                textAppears("+10 с")
+                await { !controller.isPlaying && controller.mediaItemCount == 0 }
+                capture("torrent")
+                device.pressBack()
+                await { mode.intValue == 0 }
+                ui.waitForIdle()
+                play("radio:return")
+            }
+        } finally {
+            ui.runOnUiThread { controller.stop(); controller.clearMediaItems(); MediaController.releaseFuture(future) }
             file.delete()
         }
     }

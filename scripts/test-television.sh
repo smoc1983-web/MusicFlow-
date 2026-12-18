@@ -3,6 +3,7 @@ set -euo pipefail
 app=com.musicflow.preview.tv.dev
 compact=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p tv-proof
+adb shell settings put secure show_ime_with_hard_keyboard 1
 abis=$(adb shell getprop ro.product.cpu.abilist)
 echo "Device ABIs $abis"
 adb shell pm list features | grep -F 'android.software.leanback'
@@ -13,6 +14,7 @@ check_tv_method() {
     adb shell am instrument -w -e class "com.musicflow.app.TelevisionAndroidTest#$method" \
         "$app.test/androidx.test.runner.AndroidJUnitRunner" | tee "$report"
     if ! grep -Fq 'OK (1 test)' "$report"; then
+        adb exec-out screencap -p > "tv-proof/$variant-$method-error.png"
         adb logcat -d -b crash > "tv-proof/$variant-$method-crash.txt"
         adb logcat -d -s GoLog Go System.err AndroidRuntime libc libndk_translation \
             | sed -E 's#https?://[^[:space:]]+#[url]#g' | tail -160 >> "tv-proof/$variant-$method-crash.txt"
@@ -32,7 +34,12 @@ check_tv_apk() {
     else
         check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
     fi
-    for shot in home chart player compatibility; do
+    if [[ "$variant" == native ]]; then
+        for method in musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
+            check_tv_method "$variant" "$method" || failed=1
+        done
+    fi
+    for shot in home chart player compatibility torrent keyboard movie resume live failure; do
         if adb shell run-as "$app" test -s "cache/tv-$shot.png"; then
             adb exec-out run-as "$app" cat "cache/tv-$shot.png" > "tv-proof/$variant-$shot.png"
         fi
@@ -47,6 +54,16 @@ if [[ "$abis" == *arm64-v8a* || "$abis" == *armeabi-v7a* ]]; then
 fi
 if [[ "$abis" == x86* ]]; then
     check_tv_apk native tv-universal.apk
+    for pair in 1280x720:213 3840x2160:640; do
+        size=${pair%:*}
+        adb shell wm density "${pair#*:}"
+        adb shell wm size "$size"
+        sleep 3
+        check_tv_method "$size" launcherAtTvResolution || failed=1
+        adb exec-out run-as "$app" cat "cache/tv-resolution-${size%x*}.png" > "tv-proof/$size.png" || failed=1
+        adb shell wm size reset
+        adb shell wm density reset
+    done
 fi
 test -n "$(find tv-proof -name '*-remoteAndMediaSession.txt' -print -quit)"
 exit "$failed"
