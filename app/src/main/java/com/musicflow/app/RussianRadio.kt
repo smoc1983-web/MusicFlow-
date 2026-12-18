@@ -166,7 +166,7 @@ internal fun RussianRadioScreen(
             style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         Text("Радиостанции России",
             color = palette.muted, style = MaterialTheme.typography.bodySmall)
-        OutlinedTextField(
+        CatalogField(
             value = query,
             onValueChange = { query = it.take(80) },
             modifier = Modifier.fillMaxWidth(),
@@ -215,7 +215,7 @@ internal fun RussianRadioScreen(
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth()
-                            .clickable { if (active && playing) onStop() else onPlay(decorated, shown) }
+                            .tvHighlight().clickable { if (active && playing) onStop() else onPlay(decorated, shown) }
                             .padding(9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {

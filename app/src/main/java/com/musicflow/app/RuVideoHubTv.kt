@@ -278,7 +278,12 @@ internal fun RuVideoHubTvScreen(
                 channel.group.contains(query.trim(), ignoreCase = true))
     }
 
+    val tvStopAudio = LocalTvStopAudio.current
     fun playChannel(channel: TvChannel) {
+        if (context.isMusicFlowTv) {
+            selected = channel
+            return
+        }
         val controller = player
         if (controller == null) {
             error = "Плеер пока подключается. Попробуйте ещё раз."
@@ -341,6 +346,19 @@ internal fun RuVideoHubTvScreen(
         }
     }
 
+    if (context.isMusicFlowTv) selected?.let { channel ->
+        key(channel.id, channel.streamUrl) {
+            val live = remember {
+                TvLiveSession(channel, channels, change = { selected = it }, close = { selected = null }) {
+                    if (activeSourceId == "ruvideohub") retrieveChannels()
+                    else userSources.firstOrNull { it.id == activeSourceId }?.let { fetchIptvSource(it) }.orEmpty()
+                }
+            }
+            CinemaNativeInlinePlayer(title = channel.title, sourceKey = "tv:" + channel.id,
+                streamUrl = channel.streamUrl, tvLive = live, onClose = live.close)
+        }
+    }
+
     Column(modifier = modifier) {
         TvHubModeTabs(mode = tvMode, onSelect = { next ->
             tvMode = next
@@ -386,7 +404,7 @@ internal fun RuVideoHubTvScreen(
                 onRemoveSource = { showDeleteSource = true },
                 onRefresh = { refresh() },
                 onExternal = { channel ->
-                    player?.pause()
+                    if (context.isMusicFlowTv) tvStopAudio() else player?.pause()
                     openTvExternal(context, channel)?.let { error = it }
                 },
                 modifier = Modifier.weight(1f)
@@ -485,7 +503,7 @@ internal fun RuVideoHubTvScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .musicFlowGlass(palette, 12.dp)
-                        .clickable { liveSearch.finish(); playChannel(channel) }
+                        .tvHighlight().clickable { liveSearch.finish(); playChannel(channel) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -512,7 +530,7 @@ internal fun RuVideoHubTvScreen(
                     }
                     Text("▶", color = palette.accent, style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = {
-                        player?.pause()
+                        if (context.isMusicFlowTv) tvStopAudio() else player?.pause()
                         openTvExternal(context, channel)?.let { error = it }
                     }) { Text("Внешний") }
                 }
@@ -568,14 +586,14 @@ internal fun RuVideoHubTvScreen(
                             label = { Text("Плагин JSON") }
                         )
                     }
-                    OutlinedTextField(
+                    CatalogField(
                         value = addName,
                         onValueChange = { addName = it },
                         label = { Text("Название") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    CatalogField(
                         value = addUrl,
                         onValueChange = { addUrl = it },
                         label = { Text(when (addKind) {

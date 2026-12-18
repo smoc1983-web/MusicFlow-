@@ -1,0 +1,165 @@
+package com.musicflow.app
+
+import android.net.Uri
+import android.os.SystemClock
+import androidx.compose.runtime.*
+import androidx.media3.common.*
+import androidx.media3.datasource.HttpDataSource
+import kotlinx.coroutines.*
+
+internal class TvLiveSession(
+    val channel: TvChannel,
+    private val playlist: List<TvChannel>,
+    val change: (TvChannel) -> Unit,
+    val close: () -> Unit,
+    private val refresh: suspend () -> List<TvChannel>
+) {
+    var status by mutableStateOf("")
+        private set
+    var failure by mutableStateOf<String?>(null)
+        private set
+    private var current = channel
+    private val attempted = mutableSetOf(channel.streamUrl)
+    private var plan = TvRetryPlan()
+    private var refreshed = false
+    private val alternatives = mutableListOf<TvChannel>()
+    private var retry: Job? = null
+
+    init { add(playlist) }
+
+    fun step(direction: Int) {
+        val index = playlist.indexOfFirst { it.id == channel.id }
+        if (index >= 0 && playlist.size > 1)
+            change(playlist[(index + direction + playlist.size) % playlist.size])
+    }
+    val canStep get() = playlist.size > 1
+    fun item(): MediaItem {
+        val path = Uri.parse(current.streamUrl).path.orEmpty().lowercase()
+        return MediaItem.Builder().setMediaId("ruvideo:" + channel.id).setUri(current.streamUrl)
+            .apply {
+                when {
+                    path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
+                    path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
+                }
+            }.setMediaMetadata(MediaMetadata.Builder().setTitle(channel.title).build()).build()
+    }
+
+    private fun add(channels: List<TvChannel>) {
+        val known = alternatives.mapTo(attempted.toMutableSet()) { it.streamUrl }
+        alternatives += channels.filter {
+            tvSameChannel(channel.title, channel.epgId, it.title, it.epgId) &&
+                !it.isExpired && known.add(it.streamUrl)
+        }
+    }
+
+    private fun start(player: Player) {
+        failure = null
+        player.setMediaItem(item())
+        player.prepare()
+        player.play()
+    }
+
+    fun repeat(player: Player) {
+        retry?.cancel()
+        reset()
+        start(player)
+    }
+
+    private fun reset() {
+        plan = TvRetryPlan()
+        refreshed = false
+        attempted.clear()
+        attempted.add(current.streamUrl)
+        alternatives.clear()
+        add(playlist)
+        status = ""
+    }
+
+    fun switch(player: Player, scope: CoroutineScope) {
+        retry?.cancel()
+        reset()
+        recover(player, scope, false, "Нет другого потока", manual = true)
+    }
+
+    private fun recover(player: Player, scope: CoroutineScope, temporary: Boolean, reason: String,
+                        manual: Boolean = false) {
+        if (!manual && (failure != null || !player.playWhenReady || retry?.isActive == true)) return
+        failure = null
+        player.stop()
+        retry = scope.launch {
+            val wait = plan.delayMs(temporary)
+            if (wait != null) {
+                status = "Переподключение…"
+                delay(wait)
+            } else {
+                if (alternatives.isEmpty() && !refreshed) {
+                    refreshed = true
+                    status = "Обновление источника…"
+                    try {
+                        withTimeoutOrNull(15_000) { add(refresh()) }
+                    } catch (cancel: CancellationException) { throw cancel }
+                    catch (_: Exception) { AppDiagnostics.warning("TV", "Playlist refresh failed") }
+                }
+                ensureActive()
+                val next = alternatives.firstOrNull()
+                if (next == null || !plan.nextSource()) {
+                    status = ""
+                    failure = reason
+                    player.pause()
+                    if (manual) close()
+                    return@launch
+                }
+                alternatives.removeAt(0)
+                current = next
+                attempted.add(next.streamUrl)
+                status = "Переход на резервный поток…"
+            }
+            if (manual || player.playWhenReady) start(player)
+        }
+    }
+
+    suspend fun watch(player: Player) = coroutineScope {
+        var lastPosition = player.currentPosition
+        var state = player.playbackState
+        var changed = SystemClock.elapsedRealtime()
+        var healthySince = 0L
+        while (isActive) {
+            delay(500)
+            val now = SystemClock.elapsedRealtime()
+            val position = player.currentPosition
+            if (state != player.playbackState || retry?.isActive == true || !player.playWhenReady) {
+                state = player.playbackState
+                changed = now
+                healthySince = 0
+            }
+            if (retry?.isActive == true || !player.playWhenReady || failure != null) continue
+            val error = player.playerError
+            when {
+                error != null -> {
+                    val http = generateSequence<Throwable>(error) { it.cause }
+                        .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
+                    AppDiagnostics.warning("TV", "Live " + error.errorCodeName + " HTTP " + (http ?: "-"))
+                    val temporary = TvStreamRetryPolicy.retryError(error.errorCode, http) ||
+                        error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
+                    recover(player, this, temporary, when (http) {
+                        401,403 -> "Источник ограничил доступ"
+                        404,410 -> "Ссылка на эфир устарела"
+                        else -> if (temporary) "Нет связи с источником" else "Источник недоступен или формат не поддерживается"
+                    })
+                }
+                state == Player.STATE_ENDED -> recover(player, this, true, "Эфир завершён")
+                state == Player.STATE_BUFFERING && now - changed > TvStreamRetryPolicy.BUFFERING_TIMEOUT_MS ->
+                    recover(player, this, true, "Не удалось заполнить буфер")
+                player.isPlaying && position != lastPosition -> {
+                    status = ""
+                    changed = now
+                    if (healthySince == 0L) healthySince = now
+                    if (now - healthySince >= 120_000L) { reset(); healthySince = now }
+                }
+                state == Player.STATE_READY && now - changed > TvStreamRetryPolicy.STALL_TIMEOUT_MS ->
+                    recover(player, this, true, "Эфир прервался")
+            }
+            lastPosition = position
+        }
+    }
+}

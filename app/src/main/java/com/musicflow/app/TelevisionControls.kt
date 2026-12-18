@@ -28,8 +28,8 @@ import java.time.format.DateTimeFormatter
 internal val honey = Color(0xFFFFC47D)
 internal val cream = Color(0xFFFFF3E4)
 internal val night = Color(0xFF100E10)
-internal val quiet = Color(0xFFD4C8C0)
-internal val panelTint = Color(0xCB242123)
+internal val quiet = Color(0xFFE9DED3)
+internal val panelTint = Color(0xED242123)
 internal val corners = RoundedCornerShape(10.dp)
 
 internal fun TvPage.symbol() = when (this) {
@@ -73,27 +73,27 @@ internal fun TvControl(label: String, modifier: Modifier = Modifier, icon: Image
     selected: Boolean = false, iconOnly: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val tint = if (focused) night else if (selected) honey else cream
-    Row(modifier.heightIn(min = 40.dp).onFocusChanged { focused = it.isFocused }
-        .border(1.5.dp, if (focused) cream else Color.Transparent, corners)
+    Row(modifier.heightIn(min = 47.dp).onFocusChanged { focused = it.isFocused }
+        .border(2.5.dp, if (focused) cream else Color.Transparent, corners)
         .padding(3.dp).clip(RoundedCornerShape(7.dp))
         .background(if (focused) honey else if (selected) Color(0xFF422A1F) else Color.White.copy(.075f))
         .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
-        if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(19.dp), tint)
+        if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(23.dp), tint)
         if (!iconOnly) Text(label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.Medium, fontSize = 14.sp)
+            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
     }
 }
 
 @Composable
 internal fun TvRail(page: TvPage, navigate: (TvPage) -> Unit) {
-    Column(Modifier.width(180.dp).fillMaxHeight().background(night.copy(.87f))
-        .padding(start = 22.dp, end = 16.dp, top = 26.dp, bottom = 22.dp)) {
+    Column(Modifier.width(202.dp).fillMaxHeight().background(night.copy(.87f))
+        .padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             Icon(Icons.Default.GraphicEq, null, Modifier.size(27.dp), honey)
             Text("MusicFlow", color = cream, fontWeight = FontWeight.Bold, fontSize = 18.sp)
         }
-        Spacer(Modifier.height(24.dp))
+        Spacer(Modifier.height(12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (dest in TvPage.entries.takeWhile { it != TvPage.Settings }) {
                 TvControl(dest.title, Modifier.fillMaxWidth(), dest.symbol(),
@@ -109,7 +109,7 @@ internal fun TvRail(page: TvPage, navigate: (TvPage) -> Unit) {
 
 @Composable
 internal fun TvHome(first: FocusRequester, navigate: (TvPage) -> Unit) {
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
         Text("М У З Ы К А      /      Р О С С И Я", color = honey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Text("ТОП песен", color = cream, fontWeight = FontWeight.Bold, fontSize = 46.sp, lineHeight = 54.sp)
         Text("Самые популярные треки\nза эту неделю", color = quiet, fontSize = 16.sp, lineHeight = 22.sp)
@@ -131,7 +131,7 @@ internal fun TvHome(first: FocusRequester, navigate: (TvPage) -> Unit) {
                     .onFocusChanged { focused = it.isFocused }.clickable { navigate(dest) }.padding(12.dp),
                     verticalArrangement = Arrangement.SpaceBetween) {
                     Icon(dest.symbol(), null, Modifier.size(22.dp), cream)
-                    Text(dest.title, color = cream, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    Text(dest.title, color = cream, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }

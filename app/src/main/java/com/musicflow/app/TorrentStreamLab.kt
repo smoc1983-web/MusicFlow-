@@ -134,9 +134,11 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         finally { loading = false }
     }
 
+    val stopAudio = LocalTvStopAudio.current
     LaunchedEffect(catalog, selected) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
+        if (context.isMusicFlowTv) stopAudio()
         if (file.kind == TorrentMediaKind.AUDIO) {
             try {
                 TorrentAudioPlayback.start(context, current, file)
@@ -165,7 +167,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
 
     @Composable
     fun SiteSearchField(label: String) {
-        OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
+        CatalogField(homeQuery, { homeQuery = it.take(100) },
             singleLine = true, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = {
                 SearchHistoryButton(SearchSection.TORRENTS) {
@@ -254,7 +256,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                 if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
                                     requestDownload(list, list.files)
                                 }) { Text("Скачать все медиафайлы") }
-                                OutlinedTextField(query, { query = it.take(100) }, singleLine = true,
+                                CatalogField(query, { query = it.take(100) }, singleLine = true,
                                     label = { Text("Фильтр файлов этой раздачи") }, modifier = Modifier.fillMaxWidth())
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     FilterChip(kind == null, { kind = null }, label = { Text("Все") })

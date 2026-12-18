@@ -117,10 +117,18 @@ internal fun CinemaNativeInlinePlayer(
     onExpandedChange: (Boolean) -> Unit = {},
     onSeasonSelected: (Int) -> Unit = {},
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
+    tvLive: TvLiveSession? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
     val activity = context as? Activity
+    val tv = context.isMusicFlowTv
+    val stopAudio = LocalTvStopAudio.current
+    val tvPrefs = remember { if (tv) context.getSharedPreferences("tv_video", 0) else null }
+    var resume by remember(sourceKey, streamUrl) {
+        mutableLongStateOf(if (tv && tvLive == null)
+            CinemaLabSources.progress(context, sourceKey).takeIf { it >= 1000L } ?: 0L else 0L)
+    }
     var errorText by remember(sourceKey, streamUrl) { mutableStateOf<String?>(null) }
     var position by remember(sourceKey, streamUrl) { mutableLongStateOf(0L) }
     val screenMode: MutableState<Boolean> = torrentFullscreen ?: remember { mutableStateOf(false) }
@@ -162,20 +170,34 @@ internal fun CinemaNativeInlinePlayer(
         }
         val page = pageUrl?.takeIf(CinemaLabSources::isSafeHttps)
         val http = DefaultHttpDataSource.Factory()
+        if (tvLive != null) http.setConnectTimeoutMs(TvPlaybackTuning.CONNECT_TIMEOUT_MS)
+            .setReadTimeoutMs(TvPlaybackTuning.READ_TIMEOUT_MS)
         if (page != null) http.setDefaultRequestProperties(mapOf("Referer" to page))
         ExoPlayer.Builder(context, renderers)
-            .apply { if (torrentFactory != null) setLoadControl(torrentLoadControl()) }
+            .apply {
+                if (torrentFactory != null) setLoadControl(torrentLoadControl())
+                if (tvLive != null) setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(TvPlaybackTuning.MIN_BUFFER_MS, TvPlaybackTuning.MAX_BUFFER_MS,
+                        TvPlaybackTuning.START_BUFFER_MS, TvPlaybackTuning.REBUFFER_MS)
+                    .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES).build())
+            }
             .setMediaSourceFactory(
                 DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
             )
             .build().apply {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled).build()
-                setMediaItem(MediaItem.fromUri(streamUrl))
-                prepare()
-                TorrentStreamPolicy.initialPosition(torrentFactory != null, CinemaLabSources.progress(context, sourceKey))
-                    .takeIf { it > 0L }?.let { seekTo(it) }
-                playWhenReady = true
+                if (tv) {
+                    setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+                    setHandleAudioBecomingNoisy(true)
+                }
+                setMediaItem(tvLive?.item() ?: MediaItem.fromUri(streamUrl))
+                if (!tv) {
+                    prepare()
+                    TorrentStreamPolicy.initialPosition(torrentFactory != null, CinemaLabSources.progress(context, sourceKey))
+                        .takeIf { it > 0L }?.let { seekTo(it) }
+                    playWhenReady = true
+                }
             }
     }
 
@@ -194,7 +216,14 @@ internal fun CinemaNativeInlinePlayer(
     // Do not overwrite the last position during startup, failure or retry.
     var readyOnce by remember(player) { mutableStateOf(false) }
     fun savePosition(value: Long) {
-        if (torrentVideo == null) CinemaLabSources.saveProgress(context, sourceKey, value)
+        if (tv) {
+            if (tvLive == null && resume == 0L && readyOnce && player.playerError == null &&
+                player.playbackState != Player.STATE_IDLE) {
+                val complete = player.playbackState == Player.STATE_ENDED ||
+                    (player.duration > 60_000L && value >= player.duration - 5000L)
+                CinemaLabSources.saveProgress(context, sourceKey, if (complete) 0L else value)
+            }
+        } else if (torrentVideo == null) CinemaLabSources.saveProgress(context, sourceKey, value)
         else if (readyOnce && player.playerError == null) {
             CinemaLabSources.saveProgress(context, sourceKey,
                 if (player.playbackState == Player.STATE_ENDED) 0L else value)
@@ -203,7 +232,8 @@ internal fun CinemaNativeInlinePlayer(
     DisposableEffect(player) {
         val wakeListener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
-                if (torrentVideo != null && !readyOnce && player.playbackState == Player.STATE_READY) {
+                if (tv && player.playbackState == Player.STATE_READY) readyOnce = true
+                if (!tv && torrentVideo != null && !readyOnce && player.playbackState == Player.STATE_READY) {
                     readyOnce = true
                     if (player.isCurrentMediaItemSeekable) {
                         val saved = CinemaLabSources.progress(context, sourceKey)
@@ -226,7 +256,7 @@ internal fun CinemaNativeInlinePlayer(
     }
 
     fun recordWatched() {
-        if (player.playerError == null && CinemaWatchPolicy.isComplete(
+        if (tvLive == null && player.playerError == null && CinemaWatchPolicy.isComplete(
                 player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED
             )) {
             CinemaLabSources.setWatched(context, sourceKey, true)
@@ -261,7 +291,14 @@ internal fun CinemaNativeInlinePlayer(
             }
         }
         player.addListener(listener)
+        if (tv) {
+            stopAudio()
+            TvOwnership.video(player)
+            player.prepare()
+            if (resume == 0L) player.play()
+        }
         onDispose {
+            if (tv) TvOwnership.release(player)
             recordWatched()
             savePosition(player.currentPosition.coerceAtLeast(0L))
             preferences.unregisterOnSharedPreferenceChangeListener(eqListener)
@@ -270,7 +307,7 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
-    if (torrentFullscreen == null) CinemaScreenOrientation(fullScreen)
+    if (!tv && torrentFullscreen == null) CinemaScreenOrientation(fullScreen)
     fun collapseVideo() {
         fullScreen = false
         qualityOpen = false
@@ -282,7 +319,7 @@ internal fun CinemaNativeInlinePlayer(
         collapseVideo()
         onClose()
     }
-    BackHandler(enabled = fullScreen || expanded) {
+    BackHandler(enabled = !tv && (fullScreen || expanded)) {
         if (fullScreen) collapseVideo() else if (localFile) closeVideo() else onExpandedChange(false)
     }
 
@@ -656,7 +693,51 @@ internal fun CinemaNativeInlinePlayer(
 
     val hasQuality = if (torrentVideo != null) qualityOptions.size > 1
         else CinemaTransport.showQuality(localFile, qualityOptions.size)
-    if (!fullScreen && torrentVideo != null) {
+    if (tv) {
+        LaunchedEffect(player, tvLive) { tvLive?.watch(player) }
+        val qualityKey = if (tvLive == null) "movie_quality" else "live_quality"
+        val desired = tvPrefs?.getString(qualityKey, "Авто")
+        LaunchedEffect(player, qualityOptions, desired) {
+            qualityOptions.firstOrNull { it.label == desired }?.let { selectQuality(it) }
+        }
+        key(player) {
+            TvVideoWindow(player, listOfNotNull(displayTitle,episodeSubtitle).joinToString(" · "),
+                tvLive, resume, onStart = { start ->
+                    resume = 0L
+                    player.seekTo(start)
+                    if (start == 0L) CinemaLabSources.saveProgress(context,sourceKey,0L)
+                    player.play()
+                },
+                failure = if (tvLive != null) tvLive.failure else errorText?.let { "Не удалось открыть видео" },
+                onRetry = {
+                    when {
+                        tvLive != null -> tvLive.repeat(player)
+                        torrentVideo != null -> torrentVideo.onRetry()
+                        else -> { errorText = null; player.prepare(); if (resume == 0L) player.play() }
+                    }
+                }, onClose = onClose,
+                qualities = qualityOptions.map { it.label }, quality = selectedQuality,
+                onQuality = { label ->
+                    tvPrefs?.edit()?.putString(qualityKey,label)?.apply()
+                    selectQuality(qualityOptions.firstOrNull { it.label == label })
+                },
+                audio = audioOptions.map { it.label }, selectedAudio = selectedAudio,
+                onAudio = { label -> selectAudio(audioOptions.firstOrNull { it.label == label }) }
+            ) {
+                if (seriesShow != null) SeriesButtons(Modifier.width(360.dp))
+                if (episodeError != null) Text(episodeError, color = Color.White, modifier = Modifier.widthIn(max = 300.dp))
+                if (torrentVideo?.series == true) TorrentEpisodeControls(torrentVideo, Modifier.width(345.dp))
+                SubtitleToggle()
+                PlayerEqualizerButton(tint = Color.White)
+                if (tvLive == null) {
+                    if (torrentFactory == null && !localFile) TvControl("Скачать", onClick = ::downloadCurrentMovie)
+                    if (onTorrentDownload != null) TvControl("Скачать", onClick = onTorrentDownload)
+                    if (torrentVideo != null) TvControl("О раздаче") { torrentVideo.show(TorrentSheet.INFO) }
+                    TvControl("Загрузки") { showDownloadsLibrary = true }
+                }
+            }
+        }
+    } else if (!fullScreen && torrentVideo != null) {
         TorrentPortraitPlayer(
             model = torrentVideo, modifier = modifier, player = player, playing = playbackRequested,
             failed = errorText != null, wasReady = readyOnce,
@@ -748,7 +829,7 @@ internal fun CinemaNativeInlinePlayer(
         }
     }
 
-    if (fullScreen) {
+    if (!tv && fullScreen) {
         Dialog(
             onDismissRequest = ::collapseVideo,
             properties = DialogProperties(
@@ -1127,7 +1208,7 @@ internal fun CinemaScreenOrientation(fullScreen: Boolean) {
 }
 
 /** An immersive video hides OS status and navigation bars, not merely app labels. */
-private fun hideCinemaSystemBars(window: Window) {
+internal fun hideCinemaSystemBars(window: Window) {
     WindowInsetsControllerCompat(window, window.decorView).apply {
         systemBarsBehavior =
             WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -1135,7 +1216,7 @@ private fun hideCinemaSystemBars(window: Window) {
     }
 }
 
-private fun showCinemaSystemBars(window: Window) {
+internal fun showCinemaSystemBars(window: Window) {
     WindowInsetsControllerCompat(window, window.decorView).show(
         WindowInsetsCompat.Type.systemBars()
     )

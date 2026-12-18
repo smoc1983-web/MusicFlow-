@@ -1,0 +1,56 @@
+package com.musicflow.app
+
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.*
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.unit.dp
+
+internal fun Modifier.tvHighlight(): Modifier = composed {
+    if (!LocalContext.current.isMusicFlowTv) return@composed this
+    var focus by remember { mutableStateOf(false) }
+    onFocusChanged { focus = it.isFocused }
+        .then(if (focus) Modifier.border(3.dp, honey, corners) else Modifier)
+}
+
+@Composable
+internal fun CatalogField(
+    value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
+    enabled: Boolean = true, singleLine: Boolean = false,
+    label: @Composable (() -> Unit)? = null, placeholder: @Composable (() -> Unit)? = null,
+    leadingIcon: @Composable (() -> Unit)? = null, trailingIcon: @Composable (() -> Unit)? = null,
+    shape: Shape = OutlinedTextFieldDefaults.shape,
+    keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
+    keyboardActions: KeyboardActions = KeyboardActions.Default
+) {
+    val tv = LocalContext.current.isMusicFlowTv
+    val keyboard = LocalSoftwareKeyboardController.current
+    var editing by remember { mutableStateOf(false) }
+    val field = if (!tv) modifier else modifier.tvHighlight().onFocusChanged {
+        if (!it.isFocused) editing = false
+    }.onPreviewKeyEvent {
+        when (it.key) {
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (it.type == KeyEventType.KeyUp) {
+                    editing = true
+                    keyboard?.show()
+                }
+                true
+            }
+            else -> false
+        }
+    }
+    OutlinedTextField(value, onValueChange, modifier = field, enabled = enabled,
+        singleLine = singleLine, label = label, placeholder = placeholder, shape = shape,
+        leadingIcon = leadingIcon, trailingIcon = trailingIcon, keyboardActions = keyboardActions,
+        keyboardOptions = if (tv) keyboardOptions.copy(showKeyboardOnFocus = editing) else keyboardOptions)
+}

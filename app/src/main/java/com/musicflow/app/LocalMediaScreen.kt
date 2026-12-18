@@ -104,7 +104,7 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
                     supportingContent={ Text(listOf(entry.artist,entry.album,entry.folder,
                         if (entry.downloaded) "Скачано" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")) },
                     leadingContent={ Icon(Icons.Filled.PlayArrow,contentDescription=null) },
-                    modifier=Modifier.clickable {
+                    modifier=Modifier.tvHighlight().clickable {
                         liveSearch.finish()
                         val queue = if (group.isBlank()) shown else rows
                         onPlay(queue,queue.indexOf(entry))

@@ -484,7 +484,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     // from a video restores the same catalogue position and query.
     val catalogListState = key(catalogScrollIdentity) { rememberLazyListState() }
     CinemaPlayerCatalogLayout(modifier.fillMaxWidth().background(seasonalColor(CinemaDark, Color.Transparent)),
-        playerExpanded = playing != null && playerExpanded,
+        playerExpanded = !context.isMusicFlowTv && playing != null && playerExpanded,
         player = {
         playing?.let { (item, url) ->
             CinemaNativeInlinePlayer(
@@ -898,7 +898,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
             title = { Text("Добавить киноисточник") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    OutlinedTextField(
+                    CatalogField(
                         value = input, onValueChange = { input = it.take(2048) },
                         label = { Text("HTTPS-ссылка на каталог или видео") }
                     )
@@ -951,7 +951,7 @@ private fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
 @Composable
 private fun CinemaHeroCard(film: CinemaTitle, watched: Boolean, onClick: () -> Unit) {
     Surface(
-        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick),
+        modifier = Modifier.fillMaxWidth().tvHighlight().clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp),
         color = Color(0xFF342841)
     ) {
@@ -994,7 +994,7 @@ private fun CinemaPosterRail(
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(11.dp)) {
             items(films, key = { it.key }) { film ->
-                Column(Modifier.width(126.dp).clickable { onClick(film) }) {
+                Column(Modifier.width(126.dp).tvHighlight().clickable { onClick(film) }) {
                     Box {
                         CinemaPoster(film.poster, Modifier.fillMaxWidth().height(165.dp))
                         if (film.key in watchedKeys) {
@@ -1036,7 +1036,7 @@ private fun CinemaBrowseRow(
         shape = RoundedCornerShape(17.dp),
         modifier = Modifier.fillMaxWidth().seasonalGlass(17.dp)
     ) {
-        Row(Modifier.fillMaxWidth().clickable(onClick = onClick).padding(10.dp),
+        Row(Modifier.fillMaxWidth().tvHighlight().clickable(onClick = onClick).padding(10.dp),
             verticalAlignment = Alignment.CenterVertically) {
             CinemaPoster(film.poster, Modifier.width(89.dp).height(117.dp))
             Spacer(Modifier.width(11.dp))
@@ -1070,7 +1070,7 @@ private fun CinemaSeriesGroupRow(
     Surface(
         color = seasonalColor(CinemaTile, Color.Transparent),
         shape = RoundedCornerShape(18.dp),
-        modifier = Modifier.fillMaxWidth().seasonalGlass(18.dp).clickable(onClick = onClick)
+        modifier = Modifier.fillMaxWidth().seasonalGlass(18.dp).tvHighlight().clickable(onClick = onClick)
     ) {
         Row(
             Modifier.fillMaxWidth().padding(11.dp),

@@ -40,7 +40,7 @@ internal fun MusicSourceDiagnosticsDialog(onClose: () -> Unit, onResult: () -> U
         text = {
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Поиск и проверка реального аудио отдельно, без переключения на другой источник. Звук проверки отключён.")
-                OutlinedTextField(value = query, onValueChange = { query = it },
+                CatalogField(value = query, onValueChange = { query = it },
                     label = { Text("Запрос") }, singleLine = true, enabled = !running)
                 Button(onClick = { run(diagnosticMusicSources) },
                     enabled = !running && query.isNotBlank(), modifier = Modifier.fillMaxWidth()) {

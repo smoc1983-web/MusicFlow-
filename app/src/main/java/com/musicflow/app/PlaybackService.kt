@@ -104,6 +104,7 @@ class PlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_NETWORK)
             setHandleAudioBecomingNoisy(true)
         }
+        if (isMusicFlowTv) TvOwnership.audio(player)
         val playbackJournal = PlaybackJournal(this, player)
         journal = playbackJournal
         playbackJournal.restore()
@@ -187,6 +188,7 @@ class PlaybackService : MediaSessionService() {
         eqPreferences = null
         audioEqualizer = null
         session?.let {
+            if (isMusicFlowTv) TvOwnership.release(it.player)
             it.player.release()
             it.release()
         }

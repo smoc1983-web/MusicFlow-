@@ -313,7 +313,7 @@ private fun TvCount(
     label: String, count: Int, modifier: Modifier, onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.seasonalGlass(14.dp).clickable(onClick = onClick),
+        modifier = modifier.seasonalGlass(14.dp).tvHighlight().clickable(onClick = onClick),
         color = seasonalColor(TvAccentPanel, Color.Transparent),
         shape = RoundedCornerShape(14.dp)
     ) {
@@ -397,7 +397,7 @@ private fun TvCarousel(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 channels.take(30).forEach { channel ->
-                    Surface(Modifier.width(120.dp).clickable { onPlay(channel) },
+                    Surface(Modifier.width(120.dp).tvHighlight().clickable { onPlay(channel) },
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(15.dp)) {
                         Column(Modifier.padding(9.dp),
@@ -409,7 +409,7 @@ private fun TvCarousel(
                                     if (isFavorite(channel)) Icons.Filled.Favorite
                                     else Icons.Filled.FavoriteBorder,
                                     contentDescription = "Избранное", tint = TvAccent,
-                                    modifier = Modifier.size(22.dp).clickable { onFavorite(channel) })
+                                    modifier = Modifier.size(22.dp).tvHighlight().clickable { onFavorite(channel) })
                             }
                             Text(channel.title, minLines = 2, maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -438,7 +438,7 @@ private fun TvRow(
     isSaved: Boolean
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().seasonalGlass(14.dp, isCurrent).clickable(onClick = onPlay),
+        modifier = Modifier.fillMaxWidth().seasonalGlass(14.dp, isCurrent).tvHighlight().clickable(onClick = onPlay),
         shape = RoundedCornerShape(14.dp),
         color = seasonalColor(if (isCurrent) TvAccentPanel else MaterialTheme.colorScheme.surfaceContainer, Color.Transparent)
     ) {
@@ -506,7 +506,7 @@ private fun TvGuide(
                     Row(Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onPlay(channel) }.padding(9.dp),
+                        .tvHighlight().clickable { onPlay(channel) }.padding(9.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         TvLogo(channel, 38.dp)
                         Spacer(Modifier.width(8.dp))

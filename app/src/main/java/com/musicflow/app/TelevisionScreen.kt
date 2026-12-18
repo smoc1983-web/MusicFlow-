@@ -46,7 +46,10 @@ internal fun TelevisionScreen(
             tvNeedsX86Engine(android.system.Os.uname().machine, dir)
     }
     var page by rememberSaveable { mutableStateOf(TvPage.Home) }
-    var origin by rememberSaveable { mutableStateOf(TvPage.Home) }
+    var playerOpen by rememberSaveable { mutableStateOf(false) }
+    var queueOpen by rememberSaveable { mutableStateOf(false) }
+    val history = remember { mutableStateListOf<TvPage>() }
+    val selected = remember { mutableMapOf<TvPage,TvPage>() }
     var warning by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
     if (showUpdate) MusicFlowAboutDialog { showUpdate = false }
@@ -62,16 +65,22 @@ internal fun TelevisionScreen(
             warning = true
             return
         }
-        if (next == TvPage.Player && page != TvPage.Queue) origin = page
+        if (next == page) return
+        selected[page] = next
+        if (next == TvPage.Home) history.clear()
+        else if (page == TvPage.Home && next == TvPage.Genres) history.add(TvPage.Music)
+        else history.add(page)
         page = next
     }
     fun openPlayer() {
-        if (now.id.startsWith("ruvideo:")) actions.fullscreen() else navigate(TvPage.Player)
+        if (now.id.startsWith("ruvideo:")) actions.fullscreen() else playerOpen = true
     }
     BackHandler(enabled = page != TvPage.Home) {
-        page = if (page == TvPage.Queue) TvPage.Player else page.backTo(origin)
+        page = history.removeLastOrNull() ?: TvPage.Home
     }
-    LaunchedEffect(torrentReturn) { if (torrentReturn > 0) page = TvPage.Torrents }
+    LaunchedEffect(torrentReturn) {
+        if (torrentReturn > 0) { playerOpen = false; queueOpen = false; page = TvPage.Torrents }
+    }
     if (warning) TorrentVpnWarning({ warning = false }, {
         warning = false
         page = TvPage.Torrents
@@ -79,19 +88,32 @@ internal fun TelevisionScreen(
 
     Box(Modifier.fillMaxSize()) {
         TvBackdrop(page == TvPage.Home)
-        if (page == TvPage.Player) {
-            TvPlaying(now, first, actions.favorite, { page = origin }, { page = TvPage.Queue })
-        } else {
+        if (playerOpen) {
+            androidx.compose.ui.window.Dialog(
+                onDismissRequest = { if (queueOpen) queueOpen = false else playerOpen = false },
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            ) {
+                val audioFocus = remember(queueOpen) { FocusRequester() }
+                Box(Modifier.fillMaxSize()) {
+                    TvBackdrop(false)
+                    if (!queueOpen) TvPlaying(now, audioFocus, actions.favorite,
+                        { playerOpen = false }, { queueOpen = true })
+                    else TvAudioQueue(player, audioFocus) { queueOpen = false }
+                }
+                LaunchedEffect(queueOpen) { withFrameNanos { }; audioFocus.requestFocus() }
+            }
+        }
+        key(page) {
             Row(Modifier.fillMaxSize()) {
                 TvRail(page, ::navigate)
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = 26.dp, end = 32.dp, top = 20.dp, bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        if (page != TvPage.Home) Text(page.title, fontSize = 26.sp, lineHeight = 32.sp,
+                        if (page !in listOf(TvPage.Home,TvPage.Cinema,TvPage.Torrents,TvPage.Radio)) Text(page.title, fontSize = 26.sp, lineHeight = 32.sp,
                             color = cream, fontWeight = FontWeight.Bold)
                         Spacer(Modifier.weight(1f))
                         TvClock()
                     }
-                    if (!notice.isNullOrBlank()) Text(notice, color = honey, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (page in listOf(TvPage.Chart,TvPage.Search,TvPage.Genres) && !notice.isNullOrBlank()) Text(notice, color = honey, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)) {
                         when (page) {
                             TvPage.Home -> TvHome(first, ::navigate)
@@ -106,7 +128,7 @@ internal fun TelevisionScreen(
                                     actions.search(value)
                                 }
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    OutlinedTextField(query, { query = it }, Modifier.weight(1f).focusRequester(first),
+                                    CatalogField(query, { query = it }, Modifier.weight(1f).focusRequester(first),
                                         singleLine = true, placeholder = { Text("Название или исполнитель") },
                                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                         keyboardActions = KeyboardActions(onSearch = { submit(query) }))
@@ -125,7 +147,7 @@ internal fun TelevisionScreen(
                             }
                             TvPage.Music -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                                 listOf(TvPage.Chart,TvPage.Genres,TvPage.Search,TvPage.Local,TvPage.Favorites).forEachIndexed { index, dest ->
-                                    TvControl(dest.title, Modifier.fillMaxWidth().then(if (index == 0) Modifier.focusRequester(first) else Modifier),
+                                    TvControl(dest.title, Modifier.fillMaxWidth().then(if (dest == (selected[page] ?: TvPage.Chart)) Modifier.focusRequester(first) else Modifier),
                                         dest.symbol()) { navigate(dest) }
                                 }
                             }
@@ -143,30 +165,11 @@ internal fun TelevisionScreen(
                                     TvControl("Диагностика", icon = Icons.Default.Settings) { navigate(TvPage.Diagnostics) }
                                     TvControl("Остановить воспроизведение", icon = Icons.Default.Stop, onClick = actions.stop)
                                     TvControl("Обновления MusicFlow TV", icon = Icons.Default.Download) { showUpdate = true }
-                                    Text("MusicFlow TV   ·   " + MusicFlowUpdates.currentVersion(context), color = quiet)
-                                }
-                            }
-                            TvPage.Queue -> {
-                                val size = player?.mediaItemCount ?: 0
-                                val index = player?.currentMediaItemIndex?.coerceAtLeast(0) ?: 0
-                                Column {
-                                    TvControl("К плееру", Modifier.focusRequester(first), Icons.Default.ArrowBack) { page = TvPage.Player }
-                                    LazyColumn(state = rememberLazyListState(index)) {
-                                        items(size) { i ->
-                                            val item = player?.takeIf { i < it.mediaItemCount }?.getMediaItemAt(i)?.mediaMetadata
-                                            if (item != null && player != null) TvSongRow(i, item.title.toString(), item.artist?.toString().orEmpty(),
-                                                item.artworkUri?.toString(), index == i) {
-                                                TrackResumeSettings.select(context, player, i)
-                                                player.play()
-                                                page = TvPage.Player
-                                            }
-                                        }
-                                    }
+                                    Text("Версия " + MusicFlowUpdates.currentVersion(context), color = quiet)
                                 }
                             }
                             else -> Column(Modifier.fillMaxSize().background(night.copy(.8f), corners).padding(6.dp)) {
-                                TvControl("К разделам", Modifier.focusRequester(first), Icons.Default.ArrowBack) { page = TvPage.Home }
-                                val content = Modifier.weight(1f).fillMaxWidth()
+                                val content = Modifier.weight(1f).fillMaxWidth().focusRequester(first).focusGroup()
                                 when (page) {
                                     TvPage.Local -> LocalMediaScreen(LocalMediaKind.AUDIO, content, onPlay = { rows, index ->
                                         TorrentAudioPlayback.stop(context)
@@ -177,11 +180,12 @@ internal fun TelevisionScreen(
                                     TvPage.Channels -> RuVideoHubTvScreen(player, content)
                                     TvPage.Cinema -> CinemaLabScreen(content)
                                     TvPage.Torrents -> if (needsX86) {
+                                        TvControl("К разделам", Modifier.focusRequester(first)) { navigate(TvPage.Home) }
                                         Text("Для торрентов на этой приставке нужна версия MusicFlow TV для x86. " +
                                             "Сейчас установлена версия для ARM.", color = cream,
                                             modifier = Modifier.padding(16.dp))
                                     } else {
-                                        TorrentStreamLab({ page = TvPage.Home }, content, embedded = true)
+                                        TorrentStreamLab({ page = history.removeLastOrNull() ?: TvPage.Home }, content, embedded = true)
                                     }
                                     TvPage.Radio -> RussianRadioScreen(activeId = now.id, playing = now.playing,
                                         onPlay = actions.station, onStop = actions.stop, modifier = content)
@@ -190,7 +194,7 @@ internal fun TelevisionScreen(
                             }
                         }
                     }
-                    TvNowBar(now, ::openPlayer)
+                    if (!playerOpen) TvNowBar(now, ::openPlayer)
                 }
             }
         }
@@ -204,7 +208,7 @@ internal fun TelevisionScreen(
 @Composable
 private fun TvSongRow(index: Int, title: String, artist: String, art: String?, active: Boolean, choose: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(54.dp).clip(corners)
+    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(62.dp).clip(corners)
         .background(if (focused) Color(0xFF52382B) else panelTint)
         .border(1.5.dp, if (focused) honey else Color.Transparent, corners)
         .onFocusChanged { focused = it.isFocused }.clickable(onClick = choose).padding(horizontal = 12.dp),
@@ -307,6 +311,28 @@ private fun TvGenres(first: FocusRequester, genre: String, choose: (String) -> U
             LazyColumn(Modifier.weight(1f)) {
                 if (message.isNotBlank()) item { Text(message, color = honey) }
                 itemsIndexed(rows) { i, row -> TvSongRow(i,row.title,row.artist,row.image,false) { play(row,rows) } }
+            }
+        }
+    }
+}
+
+
+@Composable
+private fun TvAudioQueue(player: MediaController?, first: FocusRequester, close: () -> Unit) {
+    val context = LocalContext.current
+    val size = player?.mediaItemCount ?: 0
+    val index = player?.currentMediaItemIndex?.coerceAtLeast(0) ?: 0
+    Column {
+        TvControl("К плееру", Modifier.focusRequester(first), Icons.Default.ArrowBack) { close() }
+        LazyColumn(state = rememberLazyListState(index)) {
+            items(size) { i ->
+                val item = player?.takeIf { i < it.mediaItemCount }?.getMediaItemAt(i)?.mediaMetadata
+                if (item != null && player != null) TvSongRow(i, item.title.toString(), item.artist?.toString().orEmpty(),
+                    item.artworkUri?.toString(), index == i) {
+                    TrackResumeSettings.select(context, player, i)
+                    player.play()
+                    close()
+                }
             }
         }
     }

@@ -435,7 +435,7 @@ private fun MusicScreen(
         val rotatedToLandscape = previousOrientation != orientation &&
             orientation == Configuration.ORIENTATION_LANDSCAPE
         previousOrientation = orientation
-        if (TvVideoSurfaceBridge.allowRotationLaunch(
+        if (!context.isMusicFlowTv && TvVideoSurfaceBridge.allowRotationLaunch(
                 rotatedToLandscape,
                 portrait = orientation == Configuration.ORIENTATION_PORTRAIT
             ) &&
@@ -448,6 +448,11 @@ private fun MusicScreen(
     fun updateActiveMedia(item: MediaItem?) {
         // React to Media3 transitions immediately. The old polling-only path
         // could display the previous title/cover for up to 650 ms.
+        if (context.isMusicFlowTv && currentMediaId != item?.mediaId) {
+            positionMs = 0L
+            durationMs = 0L
+            playerStatus = null
+        }
         currentMediaId = item?.mediaId.orEmpty()
         currentArtwork = item?.mediaMetadata?.artworkUri?.toString()
         trackTitle = item?.mediaMetadata?.title?.toString().orEmpty()
@@ -544,6 +549,7 @@ private fun MusicScreen(
         homeSequence.incrementAndGet()
         pendingHomeSong = null
         homePlaybackMessage = null
+        if (context.isMusicFlowTv) TorrentAudioPlayback.stop(context)
         queueCatalog = list.toList()
         if (radioPlaylist) {
             // Switching to another station must NOT undo an explicitly selected
@@ -590,6 +596,13 @@ private fun MusicScreen(
     }
 
     fun stopMusic() {
+        if (context.isMusicFlowTv) {
+            homePlaybackMessage = null
+            pendingHomeSong = null
+            homeSequence.incrementAndGet()
+            TorrentAudioPlayback.stop(context)
+            player?.pause()
+        }
         val controller = player ?: return
         controller.stop()
         controller.clearMediaItems()
@@ -706,7 +719,8 @@ private fun MusicScreen(
         save(favorites.toList())
     }
 
-    if (context.packageName.endsWith(".tv.dev")) {
+    if (context.isMusicFlowTv) {
+        CompositionLocalProvider(LocalTvStopAudio provides ::stopMusic) {
         TelevisionScreen(
             now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,
                 canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
@@ -725,6 +739,7 @@ private fun MusicScreen(
                 "По этому запросу ничего не найдено" else null,
             torrentReturn = torrentReturn
         )
+        }
         return
     }
 

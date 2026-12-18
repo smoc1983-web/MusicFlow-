@@ -31,11 +31,12 @@ internal fun rememberSearchHistory(section: SearchSection): SearchHistoryStore {
 internal fun SearchHistoryButton(
     section: SearchSection, beforeOpen: () -> Unit = {}, onSearch: (String) -> Unit
 ) {
+    val tv = LocalContext.current.isMusicFlowTv
     val focus = LocalFocusManager.current
     val store = rememberSearchHistory(section)
     var open by remember(section) { mutableStateOf(false) }
     IconButton(onClick = {
-        focus.clearFocus()
+        if (!tv) focus.clearFocus()
         beforeOpen()
         open = true
     }) {
@@ -126,12 +127,14 @@ internal fun LiveSearchField(
     leadingIcon: @Composable (() -> Unit)? = null, shape: Shape = OutlinedTextFieldDefaults.shape
 ) {
     val focus = LocalFocusManager.current
+    val tv = LocalContext.current.isMusicFlowTv
+    val keyboard = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
     fun applyQuery(text: String) {
         val query = text.take(limit)
         search.edit(query)
         onChange(query)
     }
-    OutlinedTextField(
+    CatalogField(
         value = value, onValueChange = ::applyQuery,
         modifier = modifier.onFocusChanged { if (!it.isFocused) search.finish() },
         singleLine = true, label = label, placeholder = placeholder, leadingIcon = leadingIcon, shape = shape,
@@ -143,6 +146,6 @@ internal fun LiveSearchField(
             }
         },
         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-        keyboardActions = KeyboardActions(onSearch = { search.finish(); focus.clearFocus() })
+        keyboardActions = KeyboardActions(onSearch = { search.finish(); if (tv) keyboard?.hide() else focus.clearFocus() })
     )
 }
