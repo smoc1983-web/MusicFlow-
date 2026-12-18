@@ -278,6 +278,7 @@ class TelevisionAndroidTest {
             val other = good.copy(id = "3", title = "Юг", epgId = "south")
             val open = mutableStateOf(true)
             for (backup in listOf(true,false)) {
+                if (backup) server.enqueue(MockResponse().setResponseCode(503))
                 server.enqueue(MockResponse().setResponseCode(404))
                 val channels = if (backup) listOf(bad,other,good) else listOf(bad,other)
                 val session = TvLiveSession(bad,channels,{}, { open.value=false }) { emptyList() }
@@ -304,7 +305,7 @@ class TelevisionAndroidTest {
                 await { !open.value }
                 ui.waitForIdle()
             }
-            assertEquals(2,server.requestCount)
+            assertEquals(3,server.requestCount)
         } finally {
             ui.runOnUiThread { MediaController.releaseFuture(future) }
             server.shutdown()

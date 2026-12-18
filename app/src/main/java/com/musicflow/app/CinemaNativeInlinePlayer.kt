@@ -184,7 +184,9 @@ internal fun CinemaNativeInlinePlayer(
                     .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES).build())
             }
             .setMediaSourceFactory(
-                offlineSource ?: DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
+                offlineSource ?: DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http)).apply {
+                    if (tvLive != null) setLoadErrorHandlingPolicy(TvLiveLoadPolicy())
+                }
             )
             .build().apply {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()

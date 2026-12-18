@@ -163,3 +163,12 @@ internal class TvLiveSession(
         }
     }
 }
+
+/** Let the session own the retry budget. Media3's progressive loader would
+ * otherwise retry even an HTTP 404 before notifying the player listener. */
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class TvLiveLoadPolicy : androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy() {
+    override fun getRetryDelayMsFor(
+        loadErrorInfo: androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy.LoadErrorInfo
+    ): Long = C.TIME_UNSET
+}
