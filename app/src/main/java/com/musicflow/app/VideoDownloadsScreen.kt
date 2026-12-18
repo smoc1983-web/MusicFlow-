@@ -635,8 +635,8 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
     val activity = context as? Activity
     // Keep the SAME player when switching compact/fullscreen. A new player
     // would restart an offline video and may release its Media3 cache too early.
-    val player = remember(file.key) {
-        val sourceFactory = when (file) {
+    val sourceFactory = remember(file.key) {
+        when (file) {
             is LibraryFile.Cached -> {
                 // Offline-only: never silently fetch the missing segments online.
                 val source = CacheDataSource.Factory()
@@ -648,12 +648,23 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
             is LibraryFile.Direct ->
                 DefaultMediaSourceFactory(DefaultDataSource.Factory(context))
         }
+    }
+    val item = remember(file.key) {
+        when (file) {
+            is LibraryFile.Cached -> file.value.request.toMediaItem()
+            is LibraryFile.Direct -> MediaItem.fromUri(file.uri!!)
+        }
+    }
+    if (context.isMusicFlowTv) {
+        CinemaNativeInlinePlayer(title = file.title, sourceKey = "offline:" + file.key,
+            streamUrl = item.localConfiguration?.uri.toString(), localFile = true,
+            offlineItem = item, offlineSource = sourceFactory, onClose = onDismiss)
+        return
+    }
+    val player = remember(file.key) {
         ExoPlayer.Builder(context).setMediaSourceFactory(sourceFactory)
             .build().apply {
-                setMediaItem(when (file) {
-                    is LibraryFile.Cached -> file.value.request.toMediaItem()
-                    is LibraryFile.Direct -> MediaItem.fromUri(file.uri!!)
-                })
+                setMediaItem(item)
                 prepare()
                 playWhenReady = true
             }

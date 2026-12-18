@@ -112,7 +112,18 @@ internal fun TorrentVideoHost(
             onDownload = onDownload?.takeIf { saved == false && download?.running != true })
         val active = session
         if (active == null) {
-            if (fullscreen.value && !failed) {
+            if (context.isMusicFlowTv) {
+                androidx.compose.ui.window.Dialog(onDismissRequest = onCatalog,
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+                    androidx.compose.foundation.layout.Column(Modifier.fillMaxSize().background(Color.Black),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.Center) {
+                        if (failed) TvControl("Повторить") { attempt++ }
+                        else CircularProgressIndicator()
+                        TvControl("К каталогу", onClick = onCatalog)
+                    }
+                }
+            } else if (fullscreen.value && !failed) {
                 Box(modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
                     CircularProgressIndicator()
                 }

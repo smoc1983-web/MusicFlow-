@@ -9,6 +9,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
@@ -86,7 +87,7 @@ internal fun TvControl(label: String, modifier: Modifier = Modifier, icon: Image
 }
 
 @Composable
-internal fun TvRail(page: TvPage, navigate: (TvPage) -> Unit) {
+internal fun TvRail(page: TvPage, fallback: FocusRequester, navigate: (TvPage) -> Unit) {
     Column(Modifier.width(202.dp).fillMaxHeight().background(night.copy(.87f))
         .padding(start = 22.dp, end = 16.dp, top = 16.dp, bottom = 14.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -96,36 +97,40 @@ internal fun TvRail(page: TvPage, navigate: (TvPage) -> Unit) {
         Spacer(Modifier.height(12.dp))
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState())) {
             for (dest in TvPage.entries.takeWhile { it != TvPage.Settings }) {
-                TvControl(dest.title, Modifier.fillMaxWidth(), dest.symbol(),
+                TvControl(dest.title, Modifier.fillMaxWidth().testTag("rail-" + dest.name)
+                    .then(if (dest == TvPage.Home) Modifier.focusRequester(fallback) else Modifier), dest.symbol(),
                     selected = page == dest || dest == TvPage.Music && page in listOf(TvPage.Chart,TvPage.Genres)) {
                     navigate(dest)
                 }
             }
         }
-        TvControl("Настройки", Modifier.fillMaxWidth(), TvPage.Settings.symbol(),
+        TvControl("Настройки", Modifier.fillMaxWidth().testTag("rail-Settings"), TvPage.Settings.symbol(),
             selected = page == TvPage.Settings) { navigate(TvPage.Settings) }
     }
 }
 
 @Composable
-internal fun TvHome(first: FocusRequester, navigate: (TvPage) -> Unit) {
+internal fun TvHome(first: FocusRequester, selected: TvPage?, navigate: (TvPage) -> Unit) {
+    val tiles = listOf(TvPage.Music, TvPage.Radio, TvPage.Cinema, TvPage.Channels, TvPage.Torrents)
+    val target = selected?.takeIf { it in tiles || it == TvPage.Genres } ?: TvPage.Chart
+    fun Modifier.initial(destination: TvPage) = if (target == destination) focusRequester(first) else this
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.Center) {
         Text("М У З Ы К А      /      Р О С С И Я", color = honey, fontSize = 11.sp, fontWeight = FontWeight.Bold)
         Text("ТОП песен", color = cream, fontWeight = FontWeight.Bold, fontSize = 46.sp, lineHeight = 54.sp)
         Text("Самые популярные треки\nза эту неделю", color = quiet, fontSize = 16.sp, lineHeight = 22.sp)
         Spacer(Modifier.height(14.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            TvControl("Открыть чарт", Modifier.focusRequester(first), Icons.Default.PlayArrow) { navigate(TvPage.Chart) }
-            TvControl("Жанры", icon = Icons.Default.MusicNote) { navigate(TvPage.Genres) }
+            TvControl("Открыть чарт", Modifier.initial(TvPage.Chart), Icons.Default.PlayArrow) { navigate(TvPage.Chart) }
+            TvControl("Жанры", Modifier.initial(TvPage.Genres), icon = Icons.Default.MusicNote) { navigate(TvPage.Genres) }
         }
         Spacer(Modifier.height(26.dp))
         Text("Разделы", color = cream, fontSize = 20.sp, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(10.dp))
         val colors = listOf(0xFF84442C,0xFF345957,0xFF654251,0xFF3B4D65,0xFF675039)
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            listOf(TvPage.Music, TvPage.Radio, TvPage.Cinema, TvPage.Channels, TvPage.Torrents).forEachIndexed { i, dest ->
+            tiles.forEachIndexed { i, dest ->
                 var focused by remember { mutableStateOf(false) }
-                Column(Modifier.weight(1f).height(84.dp).clip(corners)
+                Column(Modifier.weight(1f).initial(dest).height(84.dp).clip(corners)
                     .background(Brush.linearGradient(listOf(Color(colors[i]), panelTint)))
                     .border(if (focused) 3.dp else 1.dp, if (focused) honey else Color.White.copy(.1f), corners)
                     .onFocusChanged { focused = it.isFocused }.clickable { navigate(dest) }.padding(12.dp),

@@ -118,6 +118,8 @@ internal fun CinemaNativeInlinePlayer(
     onSeasonSelected: (Int) -> Unit = {},
     onEpisodeSelected: (CinemaTitle) -> Unit = {},
     tvLive: TvLiveSession? = null,
+    offlineItem: MediaItem? = null,
+    offlineSource: DefaultMediaSourceFactory? = null,
     onClose: () -> Unit
 ) {
     val context = LocalContext.current
@@ -182,7 +184,7 @@ internal fun CinemaNativeInlinePlayer(
                     .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES).build())
             }
             .setMediaSourceFactory(
-                DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
+                offlineSource ?: DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http))
             )
             .build().apply {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
@@ -191,7 +193,7 @@ internal fun CinemaNativeInlinePlayer(
                     setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
                     setHandleAudioBecomingNoisy(true)
                 }
-                setMediaItem(tvLive?.item() ?: MediaItem.fromUri(streamUrl))
+                setMediaItem(tvLive?.item() ?: offlineItem ?: MediaItem.fromUri(streamUrl))
                 if (!tv) {
                     prepare()
                     TorrentStreamPolicy.initialPosition(torrentFactory != null, CinemaLabSources.progress(context, sourceKey))
@@ -298,7 +300,10 @@ internal fun CinemaNativeInlinePlayer(
             if (resume == 0L) player.play()
         }
         onDispose {
-            if (tv) TvOwnership.release(player)
+            if (tv) {
+                player.pause()
+                TvOwnership.release(player)
+            }
             recordWatched()
             savePosition(player.currentPosition.coerceAtLeast(0L))
             preferences.unregisterOnSharedPreferenceChangeListener(eqListener)
@@ -729,7 +734,7 @@ internal fun CinemaNativeInlinePlayer(
                 if (torrentVideo?.series == true) TorrentEpisodeControls(torrentVideo, Modifier.width(345.dp))
                 SubtitleToggle()
                 PlayerEqualizerButton(tint = Color.White)
-                if (tvLive == null) {
+                if (tvLive == null && offlineItem == null) {
                     if (torrentFactory == null && !localFile) TvControl("Скачать", onClick = ::downloadCurrentMovie)
                     if (onTorrentDownload != null) TvControl("Скачать", onClick = onTorrentDownload)
                     if (torrentVideo != null) TvControl("О раздаче") { torrentVideo.show(TorrentSheet.INFO) }

@@ -13,6 +13,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
@@ -52,8 +53,11 @@ internal fun TelevisionScreen(
     val selected = remember { mutableMapOf<TvPage,TvPage>() }
     var warning by remember { mutableStateOf(false) }
     var showUpdate by remember { mutableStateOf(false) }
+    var showDownloads by remember { mutableStateOf(false) }
+    if (showDownloads) PlaybackDownloadsDialog(null, { showDownloads = false }, actions.stop)
     if (showUpdate) MusicFlowAboutDialog { showUpdate = false }
     val first = remember(page) { FocusRequester() }
+    val railFallback = remember { FocusRequester() }
     val chartState = rememberLazyListState()
     val searchState = rememberLazyListState()
     var chart by remember { mutableStateOf<List<TopSong>>(emptyList()) }
@@ -66,7 +70,10 @@ internal fun TelevisionScreen(
             return
         }
         if (next == page) return
-        selected[page] = next
+        if (page == TvPage.Home || page == TvPage.Settings ||
+            page == TvPage.Music && next in listOf(TvPage.Chart,TvPage.Genres,TvPage.Search,TvPage.Local,TvPage.Favorites)) {
+            selected[page] = next
+        }
         if (next == TvPage.Home) history.clear()
         else if (page == TvPage.Home && next == TvPage.Genres) history.add(TvPage.Music)
         else history.add(page)
@@ -83,6 +90,8 @@ internal fun TelevisionScreen(
     }
     if (warning) TorrentVpnWarning({ warning = false }, {
         warning = false
+        selected[page] = TvPage.Torrents
+        history.add(page)
         page = TvPage.Torrents
     }, { TorrentPreferences.setSkipVpnWarning(context, true) })
 
@@ -105,7 +114,7 @@ internal fun TelevisionScreen(
         }
         key(page) {
             Row(Modifier.fillMaxSize()) {
-                TvRail(page, ::navigate)
+                TvRail(page, railFallback, ::navigate)
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = 26.dp, end = 32.dp, top = 20.dp, bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (page !in listOf(TvPage.Home,TvPage.Cinema,TvPage.Torrents,TvPage.Radio)) Text(page.title, fontSize = 26.sp, lineHeight = 32.sp,
@@ -114,9 +123,9 @@ internal fun TelevisionScreen(
                         TvClock()
                     }
                     if (page in listOf(TvPage.Chart,TvPage.Search,TvPage.Genres) && !notice.isNullOrBlank()) Text(notice, color = honey, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(vertical = 8.dp)) {
+                    Box(Modifier.weight(1f).fillMaxWidth().testTag("section-" + page.name).padding(vertical = 8.dp)) {
                         when (page) {
-                            TvPage.Home -> TvHome(first, ::navigate)
+                            TvPage.Home -> TvHome(first, selected[page], ::navigate)
                             TvPage.Chart -> TvChart(first, now, chart, { chart = it }, chartState) { index ->
                                 if (now.title == chart[index].title && now.artist == chart[index].artist) openPlayer()
                                 else actions.chart(chart[index], chart)
@@ -153,16 +162,19 @@ internal fun TelevisionScreen(
                             }
                             TvPage.Genres -> TvGenres(first,genre,{ genre = it },actions.song)
                             TvPage.Settings -> {
+                                val restore = selected[page]?.takeIf { it == TvPage.History || it == TvPage.Diagnostics }
+                                fun anchor(target: TvPage?) = if (restore == target) Modifier.focusRequester(first) else Modifier
                                 var resume by remember { mutableStateOf(TrackResumeSettings.enabled(context)) }
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     TvControl("Продолжать с места остановки · " + if (resume) "Да" else "Нет",
-                                        Modifier.focusRequester(first), Icons.Default.Restore) {
+                                        anchor(null), Icons.Default.Restore) {
                                         resume = !resume
                                         TrackResumeSettings.setEnabled(context,resume)
                                     }
-                                    TvControl("История прослушивания", icon = Icons.Default.History) { navigate(TvPage.History) }
-                                    TvControl("Диагностика", icon = Icons.Default.Settings) { navigate(TvPage.Diagnostics) }
+                                    TvControl("История прослушивания", anchor(TvPage.History), icon = Icons.Default.History) { navigate(TvPage.History) }
+                                    TvControl("Диагностика", anchor(TvPage.Diagnostics), icon = Icons.Default.Settings) { navigate(TvPage.Diagnostics) }
+                                    TvControl("Загрузки", icon = Icons.Default.FolderOpen) { showDownloads = true }
                                     TvControl("Остановить воспроизведение", icon = Icons.Default.Stop, onClick = actions.stop)
                                     TvControl("Обновления MusicFlow TV", icon = Icons.Default.Download) { showUpdate = true }
                                     Text("Версия " + MusicFlowUpdates.currentVersion(context), color = quiet)
@@ -201,7 +213,10 @@ internal fun TelevisionScreen(
     }
     LaunchedEffect(page) {
         withFrameNanos { }
-        first.requestFocus()
+        if (!first.requestFocus()) {
+            // Empty catalogues can have no actionable row until the first network result.
+            railFallback.requestFocus()
+        }
     }
 }
 

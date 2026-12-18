@@ -10,26 +10,26 @@ internal val LocalTvStopAudio = staticCompositionLocalOf<() -> Unit> { {} }
 /** The two service sessions and the foreground video run on the main looper.
  * Stop the actual player synchronously, including during buffering. */
 internal object TvOwnership {
+    private val videos = linkedSetOf<Player>()
     private val owner = TvOwner<Player> { previous ->
         previous.pause()
         previous.stop()
-        previous.clearMediaItems()
+        if (previous !in videos) previous.clearMediaItems()
     }
-    private var video: Player? = null
     fun video(player: Player) {
-        video = player
+        videos.add(player)
         owner.take(player)
     }
     fun audio(player: Player) {
         player.addListener(object : Player.Listener {
             override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) {
                 if (!playWhenReady) return
-                if (video != null) player.pause() else owner.take(player)
+                if (videos.isNotEmpty()) player.pause() else owner.take(player)
             }
         })
     }
     fun release(player: Player) {
-        if (video === player) video = null
         owner.release(player)
+        if (videos.remove(player)) videos.lastOrNull()?.let { owner.take(it) }
     }
 }

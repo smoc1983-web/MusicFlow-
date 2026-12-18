@@ -197,7 +197,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     @Composable fun Content() {
         Surface(modifier = Modifier.fillMaxSize(), color = seasonalColor(MaterialTheme.colorScheme.background, androidx.compose.ui.graphics.Color.Transparent)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 4.dp,
-                vertical = if (selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
+                vertical = if (!context.isMusicFlowTv && selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
                 val current = catalog
                 val video = selected?.takeIf { it.kind == TorrentMediaKind.VIDEO }
                 if (video != null && current != null && consent) {
@@ -205,7 +205,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                         onSelect = { selected = it }, onCatalog = { selected = null },
                         onDownload = if (canDownload) ({ requestDownload(current, listOf(video)) }) else null,
                         modifier = Modifier.weight(1f))
-                    return@Column
+                    if (!context.isMusicFlowTv) return@Column
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
