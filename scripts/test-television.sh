@@ -54,7 +54,9 @@ if [[ "$abis" == *arm64-v8a* || "$abis" == *armeabi-v7a* ]]; then
 fi
 if [[ "$abis" == x86* ]]; then
     check_tv_apk native tv-universal.apk
-    for pair in 1280x720:213 3840x2160:640; do
+    check_tv_method native renderUhdHome || failed=1
+    adb exec-out run-as "$app" cat cache/tv-uhd.png > tv-proof/3840x2160-render.png || failed=1
+    for pair in 1280x720:213; do
         size=${pair%:*}
         adb shell wm density "${pair#*:}"
         adb shell wm size "$size"

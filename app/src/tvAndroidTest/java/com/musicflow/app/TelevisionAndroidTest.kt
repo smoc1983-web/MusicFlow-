@@ -1,5 +1,9 @@
 package com.musicflow.app
 
+import androidx.compose.foundation.layout.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.focus.FocusRequester
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.*
 import androidx.compose.material3.MaterialTheme
@@ -173,14 +177,18 @@ class TelevisionAndroidTest {
             device.pressDPadCenter()
             ui.waitForIdle()
             ui.onNodeWithTag("section-" + page.name).assertIsDisplayed()
-            assertFalse(ui.runOnUiThread { imeVisible() })
+            assertFalse("Unexpected IME in " + page.name, ui.runOnUiThread { imeVisible() })
             if (page == TvPage.Search) {
-                ui.onNode(hasSetTextAction()).assertIsFocused()
+                ui.onNodeWithTag("tv-search-trigger").assertIsFocused()
+                ui.onNode(hasSetTextAction()).assertDoesNotExist()
                 device.pressDPadCenter()
+                ui.waitForIdle()
                 await { imeVisible() }
+                ui.onNode(hasSetTextAction()).assertIsFocused()
                 capture("keyboard")
                 device.pressBack()
                 await { !imeVisible() }
+                ui.waitUntil(5000) { ui.onAllNodesWithTag("tv-search-trigger").fetchSemanticsNodes().isNotEmpty() }
                 ui.onNodeWithTag("section-Search").assertIsDisplayed()
             }
             device.waitForIdle(500)
@@ -307,6 +315,7 @@ class TelevisionAndroidTest {
                 await { !controller.isPlaying && controller.mediaItemCount == 0 }
                 if (backup) {
                     textAppears("● В эфире")
+                    await { session.status.isBlank() }
                     capture("live")
                     device.pressBack()
                 } else {
@@ -391,6 +400,54 @@ class TelevisionAndroidTest {
         } finally {
             ui.runOnUiThread { controller.stop(); controller.clearMediaItems(); MediaController.releaseFuture(future) }
             file.delete()
+        }
+    }
+
+    // The API 34 TV emulator caps its compositor at 1080p. Render a second,
+    // attached Compose tree at actual 3840x2160 pixels, not a rescaled PNG.
+    @Test fun renderUhdHome() {
+        val width = 3840
+        val height = 2160
+        val host = ui.runOnIdle {
+            val view = androidx.compose.ui.platform.ComposeView(ui.activity)
+            view.setContent {
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalDensity provides
+                    androidx.compose.ui.unit.Density(4f)) {
+                    MaterialTheme {
+                        Box(Modifier.fillMaxSize()) {
+                            TvBackdrop(true)
+                            Row(Modifier.fillMaxSize()) {
+                                TvRail(TvPage.Home, remember { FocusRequester() }) {}
+                                Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {
+                                    TvClock()
+                                    Box(Modifier.weight(1f)) {
+                                        TvHome(remember { FocusRequester() }, null) {}
+                                    }
+                                    androidx.compose.material3.Text("Стрелки   Навигация        ОК   Выбор", color=cream)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            ui.activity.addContentView(view,android.view.ViewGroup.LayoutParams(width,height))
+            view
+        }
+        ui.waitForIdle()
+        ui.runOnIdle {
+            val exact = android.view.View.MeasureSpec.EXACTLY
+            host.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,exact),
+                android.view.View.MeasureSpec.makeMeasureSpec(height,exact))
+            host.layout(0,0,width,height)
+            assertEquals(width,host.width)
+            assertEquals(height,host.height)
+            val frame = android.graphics.Bitmap.createBitmap(width,height,android.graphics.Bitmap.Config.ARGB_8888)
+            host.draw(android.graphics.Canvas(frame))
+            File(app.cacheDir,"tv-uhd.png").outputStream().use {
+                assertTrue(frame.compress(android.graphics.Bitmap.CompressFormat.PNG,100,it))
+            }
+            frame.recycle()
+            (host.parent as android.view.ViewGroup).removeView(host)
         }
     }
 }
