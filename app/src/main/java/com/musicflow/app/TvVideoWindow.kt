@@ -116,10 +116,7 @@ internal fun TvVideoWindow(
             onDispose { window?.let(::showCinemaSystemBars) }
         }
         val controls = visible || fixed
-        LaunchedEffect(controls, panel, player, failure, decision) {
-            withFrameNanos { }
-            if (controls) first.requestFocus() else hidden.requestFocus()
-        }
+        TvWindowFocus(if (controls) first else hidden, Triple(panel, failure, decision))
         LaunchedEffect(interaction, player, fixed, visible) {
             if (!fixed && visible) {
                 delay(5000L)

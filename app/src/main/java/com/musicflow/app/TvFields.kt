@@ -54,3 +54,25 @@ internal fun CatalogField(
         leadingIcon = leadingIcon, trailingIcon = trailingIcon, keyboardActions = keyboardActions,
         keyboardOptions = if (tv) keyboardOptions.copy(showKeyboardOnFocus = editing) else keyboardOptions)
 }
+
+/** Dialog windows can receive focus several frames after their content was
+ * composed. Focus the real button after attachment, including on return from
+ * a nested window, rather than assuming a single Compose frame is enough. */
+@Composable
+internal fun TvWindowFocus(target: androidx.compose.ui.focus.FocusRequester, key: Any?) {
+    val view = androidx.compose.ui.platform.LocalView.current
+    DisposableEffect(view, target, key) {
+        val focus = Runnable {
+            if (view.isAttachedToWindow && view.hasWindowFocus()) target.requestFocus()
+        }
+        val listener = android.view.ViewTreeObserver.OnWindowFocusChangeListener { active ->
+            if (active) view.post(focus)
+        }
+        view.viewTreeObserver.addOnWindowFocusChangeListener(listener)
+        view.post(focus)
+        onDispose {
+            view.removeCallbacks(focus)
+            if (view.viewTreeObserver.isAlive) view.viewTreeObserver.removeOnWindowFocusChangeListener(listener)
+        }
+    }
+}

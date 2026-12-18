@@ -127,6 +127,7 @@ class TelevisionAndroidTest {
             device.pressDPadCenter()
             frames()
             capture("player")
+            frames()
             ui.onNodeWithContentDescription("Пауза").assertIsFocused()
             device.pressDPadCenter()
             await { !controller.playWhenReady }

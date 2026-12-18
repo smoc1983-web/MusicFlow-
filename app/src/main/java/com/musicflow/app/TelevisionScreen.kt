@@ -109,7 +109,7 @@ internal fun TelevisionScreen(
                         { playerOpen = false }, { queueOpen = true })
                     else TvAudioQueue(player, audioFocus) { queueOpen = false }
                 }
-                LaunchedEffect(queueOpen) { withFrameNanos { }; audioFocus.requestFocus() }
+                TvWindowFocus(audioFocus, queueOpen)
             }
         }
         key(page) {
