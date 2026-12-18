@@ -22,6 +22,7 @@ internal fun Modifier.tvHighlight(): Modifier = composed {
         .then(if (focus) Modifier.border(3.dp, honey, corners) else Modifier)
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
@@ -35,6 +36,8 @@ internal fun CatalogField(
     val tv = LocalContext.current.isMusicFlowTv
     val keyboard = LocalSoftwareKeyboardController.current
     var editing by remember { mutableStateOf(false) }
+    val imeOpen = WindowInsets.isImeVisible
+    LaunchedEffect(imeOpen) { if (!imeOpen) editing = false }
     val field = if (!tv) modifier else modifier.tvHighlight().onFocusChanged {
         if (!it.isFocused) editing = false
     }.onPreviewKeyEvent {

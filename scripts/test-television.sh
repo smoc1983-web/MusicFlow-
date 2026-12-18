@@ -39,7 +39,7 @@ check_tv_apk() {
             check_tv_method "$variant" "$method" || failed=1
         done
     fi
-    for shot in home chart player compatibility torrent keyboard movie resume live failure; do
+    for shot in home chart player compatibility torrent navigation-error keyboard movie resume live failure; do
         if adb shell run-as "$app" test -s "cache/tv-$shot.png"; then
             adb exec-out run-as "$app" cat "cache/tv-$shot.png" > "tv-proof/$variant-$shot.png"
         fi
@@ -58,9 +58,11 @@ if [[ "$abis" == x86* ]]; then
         size=${pair%:*}
         adb shell wm density "${pair#*:}"
         adb shell wm size "$size"
+        adb shell wm size
+        adb shell wm density
         sleep 3
         check_tv_method "$size" launcherAtTvResolution || failed=1
-        adb exec-out run-as "$app" cat "cache/tv-resolution-${size%x*}.png" > "tv-proof/$size.png" || failed=1
+        adb exec-out run-as "$app" cat "cache/tv-resolution.png" > "tv-proof/$size.png" || failed=1
         adb shell wm size reset
         adb shell wm density reset
     done

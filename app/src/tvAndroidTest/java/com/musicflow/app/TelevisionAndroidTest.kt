@@ -164,6 +164,7 @@ class TelevisionAndroidTest {
 
     @Test fun remoteSectionsAndSearch() {
         TorrentPreferences.setSkipVpnWarning(app,true)
+        TorrentPreferences.setConsent(app,true)
         fun imeVisible() = ViewCompat.getRootWindowInsets(ui.activity.window.decorView)
             ?.isVisible(WindowInsetsCompat.Type.ime()) == true
         for (page in listOf(TvPage.Search, TvPage.Music, TvPage.Radio, TvPage.Cinema,
@@ -182,8 +183,15 @@ class TelevisionAndroidTest {
                 await { !imeVisible() }
                 ui.onNodeWithTag("section-Search").assertIsDisplayed()
             }
+            device.waitForIdle(500)
             device.pressBack()
-            ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
+            try {
+                ui.waitUntil(4000) { ui.onAllNodesWithTag("section-Home").fetchSemanticsNodes().isNotEmpty() }
+                ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
+            } catch (failure: Throwable) {
+                capture("navigation-error")
+                throw AssertionError("Back from " + page.name, failure)
+            }
         }
     }
 
@@ -265,6 +273,22 @@ class TelevisionAndroidTest {
         val server = MockWebServer()
         server.start(java.net.InetAddress.getByName("127.0.0.1"),0)
         try {
+            val bad = TvChannel("1","Север","Тест",null,server.url("/missing.mp4").toString(),"north")
+            val good = bad.copy(id = "2",streamUrl = Uri.fromFile(file).toString())
+            val other = good.copy(id = "3", title = "Юг", epgId = "south")
+            val shown = mutableStateOf<TvLiveSession?>(null)
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    MaterialTheme {
+                        val live = shown.value
+                        if (live == null) TvControl("Каталог") {}
+                        else key(live) {
+                            CinemaNativeInlinePlayer(title=bad.title,sourceKey="tv:test",
+                                streamUrl=bad.streamUrl,tvLive=live,onClose=live.close)
+                        }
+                    }
+                }
+            }
             for (id in listOf("local:track","radio:station")) {
                 ui.runOnUiThread {
                     controller.setMediaItem(MediaItem.Builder().setMediaId(id).setUri(Uri.fromFile(file)).build())
@@ -273,25 +297,14 @@ class TelevisionAndroidTest {
                 }
                 await { controller.isPlaying && controller.currentMediaItem?.mediaId == id }
             }
-            val bad = TvChannel("1","Север","Тест",null,server.url("/missing.mp4").toString(),"north")
-            val good = bad.copy(id = "2",streamUrl = Uri.fromFile(file).toString())
-            val other = good.copy(id = "3", title = "Юг", epgId = "south")
-            val open = mutableStateOf(true)
             for (backup in listOf(true,false)) {
                 if (backup) server.enqueue(MockResponse().setResponseCode(503))
                 server.enqueue(MockResponse().setResponseCode(404))
                 val channels = if (backup) listOf(bad,other,good) else listOf(bad,other)
-                val session = TvLiveSession(bad,channels,{}, { open.value=false }) { emptyList() }
-                ui.runOnUiThread {
-                    open.value = true
-                    ui.activity.setContent {
-                        MaterialTheme {
-                            if (open.value) CinemaNativeInlinePlayer(title=bad.title,sourceKey="tv:test",
-                                streamUrl=bad.streamUrl,tvLive=session,onClose=session.close)
-                        }
-                    }
-                }
-                await { !controller.playWhenReady && controller.mediaItemCount == 0 }
+                val session = TvLiveSession(bad,channels,{}, { shown.value=null }) { emptyList() }
+                ui.runOnUiThread { shown.value = session }
+                textAppears("Север")
+                await { !controller.isPlaying && controller.mediaItemCount == 0 }
                 if (backup) {
                     textAppears("● В эфире")
                     capture("live")
@@ -302,7 +315,7 @@ class TelevisionAndroidTest {
                     focusText("Сменить источник")
                     device.pressDPadCenter()
                 }
-                await { !open.value }
+                await { shown.value == null }
                 ui.waitForIdle()
             }
             assertEquals(3,server.requestCount)
@@ -317,7 +330,7 @@ class TelevisionAndroidTest {
         ui.onNodeWithText("Открыть чарт").assertIsDisplayed().assertIsFocused()
         device.pressDPadRight()
         ui.onNodeWithText("Жанры").assertIsDisplayed().assertIsFocused()
-        capture("resolution-" + device.displayWidth)
+        capture("resolution")
     }
 
     @Test fun musicMovieTorrentAndRadio() {
