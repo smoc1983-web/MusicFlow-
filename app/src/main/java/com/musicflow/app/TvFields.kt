@@ -1,6 +1,7 @@
 package com.musicflow.app
 
-import androidx.activity.compose.BackHandler
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -30,7 +31,6 @@ internal fun Modifier.tvHighlight(): Modifier = composed {
         .then(if (focus) Modifier.border(3.dp, honey, corners) else Modifier)
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun CatalogField(
     value: String, onValueChange: (String) -> Unit, modifier: Modifier = Modifier,
@@ -72,23 +72,34 @@ internal fun CatalogField(
         return
     }
     val field = if (!tv) modifier else {
-        val imeOpen = WindowInsets.isImeVisible
-        var opened by remember { mutableStateOf(false) }
+        val view = androidx.compose.ui.platform.LocalView.current
         var focused by remember { mutableStateOf(false) }
-        fun finish() {
-            keyboard?.hide()
-            restore = true
-            editing = false
-        }
         LaunchedEffect(Unit) {
             target.requestFocus()
             withFrameNanos { }
             keyboard?.show()
         }
-        LaunchedEffect(imeOpen) {
-            if (imeOpen) opened = true else if (opened) finish()
+        // Leanback can consume Back in the IME without dispatching a Compose
+        // inset change to the fullscreen activity. Observe the actual Android
+        // window only while editing. Never consume a second Back in the field.
+        DisposableEffect(view) {
+            val monitor = object : Runnable {
+                var opened = false
+                override fun run() {
+                    val insets = ViewCompat.getRootWindowInsets(view)
+                    if (insets != null && insets.isVisible(WindowInsetsCompat.Type.ime())) {
+                        opened = true
+                    } else if (insets != null && opened) {
+                        restore = true
+                        editing = false
+                        return
+                    }
+                    view.postDelayed(this, 100L)
+                }
+            }
+            view.post(monitor)
+            onDispose { view.removeCallbacks(monitor) }
         }
-        BackHandler { finish() }
         modifier.focusRequester(target).tvHighlight().onFocusChanged {
             if (focused && !it.isFocused) {
                 keyboard?.hide()

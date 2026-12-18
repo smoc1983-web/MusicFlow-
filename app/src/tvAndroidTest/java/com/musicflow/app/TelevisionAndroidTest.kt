@@ -315,7 +315,7 @@ class TelevisionAndroidTest {
                 await { !controller.isPlaying && controller.mediaItemCount == 0 }
                 if (backup) {
                     textAppears("● В эфире")
-                    await { session.status.isBlank() }
+                    ui.waitUntil(5000) { ui.runOnUiThread { session.status.isBlank() } }
                     capture("live")
                     device.pressBack()
                 } else {

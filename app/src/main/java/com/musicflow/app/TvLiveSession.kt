@@ -119,11 +119,25 @@ internal class TvLiveSession(
     }
 
     suspend fun watch(player: Player) = coroutineScope {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (isPlaying) status = ""
+            }
+        }
+        player.addListener(listener)
+        try {
+            monitor(player, this)
+        } finally {
+            player.removeListener(listener)
+        }
+    }
+
+    private suspend fun monitor(player: Player, scope: CoroutineScope) {
         var lastPosition = player.currentPosition
         var state = player.playbackState
         var changed = SystemClock.elapsedRealtime()
         var healthySince = 0L
-        while (isActive) {
+        while (scope.isActive) {
             delay(500)
             val now = SystemClock.elapsedRealtime()
             val position = player.currentPosition
@@ -141,15 +155,15 @@ internal class TvLiveSession(
                     AppDiagnostics.warning("TV", "Live " + error.errorCodeName + " HTTP " + (http ?: "-"))
                     val temporary = TvStreamRetryPolicy.retryError(error.errorCode, http) ||
                         error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
-                    recover(player, this, temporary, when (http) {
+                    recover(player, scope, temporary, when (http) {
                         401,403 -> "Источник ограничил доступ"
                         404,410 -> "Ссылка на эфир устарела"
                         else -> if (temporary) "Нет связи с источником" else "Источник недоступен или формат не поддерживается"
                     })
                 }
-                state == Player.STATE_ENDED -> recover(player, this, true, "Эфир завершён")
+                state == Player.STATE_ENDED -> recover(player, scope, true, "Эфир завершён")
                 state == Player.STATE_BUFFERING && now - changed > TvStreamRetryPolicy.BUFFERING_TIMEOUT_MS ->
-                    recover(player, this, true, "Не удалось заполнить буфер")
+                    recover(player, scope, true, "Не удалось заполнить буфер")
                 player.isPlaying && position != lastPosition -> {
                     status = ""
                     changed = now
@@ -157,7 +171,7 @@ internal class TvLiveSession(
                     if (now - healthySince >= 120_000L) { reset(); healthySince = now }
                 }
                 state == Player.STATE_READY && now - changed > TvStreamRetryPolicy.STALL_TIMEOUT_MS ->
-                    recover(player, this, true, "Эфир прервался")
+                    recover(player, scope, true, "Эфир прервался")
             }
             lastPosition = position
         }

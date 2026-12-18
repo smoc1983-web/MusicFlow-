@@ -149,7 +149,7 @@ internal fun TvVideoWindow(
         }, contentAlignment = Alignment.Center) {
             TvPicture(player, scale, size, playing && failure == null, windowed)
             if (!controls) Box(Modifier.fillMaxSize().focusRequester(hidden).focusable())
-            if (!fixed && (waiting || !live?.status.isNullOrEmpty())) {
+            if (!fixed && !player.isPlaying && (waiting || !live?.status.isNullOrEmpty())) {
                 Text(live?.status?.takeIf { it.isNotBlank() } ?: "Буферизация…",
                     Modifier.background(night.copy(.88f), corners).padding(18.dp), color = cream, fontSize = 21.sp)
             }
