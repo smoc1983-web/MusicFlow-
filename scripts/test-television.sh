@@ -35,7 +35,7 @@ check_tv_apk() {
         check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
     fi
     if [[ "$variant" == native ]]; then
-        for method in missingAudioReachesClipOnceAndSkipsSafely measureMusicStartupOnThrottledConnection tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
+        for method in missingAudioReachesClipOnceAndSkipsSafely measureMusicStartupOnThrottledConnection tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes galleryRendersAllThemesAndFocusDoesNotApply musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
             check_tv_method "$variant" "$method" || failed=1
         done
     fi
@@ -55,6 +55,11 @@ fi
 if [[ "$abis" == x86* ]]; then
     check_tv_apk native tv-universal.apk
     adb exec-out run-as "$app" cat cache/tv-timing.txt | tee tv-proof/startup.txt
+    mkdir -p tv-gallery
+    for theme in obsidian arctic pearl emerald solar winter; do
+        adb exec-out run-as "$app" cat "cache/tv-gallery-$theme.png" > "tv-gallery/$theme.png" || failed=1
+        test -s "tv-gallery/$theme.png" || failed=1
+    done
     check_tv_method native renderUhdHome || failed=1
     adb exec-out run-as "$app" cat cache/tv-uhd.png > tv-proof/3840x2160-render.png || failed=1
     for pair in 1280x720:213; do

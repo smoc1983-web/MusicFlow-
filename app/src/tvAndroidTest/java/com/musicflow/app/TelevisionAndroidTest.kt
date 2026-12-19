@@ -66,6 +66,40 @@ class TelevisionAndroidTest {
         textAppears("Проверить обновления")
     }
 
+    private fun waitForPicture(tag: String) {
+        ui.waitUntil(10000) { ui.onAllNodesWithTag(tag).fetchSemanticsNodes().isNotEmpty() }
+        ui.onNodeWithTag(tag).assertIsDisplayed()
+    }
+
+    @Test fun galleryRendersAllThemesAndFocusDoesNotApply() {
+        val prefs = app.getSharedPreferences("musicflow",0)
+        val old = MusicFlowStyle.fromSaved(prefs.getString("ui_theme",null))
+        fun rail(page: TvPage) {
+            ui.onNodeWithTag("rail-" + page.name).performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            ui.waitForIdle()
+            ui.onNodeWithTag("section-" + page.name).assertIsDisplayed()
+        }
+        assertEquals(6,MusicFlowStyle.entries.map { it.scene }.toSet().size)
+        for (style in MusicFlowStyle.entries + old) {
+            rail(TvPage.Settings)
+            focusText("Оформление")
+            device.pressDPadCenter()
+            ui.waitForIdle()
+            val before = prefs.getString("ui_theme",null)
+            focusText(style.title)
+            waitForPicture("tv-preview-" + style.scene)
+            assertEquals(before,prefs.getString("ui_theme",null))
+            device.pressDPadCenter()
+            await { prefs.getString("ui_theme",null) == style.name }
+            waitForPicture("tv-scene-" + style.scene)
+            rail(TvPage.Home)
+            waitForPicture("tv-scene-" + style.scene)
+            ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
+            capture("gallery-" + style.scene)
+        }
+    }
+
     @Test fun missingAudioReachesClipOnceAndSkipsSafely() {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
         val audio = java.util.concurrent.atomic.AtomicInteger()
@@ -666,6 +700,7 @@ class TelevisionAndroidTest {
     @Test fun renderUhdHome() {
         val width = 3840
         val height = 2160
+        val loaded = java.util.concurrent.atomic.AtomicBoolean()
         val host = ui.runOnIdle {
             val view = androidx.compose.ui.platform.ComposeView(ui.activity)
             view.setContent {
@@ -673,7 +708,10 @@ class TelevisionAndroidTest {
                     androidx.compose.ui.unit.Density(4f)) {
                     MaterialTheme {
                         Box(Modifier.fillMaxSize()) {
-                            TvBackdrop(true)
+                            val style = MusicFlowStyle.OBSIDIAN_GLASS
+                            val landscape = rememberTvScene(style)
+                            SideEffect { loaded.set(landscape != null) }
+                            TvBackdrop(true,style,landscape)
                             Row(Modifier.fillMaxSize()) {
                                 TvRail(TvPage.Home, remember { FocusRequester() }) {}
                                 Column(Modifier.weight(1f).fillMaxHeight().padding(24.dp)) {
@@ -691,7 +729,7 @@ class TelevisionAndroidTest {
             ui.activity.addContentView(view,android.view.ViewGroup.LayoutParams(width,height))
             view
         }
-        ui.waitForIdle()
+        ui.waitUntil(10000) { loaded.get() }
         ui.runOnIdle {
             val exact = android.view.View.MeasureSpec.EXACTLY
             host.measure(android.view.View.MeasureSpec.makeMeasureSpec(width,exact),
