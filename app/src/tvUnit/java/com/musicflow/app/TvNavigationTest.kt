@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TvNavigationTest {
+    @Test fun expiredStreamMustBeReplacedBeforePlayback() {
+        assertTrue(tvLinkExpired("https://example.org/h.m3u8?expire=9200",10000))
+        assertTrue(tvLinkExpired("https://example.org/h.m3u8?e=10000",10000))
+        assertFalse(tvLinkExpired("https://example.org/h.m3u8?expire=12000",10000))
+        assertFalse(tvLinkExpired("https://example.org/live",10000))
+        assertEquals("https://smotrim.ru/channel/3",tvBroadcasterPage("Россия 24",true))
+        assertNull(tvBroadcasterPage("Россия 24",false))
+        assertNull(tvBroadcasterPage("Россия 1",true))
+    }
+    @Test fun noRetryLoopOrAccessRetry() {
+        for (code in listOf(null,408,500,502,503,504)) {
+            assertTrue(tvRetryImage(code,0))
+            assertFalse(tvRetryImage(code,1))
+        }
+        for (code in listOf(401,403,404,410,429)) assertFalse(tvRetryImage(code,0))
+    }
+
+    @Test fun pictureDiagnosticsNeverExposeLinksOrSecrets() {
+        val secret = "https://example.org/song?token=secret"
+        assertEquals("DNS",tvImageProblem(java.net.UnknownHostException(secret),null))
+        assertEquals("TLS",tvImageProblem(java.io.IOException(javax.net.ssl.SSLException(secret)),null))
+        assertEquals("HTTP 403",tvImageProblem(IllegalArgumentException(secret),403))
+        assertFalse(tvImageProblem(IllegalStateException(secret),null).contains("secret"))
+    }
+
     @Test fun normalizesProtocolRelativeImagesWithoutAcceptingPrivateUris() {
         assertEquals("https://cdn.example.org/p.jpg", tvImageAddress("  //cdn.example.org/p.jpg "))
         assertEquals("https://cdn.example.org/a.svg", tvImageAddress("https://cdn.example.org/a.svg"))

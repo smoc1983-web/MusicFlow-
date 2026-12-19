@@ -67,6 +67,8 @@ class TelevisionAndroidTest {
 
     @Test fun tvArtworkAndRetry() {
         val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val musicAttempts = java.util.concurrent.atomic.AtomicInteger()
+        val missing = java.util.concurrent.atomic.AtomicInteger()
         val picture = java.io.ByteArrayOutputStream().also { out ->
             android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888).apply {
                 eraseColor(android.graphics.Color.CYAN)
@@ -77,25 +79,32 @@ class TelevisionAndroidTest {
         val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
             val path = request.url.encodedPath
-            val error = path == "/film" && attempts.incrementAndGet() == 1
-            val bytes = if (path == "/tv.svg")
+            val error = when {
+                path == "/film" && attempts.incrementAndGet() == 1 -> 503
+                path == "/gone" -> { missing.incrementAndGet(); 404 }
+                else -> 200
+            }
+            val bytes = if (path == "/music" && musicAttempts.incrementAndGet() == 1)
+                "not a picture".toByteArray()
+            else if (path == "/tv.svg")
                 """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="31" fill="#ffcc22"/></svg>""".toByteArray()
                 else picture
             val mime = if (path == "/tv.svg") "image/svg+xml" else "image/png"
             okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
-                .code(if (error) 503 else 200).message("fixture").body(bytes.toResponseBody(mime.toMediaType())).build()
+                .code(error).message("fixture").body(bytes.toResponseBody(mime.toMediaType())).build()
         }.build()
-        val loader = coil.ImageLoader.Builder(app).okHttpClient(client).diskCache(null)
-            .components { add(coil.decode.SvgDecoder.Factory()) }.build()
+        val loader = tvImageLoader(app,client)
         val source = "https://cdn.example.org"
+        val revision = System.nanoTime()
         val first = mutableStateOf(true)
         ui.runOnIdle {
             ui.activity.setContent {
                 CompositionLocalProvider(LocalTvImages provides loader) {
                     Row {
-                        if (first.value) TvCover("song","Artist","Title","$source/music",80.dp)
+                        if (first.value) TvCover("song","Artist","Title","$source/music?v=$revision",80.dp)
                         else TvCover("local:other","","Other",null,80.dp)
-                        CinemaPoster("$source/film",Modifier.size(80.dp))
+                        CinemaPoster("$source/film?v=$revision",Modifier.size(80.dp))
+                        CinemaPoster("$source/gone?v=$revision",Modifier.size(80.dp),"$source/alternative")
                         RadioStationArtwork("Radio","$source/radio",Modifier.size(80.dp))
                         TvLogo(TvChannel("1","TV","Test","$source/tv.svg",""),80.dp)
                         TorrentCover(null,picture,Modifier.size(80.dp))
@@ -103,10 +112,14 @@ class TelevisionAndroidTest {
                 }
             }
         }
-        ui.waitUntil(15000) { ui.onAllNodesWithTag("tv-art-ready").fetchSemanticsNodes().size == 3 }
+        ui.waitUntil(15000) { ui.onAllNodesWithTag("tv-art-ready").fetchSemanticsNodes().size == 4 &&
+            ui.onAllNodesWithTag("tv-cover-ready").fetchSemanticsNodes().size == 1 }
         ui.onNodeWithTag("tv-cover-ready").assertIsDisplayed()
         ui.onNodeWithContentDescription("Обложка торрента").assertIsDisplayed()
         assertEquals(2,attempts.get())
+        assertEquals(2,musicAttempts.get())
+        assertEquals(1,missing.get())
+        assertTrue((TvImageHealth.totals.value[TvArt.Movies]?.shown ?: 0) >= 2)
         capture("artwork")
         ui.runOnIdle { first.value = false }
         ui.onNodeWithTag("tv-cover-ready").assertDoesNotExist()
@@ -350,6 +363,83 @@ class TelevisionAndroidTest {
         device.pressBack()
         await { !open.value }
         file.delete()
+    }
+
+    @Test fun cinemaKeepsResultsOnDeniedRefresh() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val shelf = CinemaRutubeShelf("Главная","Фильмы","https://rutube.ru/api/tags/video/1/")
+        val film = CinemaTitle("c".repeat(32),"starter-rutube","Северная зима",CinemaKind.MOVIE,
+            null,"",null,"Фильмы",null, emptyList(),"Каталог")
+        val directory = TvCinemaDirectory(feed = {
+            if (calls.incrementAndGet() == 2) throw CinemaHttpStatus(403)
+            listOf(shelf)
+        }, page = { _,_ -> CinemaRutubePage(listOf(film),null) })
+        val cache = File(app.cacheDir,"tv-cinema-home.json")
+        cache.delete()
+        try {
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    MaterialTheme { CinemaLabScreen(Modifier.fillMaxSize(),tvDirectory = directory) }
+                }
+            }
+            textAppears(film.title)
+            ui.waitUntil(10000) { cache.length() > 0 }
+            ui.onNodeWithContentDescription("Обновить каталог").performClick()
+            fun denied() = ui.onAllNodesWithText("403",substring = true).fetchSemanticsNodes().isNotEmpty()
+            ui.waitUntil(10000) { denied() }
+            ui.onAllNodesWithText(film.title).onFirst().assertExists()
+            ui.onNodeWithText("В этой подборке пока нет доступных видео.").assertDoesNotExist()
+            focusText("Повторить")
+            capture("cached")
+            device.pressDPadCenter()
+            ui.waitUntil(10000) { calls.get() == 3 && !denied() }
+            ui.onAllNodesWithText(film.title).onFirst().assertExists()
+        } finally { cache.delete() }
+    }
+
+    @Test fun expiredLiveIsRenewedBeforePlaybackAndOnRetry() {
+        val server = MockWebServer()
+        server.start(java.net.InetAddress.getByName("127.0.0.1"),0)
+        val file = videoFile()
+        val open = mutableStateOf<TvLiveSession?>(null)
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        try {
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    val live = open.value
+                    if (live != null) key(live) {
+                        CinemaNativeInlinePlayer(title=live.channel.title,sourceKey="tv:expired",
+                            streamUrl=live.channel.streamUrl,tvLive=live,onClose=live.close)
+                    }
+                }
+            }
+            server.enqueue(MockResponse().setResponseCode(410))
+            for (knownExpired in listOf(true,false)) {
+                val path = if (knownExpired) "/expired.mp4?expire=1" else "/gone.mp4"
+                val original = TvChannel("1","Россия 24","Тест",null,server.url(path).toString())
+                val replacement = original.copy(streamUrl = Uri.fromFile(file).toString())
+                val session = TvLiveSession(original,listOf(original),{}, { open.value = null },builtIn = true) {
+                    if (calls.incrementAndGet() == 1) emptyList() else listOf(replacement)
+                }
+                ui.runOnIdle { open.value = session }
+                if (knownExpired) {
+                    textAppears("Открыть в Смотрим")
+                    assertEquals(0,server.requestCount)
+                    capture("expired")
+                    focusText("Повторить")
+                    device.pressDPadCenter()
+                }
+                textAppears("● В эфире")
+                device.pressBack()
+                await { open.value == null }
+                ui.waitForIdle()
+            }
+            assertEquals(1,server.requestCount)
+            assertEquals(3,calls.get())
+        } finally {
+            server.shutdown()
+            file.delete()
+        }
     }
 
     @Test fun radioToLiveWithBackupAndFinalFailure() {
