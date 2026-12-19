@@ -1,0 +1,70 @@
+name: Publish verified 0.8.5 TV prerelease only
+on:
+  push:
+    branches: [delivery/tv-v0.8.5-verified]
+    paths: ['.github/workflows/publish-tv085-verified.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'smoc1983-web/MusicFlow-' && github.ref_name == 'delivery/tv-v0.8.5-verified'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: ddb994e926c451122d0bf2b7751f3a0cd1c77c91
+      SIGNED_SHA: 9871abcb20a669e150bca266806e472178aebb72efdbfc844990cc73ffc9b814
+      ORIGINAL: 3776d0907a438cdd10f639b3a1c767602c4efd10d1ab230267b9ab88ebfee694
+      APK: MusicFlow-TV_0.8.5.apk
+      TAG: v0.8.5-tv
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the successful TV run and its exact APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          ! git show-ref --verify --quiet "refs/tags/$TAG" || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50484607712" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/android-tv-v0.8.5"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17309320232" | jq -e '.name == "MusicFlow-apk" and .workflow_run.id == 50484607712 and .expired == false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17309320232/zip" > build.zip
+          unzip -p build.zip app-debug.apk > compact.apk
+          echo "$ORIGINAL  compact.apk" | sha256sum -c -
+          base64 -d .github/release-assets/tv085/signed-delta.b64 > delta.zst
+          zstd -qd --long=28 --patch-from=compact.apk delta.zst -o "$APK"
+          echo "$SIGNED_SHA  $APK" | sha256sum -c -
+      - name: Require permanent TV signature and ARM Leanback package
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$tools/apksigner"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$APK" | tee cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a08d130ce58140602906c31eea316f517bfe7c28399b0ba6db874b763ac55b50' cert.txt
+          grep -Fx 'Number of signers: 1' cert.txt
+          grep -F 'v2 scheme (APK Signature Scheme v2): true' cert.txt
+          grep -F 'v3 scheme (APK Signature Scheme v3): true' cert.txt
+          "$tools/aapt" dump badging "$APK" > package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='805' versionName='0.8.5-tv'" package.txt
+          grep -F "native-code: 'arm64-v8a' 'armeabi-v7a'" package.txt
+          grep -F 'leanback-launchable-activity:' package.txt
+          "$tools/zipalign" -c -P 16 4 "$APK"
+      - name: Publish only a new TV prerelease and verify asset and update feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          official=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title 'MusicFlow TV 0.8.5 · тестовая версия' --notes-file .github/release-assets/tv085/notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg digest "sha256:$SIGNED_SHA" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" '.prerelease and (.draft == false) and (.assets | length == 1) and .assets[0].digest == $digest and .assets[0].browser_download_url == $url'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$official"
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          echo "$SIGNED_SHA  public.apk" | sha256sum -c -
