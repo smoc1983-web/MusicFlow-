@@ -71,7 +71,6 @@ internal fun TvModernHub(
     onPlay: (TvChannel) -> Unit,
     onSource: (String) -> Unit,
     onAddPlaylist: () -> Unit,
-    onAddPlugin: () -> Unit,
     onImportFile: () -> Unit,
     onRemoveSource: () -> Unit,
     onRefresh: () -> Unit,
@@ -82,7 +81,7 @@ internal fun TvModernHub(
     val palette = LocalMusicFlowPalette.current
     val liveSearch = rememberLiveSearch(SearchSection.TV)
     var query by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("Все") }
+    var genre by remember(sourceId) { mutableStateOf("Все") }
     var favorites by remember { mutableStateOf(TvHubLibrary.getKeys(context, "favorites")) }
     var later by remember { mutableStateOf(TvHubLibrary.getKeys(context, "later")) }
     var recently by remember { mutableStateOf(TvHubLibrary.recent(context)) }
@@ -109,8 +108,14 @@ internal fun TvModernHub(
     }
     val current = selected?.takeIf { active -> channels.any { it.id == active.id } }
     val hero = current ?: channels.firstOrNull()
+    val customGroups = remember(channels, sourceId) {
+        if (sourceId == "ruvideohub") emptyList() else
+            channels.map { it.group }.distinct().filterNot { it == "Все" }.sorted()
+    }
+    val filterGenres = if (customGroups.isEmpty())
+        listOf("Все", "Новости", "Спорт", "Музыка", "Детям") else listOf("Все") + customGroups
     val filtered = channels.filter {
-        TvHubLibrary.channelMatchesGenre(it, genre) &&
+        (if (genre in customGroups) it.group == genre else TvHubLibrary.channelMatchesGenre(it, genre)) &&
             (query.isBlank() || it.title.contains(query.trim(), true) ||
                 it.group.contains(query.trim(), true))
     }
@@ -153,9 +158,8 @@ internal fun TvModernHub(
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    OutlinedButton(onClick = onAddPlaylist) { Text("+ IPTV") }
-                    OutlinedButton(onClick = onAddPlugin) { Text("+ Плагин") }
-                    OutlinedButton(onClick = onImportFile) { Text("+ M3U-файл") }
+                    OutlinedButton(onClick = onAddPlaylist) { Text("Ссылка M3U") }
+                    OutlinedButton(onClick = onImportFile) { Text("Файл M3U") }
                     if (sourceId != "ruvideohub") {
                         OutlinedButton(onClick = onRemoveSource) { Text("Удалить источник") }
                     }
@@ -173,7 +177,7 @@ internal fun TvModernHub(
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Все", "Новости", "Спорт", "Музыка", "Детям").forEach { candidate ->
+                    filterGenres.forEach { candidate ->
                         FilterChip(selected = genre == candidate,
                             onClick = { genre = candidate },
                             label = { Text(candidate) })
