@@ -51,11 +51,12 @@ internal fun MobileThemePicker(current: MusicFlowStyle, apply: (MusicFlowStyle) 
     val shape = RoundedCornerShape(14.dp)
     AlertDialog(
         onDismissRequest = close,
+        containerColor = LocalMusicFlowPalette.current.background,
         title = { Text("Оформление") },
         text = {
             BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val height = minOf(maxWidth * 9f / 16f, maxHeight * .35f)
                 Column {
-                    val height = minOf(maxWidth * 9f / 16f, maxHeight * .35f)
                     Box(Modifier.fillMaxWidth().height(height).clip(shape)
                         .background(musicFlowPalette(preview).background)) {
                         rememberTvScene(preview, 2)?.let {
@@ -68,7 +69,7 @@ internal fun MobileThemePicker(current: MusicFlowStyle, apply: (MusicFlowStyle) 
                             val colors = musicFlowPalette(style)
                             val chosen = style == preview
                             Row(Modifier.fillMaxWidth().padding(top = 6.dp).clip(shape)
-                                .background(colors.surface)
+                                .background(colors.surface.copy(alpha = 1f))
                                 .then(if (chosen) Modifier.border(2.dp, colors.accent, shape) else Modifier)
                                 .testTag("choice-" + style.scene)
                                 .selectable(chosen, role = Role.RadioButton) { preview = style }

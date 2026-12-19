@@ -56,7 +56,11 @@ internal fun MusicFlowPrimaryNavigation(tab: Int, onSelect: (Int) -> Unit) {
                     indicatorColor = Color.Transparent,
                     unselectedIconColor = palette.foreground,
                     unselectedTextColor = palette.foreground
-                ) else NavigationBarItemDefaults.colors(),
+                ) else NavigationBarItemDefaults.colors(
+                    selectedIconColor = palette.background, selectedTextColor = palette.accent,
+                    indicatorColor = palette.accent, unselectedIconColor = palette.foreground,
+                    unselectedTextColor = palette.foreground
+                ),
                 alwaysShowLabel = true)
         }
     }

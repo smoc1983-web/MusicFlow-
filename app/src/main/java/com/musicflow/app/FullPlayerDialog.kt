@@ -196,7 +196,7 @@ internal fun FullPlayerDialog(
         scope.launch {
             try {
                 val track = resolvePlayableAlbumTrack(
-                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000, scope
+                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000, scope, PlaybackService.tvSongs
                 )
                 if (player.currentMediaItem?.mediaId != originalId) return@launch
                 if (track != null) {
@@ -256,7 +256,7 @@ internal fun FullPlayerDialog(
                         else "Это первая композиция альбома."
                     } else {
                         val track = resolvePlayableAlbumTrack(
-                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000, scope
+                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000, scope, PlaybackService.tvSongs
                         )
                         if (player.currentMediaItem?.mediaId != originalId) return@launch
                         if (track == null) albumMessage =

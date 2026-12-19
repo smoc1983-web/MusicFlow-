@@ -50,7 +50,7 @@ internal fun ChartClipArtwork(
     } else if (!immersive && vinylSide > 0.dp) {
         Box(Modifier.testTag("chart-clip-cover")) {
             if (artist != null && title != null) TvCover(player.currentMediaItem?.mediaId.orEmpty(),
-                artist, title, provided ?: artwork, vinylSide, angle)
+                artist, title, artwork ?: provided, vinylSide, angle)
             else VinylArtwork(artwork, angle, vinylSide, "Обложка композиции")
         }
     }

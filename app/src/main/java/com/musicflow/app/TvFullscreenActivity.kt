@@ -324,7 +324,7 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
                     if (player.isCurrentMediaItemSeekable) TextButton(onClick={
                         player.seekTo((player.currentPosition-10_000L).coerceAtLeast(0L))
                     },enabled=player.isCurrentMediaItemSeekable){Text("−10с")}
-                    FilledTonalButton(onClick={if(isPlaying)player.pause() else if (live?.error != null) live.repeat() else player.play()}){
+                    FilledTonalButton(onClick={if(isPlaying)player.pause() else if (live?.error != null) live.repeat() else if (live?.status.isNullOrEmpty()) player.play()}){
                         Text(if(isPlaying)"Пауза" else "Играть")
                     }
                     if (player.isCurrentMediaItemSeekable) TextButton(onClick={

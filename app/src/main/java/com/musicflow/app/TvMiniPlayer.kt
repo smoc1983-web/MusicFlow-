@@ -214,6 +214,7 @@ internal fun TvMiniPlayer(
                     IconButton(onClick = {
                         if (player.isPlaying) player.pause()
                         else {
+                            if (!live?.status.isNullOrEmpty()) return@IconButton
                             if (live != null && (live.error != null || player.playerError != null)) {
                                 live.repeat()
                                 return@IconButton

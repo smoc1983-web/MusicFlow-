@@ -19,7 +19,7 @@ internal class MobileLivePlayback(
     }
     private var handoff: TvHandoff? = null
     private var sessionScope: CoroutineScope? = null
-    private var live: TvLiveSession? = null
+    private var live by mutableStateOf<TvLiveSession?>(null)
     val error get() = live?.failure
     val status get() = live?.status.orEmpty()
 

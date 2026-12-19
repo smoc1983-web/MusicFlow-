@@ -214,6 +214,7 @@ internal fun CinemaNativeInlinePlayer(
     // A torrent becomes seekable only after its container has been parsed.
     // Do not overwrite the last position during startup, failure or retry.
     var readyOnce by remember(player) { mutableStateOf(false) }
+    var pictureSize by remember(player) { mutableStateOf(player.videoSize) }
     fun savePosition(value: Long) {
         if (tv || torrentVideo == null) {
             if (tvLive == null && resume == 0L && readyOnce && player.playerError == null &&
@@ -274,6 +275,7 @@ internal fun CinemaNativeInlinePlayer(
         preferences.registerOnSharedPreferenceChangeListener(eqListener)
         val listener = object : Player.Listener {
             override fun onTracksChanged(tracks: Tracks) { tracksVersion++ }
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) { pictureSize = videoSize }
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_ENDED) {
                     recordWatched()
@@ -876,7 +878,7 @@ internal fun CinemaNativeInlinePlayer(
             }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    val size = player.videoSize
+                    val size = pictureSize
                     val original = if (scale == TvScale.Original) tvOriginal(size.width, size.height,
                         size.pixelWidthHeightRatio, constraints.maxWidth, constraints.maxHeight) else null
                     val frame = if (original == null) Modifier.fillMaxSize()

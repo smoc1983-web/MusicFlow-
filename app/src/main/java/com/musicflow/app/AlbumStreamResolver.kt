@@ -5,17 +5,22 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import java.util.concurrent.TimeUnit
 
+private fun Track.isAlbumAudio() = stream.isNotBlank() &&
+    !stream.startsWith("chart:") && !stream.startsWith("rutubechart:")
+
 internal suspend fun resolvePlayableAlbumTrack(
     artist: String,
     title: String,
     knownTracks: List<Track>,
     durationSec: Long = 0,
-    owner: CoroutineScope? = null
+    owner: CoroutineScope? = null,
+    lookup: TvSongLookup? = null
 ): Track? {
     val known = knownTracks.filter {
-        !it.stream.startsWith("chart:") && recordingMatches(it, artist, title, durationSec)
+        it.isAlbumAudio() && recordingMatches(it, artist, title, durationSec)
     }
     if (known.isNotEmpty()) return combineMusicTracks(emptyList(), known).first()
+    if (lookup != null) return lookup.first(ChartPlaylistQueue.Lookup(artist,title,durationSec))
     if (owner == null) {
         return combineMusicTracks(emptyList(), findRecording(artist, title, durationSec)).firstOrNull()
     }
@@ -43,7 +48,7 @@ internal object AlbumAlternatives {
     fun matching(artist: String, title: String, duration: Long): List<Track> {
         val batch = last ?: return emptyList()
         if (System.nanoTime() - batch.created > TimeUnit.SECONDS.toNanos(60)) return emptyList()
-        return batch.tracks.filter { recordingMatches(it, artist, title, duration) }
+        return batch.tracks.filter { it.isAlbumAudio() && recordingMatches(it, artist, title, duration) }
     }
 }
 
@@ -54,7 +59,7 @@ internal fun albumQueue(
         val artist = song.artist.ifBlank { album.artist }
         val seconds = song.durationMs / 1000
         val known = if (index == selectedIndex) selected else available.firstOrNull {
-            !it.stream.startsWith("chart:") && recordingMatches(it, artist, song.title, seconds)
+            it.isAlbumAudio() && recordingMatches(it, artist, song.title, seconds)
         }
         // Reuse the deferred lookup used by chart playback. No metadata previews.
         val track = known ?: Track(

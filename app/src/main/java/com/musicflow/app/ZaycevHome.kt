@@ -344,7 +344,7 @@ internal fun MusicHomeScreen(
                             song = song,
                             index = index,
                             isPending = pendingSongId == playbackKey,
-                            enabled = pendingSongId == null,
+                            enabled = pendingSongId != playbackKey,
                             isRussia = chartRegion == TopSongsRegion.RUSSIA,
                             onPlay = { onPlayChart(song, chartSongs.toList()) }
                         )
@@ -360,7 +360,7 @@ internal fun MusicHomeScreen(
                 }
             }
             if (checked < candidates.size) item {
-                TextButton(onClick = { sectionLoading = true; batch++ }) { Text("Проверить ещё") }
+                TextButton(onClick = { sectionLoading = true; batch++ }) { Text("Загрузить ещё") }
             }
             if (sectionError != null || collected.isEmpty()) item {
                 TextButton(onClick = { selectSection(selection) }) { Text("Повторить") }

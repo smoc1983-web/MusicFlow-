@@ -1,5 +1,9 @@
 package com.musicflow.app
 
+import androidx.activity.compose.setContent
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
 import android.net.Uri
 import android.os.SystemClock
 import androidx.compose.ui.test.*
@@ -123,5 +127,74 @@ class MobileParityAndroidTest {
             scope.cancel()
             file.delete()
         }
+    }
+    @Test fun cinemaKeepsResultsOnDeniedRefresh() {
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val shelf = CinemaRutubeShelf("Главная","Фильмы","https://rutube.ru/api/tags/video/1/")
+        val film = CinemaTitle("c".repeat(32),"starter-rutube","Северная зима",CinemaKind.MOVIE,
+            null,"",null,"Фильмы",null, emptyList(),"Каталог")
+        val directory = TvCinemaDirectory(feed = {
+            if (calls.incrementAndGet() == 2) throw CinemaHttpStatus(403)
+            listOf(shelf)
+        }, page = { _,_ -> CinemaRutubePage(listOf(film),null) })
+        val cache = File(app.cacheDir,"tv-cinema-home.json")
+        cache.delete()
+        try {
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    MaterialTheme { CinemaLabScreen(Modifier.fillMaxSize(),tvDirectory = directory) }
+                }
+            }
+            ui.waitUntil(10000) { ui.onAllNodesWithText(film.title).fetchSemanticsNodes().isNotEmpty() }
+            ui.waitUntil(10000) { cache.length() > 0 }
+            ui.onNodeWithContentDescription("Обновить каталог").performClick()
+            fun denied() = ui.onAllNodesWithText("403",substring = true).fetchSemanticsNodes().isNotEmpty()
+            ui.waitUntil(10000) { denied() }
+            ui.onAllNodesWithText(film.title).onFirst().assertExists()
+            ui.onNodeWithText("В этой подборке пока нет доступных видео.").assertDoesNotExist()
+            ui.onNodeWithText("Повторить").assertExists()
+            capture("cached")
+            ui.onNodeWithText("Повторить").performClick()
+            ui.waitUntil(10000) { calls.get() == 3 && !denied() }
+            ui.onAllNodesWithText(film.title).onFirst().assertExists()
+        } finally { cache.delete() }
+    }
+
+    @Test fun onlyOnePlayerKeepsAudioAndVideoCanRelease() {
+        val file = videoFile()
+        ui.runOnUiThread {
+            val main = ExoPlayer.Builder(app).build()
+            val torrent = ExoPlayer.Builder(app).build()
+            val movie = ExoPlayer.Builder(app).build()
+            fun play(player: ExoPlayer) {
+                player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)))
+                player.prepare()
+                player.play()
+            }
+            try {
+                TvOwnership.audio(main)
+                TvOwnership.audio(torrent)
+                play(main)
+                play(torrent)
+                assertFalse(main.playWhenReady)
+                assertEquals(0,main.mediaItemCount)
+                TvOwnership.video(movie)
+                play(movie)
+                assertFalse(torrent.playWhenReady)
+                assertEquals(0,torrent.mediaItemCount)
+                play(main)
+                assertFalse(main.playWhenReady)
+                movie.pause()
+                TvOwnership.release(movie)
+                main.play()
+                assertTrue(main.playWhenReady)
+            } finally {
+                for (p in listOf(movie,main,torrent)) {
+                    TvOwnership.release(p)
+                    p.release()
+                }
+            }
+        }
+        file.delete()
     }
 }
