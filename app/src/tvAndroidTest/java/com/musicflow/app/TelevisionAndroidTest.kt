@@ -11,6 +11,8 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import okhttp3.mockwebserver.MockResponse
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import okhttp3.mockwebserver.MockWebServer
 import android.content.ComponentName
 import android.net.Uri
@@ -32,6 +34,84 @@ import org.junit.Rule
 import org.junit.Test
 
 class TelevisionAndroidTest {
+    @Test fun musicAndThemes() {
+        ui.onNodeWithTag("rail-Music").performSemanticsAction(SemanticsActions.RequestFocus)
+        device.pressDPadCenter()
+        ui.onNodeWithText("ТОП песен").assertIsFocused()
+        device.pressDPadRight()
+        ui.onNodeWithText("Жанры").assertIsFocused()
+        for (name in listOf("Подборки","Новинки","Популярное","Эквалайзер","Таймер сна")) {
+            ui.onNodeWithText(name).assertIsDisplayed()
+        }
+        capture("music")
+        device.pressBack()
+        ui.onNodeWithTag("rail-Settings").performSemanticsAction(SemanticsActions.RequestFocus)
+        device.pressDPadCenter()
+        focusText("Оформление")
+        device.pressDPadCenter()
+        val prefs = app.getSharedPreferences("musicflow",0)
+        val old = MusicFlowStyle.fromSaved(prefs.getString("ui_theme",null))
+        for (style in MusicFlowStyle.entries + old) {
+            focusText(style.title)
+            device.pressDPadCenter()
+            await { prefs.getString("ui_theme",null) == style.name }
+            ui.waitForIdle()
+            if (style == MusicFlowStyle.EMERALD_FLOW) capture("themes")
+        }
+        device.pressBack()
+        ui.onNodeWithText("Оформление").assertIsFocused()
+        focusText("Обновления MusicFlow TV")
+        device.pressDPadCenter()
+        textAppears("Проверить обновления")
+    }
+
+    @Test fun tvArtworkAndRetry() {
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val picture = java.io.ByteArrayOutputStream().also { out ->
+            android.graphics.Bitmap.createBitmap(64,64,android.graphics.Bitmap.Config.ARGB_8888).apply {
+                eraseColor(android.graphics.Color.CYAN)
+                compress(android.graphics.Bitmap.CompressFormat.PNG,100,out)
+                recycle()
+            }
+        }.toByteArray()
+        val client = okhttp3.OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            val path = request.url.encodedPath
+            val error = path == "/film" && attempts.incrementAndGet() == 1
+            val bytes = if (path == "/tv.svg")
+                """<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="31" fill="#ffcc22"/></svg>""".toByteArray()
+                else picture
+            val mime = if (path == "/tv.svg") "image/svg+xml" else "image/png"
+            okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                .code(if (error) 503 else 200).message("fixture").body(bytes.toResponseBody(mime.toMediaType())).build()
+        }.build()
+        val loader = coil.ImageLoader.Builder(app).okHttpClient(client).diskCache(null)
+            .components { add(coil.decode.SvgDecoder.Factory()) }.build()
+        val source = "https://cdn.example.org"
+        val first = mutableStateOf(true)
+        ui.runOnIdle {
+            ui.activity.setContent {
+                CompositionLocalProvider(LocalTvImages provides loader) {
+                    Row {
+                        if (first.value) TvCover("song","Artist","Title","$source/music",80.dp)
+                        else TvCover("local:other","","Other",null,80.dp)
+                        CinemaPoster("$source/film",Modifier.size(80.dp))
+                        RadioStationArtwork("Radio","$source/radio",Modifier.size(80.dp))
+                        TvLogo(TvChannel("1","TV","Test","$source/tv.svg",""),80.dp)
+                        TorrentCover(null,picture,Modifier.size(80.dp))
+                    }
+                }
+            }
+        }
+        ui.waitUntil(15000) { ui.onAllNodesWithTag("tv-art-ready").fetchSemanticsNodes().size == 3 }
+        ui.onNodeWithTag("tv-cover-ready").assertIsDisplayed()
+        ui.onNodeWithContentDescription("Обложка торрента").assertIsDisplayed()
+        assertEquals(2,attempts.get())
+        capture("artwork")
+        ui.runOnIdle { first.value = false }
+        ui.onNodeWithTag("tv-cover-ready").assertDoesNotExist()
+    }
+
     @get:Rule val ui = createAndroidComposeRule<MainActivity>()
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
     private val device = UiDevice.getInstance(instrumentation)

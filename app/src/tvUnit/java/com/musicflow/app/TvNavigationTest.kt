@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class TvNavigationTest {
+    @Test fun normalizesProtocolRelativeImagesWithoutAcceptingPrivateUris() {
+        assertEquals("https://cdn.example.org/p.jpg", tvImageAddress("  //cdn.example.org/p.jpg "))
+        assertEquals("https://cdn.example.org/a.svg", tvImageAddress("https://cdn.example.org/a.svg"))
+        for (bad in listOf("file:///private", "content://media/1", "https://user@host/a", "http://example.org/a"))
+            assertNull(tvImageAddress(bad))
+    }
+    @Test fun coverFallbackIsBoundedAndLocalArtStaysLocal() {
+        val original = "https://example.org/a.jpg"
+        val backup = "https://example.org/b.jpg"
+        val local = "content://media/external/audio/albumart/5"
+        assertEquals(listOf(original,backup), tvCovers("track", original, backup))
+        assertEquals(listOf(original), tvCovers("track", original, original))
+        assertEquals(listOf(backup), tvCovers("track", null, backup))
+        assertEquals(listOf(local), tvCovers("local:5", local, backup))
+        assertTrue(tvCovers("local:6", null, backup).isEmpty())
+        assertTrue(tvCovers("radio:5", null, backup).isEmpty())
+        for (invalid in listOf("file:///private", "http://host/t", local, "https://a@b/t")) {
+            assertTrue(tvCovers("track", invalid, null).isEmpty())
+        }
+    }
+    @Test fun musicMenuHasMobileDestinations() {
+        val names = tvMusicPages.map { it.title }
+        assertTrue(names.containsAll(listOf("Популярное","Новинки","Подборки","Жанры","Моя музыка","Поиск","ТОП песен","Избранное","История")))
+        assertEquals(names.distinct(),names)
+    }
     @Test fun armLibrariesOnlyNeedANativeBuildOnTranslatedX86() {
         assertTrue(tvNeedsX86Engine("x86", "/data/app/test/lib/arm"))
         assertTrue(tvNeedsX86Engine("i686", "/data/app/test/lib/arm"))

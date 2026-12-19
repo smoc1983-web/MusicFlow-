@@ -76,7 +76,7 @@ jobs:
           mkdir -p ../app/libs
           targets=android/arm64,android/amd64
           pairs="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android"
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.1 ]]; then
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.2 ]]; then
             targets+=,android/arm,android/386
             pairs+=" armeabi-v7a:arm-linux-androideabi x86:i686-linux-android"
           fi
@@ -115,7 +115,7 @@ jobs:
       - name: Kotlin regression and debug APK
         run: |
           flags=()
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.1 ]]; then flags+=(-PmusicflowTv -PmusicflowTvUniversal); fi
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.2 ]]; then flags+=(-PmusicflowTv -PmusicflowTvUniversal); fi
           gradle --no-daemon "${flags[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Summarize Kotlin test results
         run: |
@@ -132,14 +132,14 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           package=com.musicflow.preview.dev
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.1 ]]; then package=com.musicflow.preview.tv.dev; fi
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.2 ]]; then package=com.musicflow.preview.tv.dev; fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='$package'"
           unzip -Z1 "$apk" > /tmp/musicflow-apk-entries.txt
           grep -Fx lib/arm64-v8a/libgojni.so /tmp/musicflow-apk-entries.txt
           grep -Fx lib/x86_64/libgojni.so /tmp/musicflow-apk-entries.txt
           if grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so$' /tmp/musicflow-apk-entries.txt; then exit 1; fi
       - name: Assemble and compare the compact TV APK
-        if: github.ref_name == 'feature/android-tv-v0.8.1'
+        if: github.ref_name == 'feature/android-tv-v0.8.2'
         shell: bash
         run: |
           set -euo pipefail
@@ -152,7 +152,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > tv-package.txt
-          grep -F "name='com.musicflow.preview.tv.dev' versionCode='801' versionName='0.8.1-tv'" tv-package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='802' versionName='0.8.2-tv'" tv-package.txt
           grep -F 'leanback-launchable-activity:' tv-package.txt
           sha256sum "$apk"
       - name: Upload APK
@@ -166,20 +166,20 @@ jobs:
 
       # This development APK is near the single-file transfer limit of the review client.
       - name: Prepare verifiable review parts
-        if: github.ref_name == 'feature/android-tv-v0.8.1'
+        if: github.ref_name == 'feature/android-tv-v0.8.2'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.1'
+        if: github.ref_name == 'feature/android-tv-v0.8.2'
         with:
           name: review-aa
           path: review-aa
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.1'
+        if: github.ref_name == 'feature/android-tv-v0.8.2'
         with:
           name: review-ab
           path: review-ab
@@ -190,7 +190,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify Leanback launcher, remote focus and actual Media3 playback
-        if: github.ref_name == 'feature/android-tv-v0.8.1'
+        if: github.ref_name == 'feature/android-tv-v0.8.2'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -207,7 +207,7 @@ jobs:
           name: TV-proof
           path: tv-proof
       - name: Check music playback and vinyl rendering
-        if: github.ref_name != 'feature/android-tv-v0.8.1'
+        if: github.ref_name != 'feature/android-tv-v0.8.2'
         env:
           VINYL_FRAMES: ${{ github.ref_name == 'feature/musicflow-v0.7.92-vinyl' }}
         uses: reactivecircus/android-emulator-runner@v2

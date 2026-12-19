@@ -35,11 +35,11 @@ check_tv_apk() {
         check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
     fi
     if [[ "$variant" == native ]]; then
-        for method in musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
+        for method in tvArtworkAndRetry musicAndThemes musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
             check_tv_method "$variant" "$method" || failed=1
         done
     fi
-    for shot in home chart player compatibility torrent navigation-error keyboard movie resume live failure; do
+    for shot in music themes artwork home chart player compatibility torrent navigation-error keyboard movie resume live failure; do
         if adb shell run-as "$app" test -s "cache/tv-$shot.png"; then
             adb exec-out run-as "$app" cat "cache/tv-$shot.png" > "tv-proof/$variant-$shot.png"
         fi

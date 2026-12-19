@@ -8,6 +8,13 @@ class MusicFlowTvUpdateChannelTest {
         url: String = "https://github.com/smoc1983-web/MusicFlow-/releases/download/$tag/$asset") =
         """{"tag_name":"$tag","draft":$draft,"prerelease":$pre,"assets":[{"name":"$asset","size":35700000,"browser_download_url":"$url"}]}"""
 
+    @Test fun tv081ReceivesSignedTv082ChannelOnly() {
+        val json = "[" + release("v0.8.2-tv","MusicFlow-TV_0.8.2.apk") + "]"
+        assertEquals(802L, MusicFlowUpdates.parseTvReleases(json)?.versionCode)
+        assertNull(MusicFlowUpdates.parseOfficialReleases(json))
+        assertNull(MusicFlowUpdates.parseTestReleases(json))
+    }
+
     @Test fun tvSelectsOnlyItsLatestReleaseAndPhoneFeedsRemainSeparate() {
         val data = listOf(release("v0.8.0-tv","MusicFlow-TV_0.8.0.apk"),
             release("v0.8.1-tv","MusicFlow-TV_0.8.1.apk"),
