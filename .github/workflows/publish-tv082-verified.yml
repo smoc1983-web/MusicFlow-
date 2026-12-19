@@ -1,0 +1,66 @@
+name: Publish verified 0.8.2 TV prerelease only
+on:
+  push:
+    branches: [delivery/tv-v0.8.2-verified]
+    paths: ['.github/workflows/publish-tv082-verified.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'smoc1983-web/MusicFlow-' && github.ref_name == 'delivery/tv-v0.8.2-verified'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SOURCE_SHA: e03d65692d2a54c5ae104de501cf9718e6f645e1
+      SIGNED_SHA: e6dbd6d319ec3e229ab088f660e89001bfe95288f9addc4c7ffadf4150494e2d
+      ORIGINAL: 724e4eb898d7d61b5f4ecfc977b02fd4ab5629df225fb4bc37253f94bdff3491
+      APK: MusicFlow-TV_0.8.2.apk
+      TAG: v0.8.2-tv
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the successful TV run and its exact APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          ! git show-ref --verify --quiet "refs/tags/$TAG" || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/50432716631" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/android-tv-v0.8.2"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17286873420" | jq -e '.name == "MusicFlow-apk" and .workflow_run.id == 50432716631 and .expired == false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/17286873420/zip" > build.zip
+          unzip -p build.zip app-debug.apk > compact.apk
+          echo "$ORIGINAL  compact.apk" | sha256sum -c -
+          base64 -d .github/release-assets/tv082/signed-delta.b64 > delta.zst
+          zstd -qd --long=28 --patch-from=compact.apk delta.zst -o "$APK"
+          echo "$SIGNED_SHA  $APK" | sha256sum -c -
+      - name: Require permanent TV signature and ARM Leanback package
+        shell: bash
+        run: |
+          set -euo pipefail
+          tools=$(find "$ANDROID_HOME/build-tools" -type f -name apksigner | sort -V | tail -1)
+          tools=$(dirname "$tools")
+          "$tools/apksigner" verify --verbose --print-certs "$APK" > cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a08d130ce58140602906c31eea316f517bfe7c28399b0ba6db874b763ac55b50' cert.txt
+          grep -Fx 'Number of signers: 1' cert.txt
+          grep -F 'v2 scheme (APK Signature Scheme v2): true' cert.txt
+          grep -F 'v3 scheme (APK Signature Scheme v3): true' cert.txt
+          "$tools/aapt" dump badging "$APK" > package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='802' versionName='0.8.2-tv'" package.txt
+          grep -F "native-code: 'arm64-v8a' 'armeabi-v7a'" package.txt
+          grep -F 'leanback-launchable-activity:' package.txt
+          "$tools/zipalign" -c -P 16 4 "$APK"
+      - name: Publish only a new TV prerelease and verify asset and update feed
+        shell: bash
+        run: |
+          set -euo pipefail
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          official=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title 'MusicFlow TV 0.8.2 · тестовая версия' --notes-file .github/release-assets/tv082/notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg digest "sha256:$SIGNED_SHA" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" '.prerelease and (.draft == false) and (.assets | length == 1) and .assets[0].digest == $digest and .assets[0].browser_download_url == $url'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$official"
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          echo "$SIGNED_SHA  public.apk" | sha256sum -c -
