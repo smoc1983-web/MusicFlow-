@@ -107,6 +107,8 @@ class TelevisionAndroidTest {
     @Test fun measureMusicStartupOnThrottledConnection() {
         val server = MockWebServer()
         server.start(java.net.InetAddress.getByName("127.0.0.1"),0)
+        // Avoid MockWebServer.url() doing reverse DNS on the player's main thread.
+        val audio = MediaItem.fromUri("http://127.0.0.1:${server.port}/test.wav")
         val n = 16000 * 15
         val wav = ByteBuffer.allocate(n+44).order(ByteOrder.LITTLE_ENDIAN).apply {
             put("RIFF".toByteArray()); putInt(n+36); put("WAVEfmt ".toByteArray()); putInt(16)
@@ -123,7 +125,7 @@ class TelevisionAndroidTest {
             try {
                 val start = SystemClock.elapsedRealtime()
                 ui.runOnUiThread {
-                    player.setMediaItem(MediaItem.fromUri(server.url("/test.wav").toString()))
+                    player.setMediaItem(audio)
                     player.prepare()
                     player.play()
                 }
@@ -313,6 +315,18 @@ class TelevisionAndroidTest {
             frames()
             device.pressDPadCenter()
             await { controller.isPlaying }
+            // The TV transport issues these MediaSession commands, including
+            // when the previous item has not buffered a frame yet.
+            ui.runOnUiThread {
+                controller.addMediaItems((1..3).map { number ->
+                    MediaItem.Builder().setMediaId("local:skip$number").setUri(Uri.fromFile(file)).build()
+                })
+            }
+            await { controller.mediaItemCount == 4 }
+            ui.runOnUiThread { repeat(3) { controller.seekToNextMediaItem() } }
+            await { controller.currentMediaItem?.mediaId == "local:skip3" && controller.isPlaying }
+            ui.runOnUiThread { controller.seekToPreviousMediaItem() }
+            await { controller.currentMediaItem?.mediaId == "local:skip2" && controller.isPlaying }
             device.pressBack()
             frames()
             ui.onNodeWithText("Открыть чарт").assertIsDisplayed()
