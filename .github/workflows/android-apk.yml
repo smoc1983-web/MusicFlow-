@@ -166,14 +166,7 @@ jobs:
           gradle --no-daemon -PmusicflowTestArm64=true :app:assembleDebug
           cp "$apk" phone.apk
           python3 scripts/verify-tv-scenes.py phone.apk
-          python3 - <<'PY'
-          import zipfile
-          with zipfile.ZipFile("phone.apk") as phone, zipfile.ZipFile("phone-universal.apk") as full:
-              entries = {x for x in full.namelist() if not x.startswith("lib/x86_64/")}
-              assert set(phone.namelist()) == entries
-              assert all(phone.read(x) == full.read(x) for x in entries)
-              print(len(entries), 'phone entries identical')
-          PY
+          python3 scripts/verify-mobile-apk.py phone.apk phone-universal.apk
           tools="$ANDROID_HOME/build-tools/36.0.0"
           "$tools/apksigner" verify --verbose --print-certs phone.apk
           "$tools/zipalign" -c -P 16 4 phone.apk
@@ -213,9 +206,17 @@ jobs:
           name: review-ab
           path: review-ab
           retention-days: 2
-      - name: Restore universal APK for instrumentation
+      - name: Save tested app and instrumentation together
         if: github.ref_name == 'feature/mobile-v0.8.6'
-        run: cp phone-universal.apk app/build/outputs/apk/debug/app-debug.apk
+        uses: actions/upload-artifact@v4
+        with:
+          name: mobile-instrumentation
+          path: |
+            phone-universal.apk
+            phone-test.apk
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 2
       - name: Enable hardware acceleration for music checks
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -244,7 +245,7 @@ jobs:
           name: TV-gallery
           path: tv-gallery
       - name: Check music playback and vinyl rendering
-        if: github.ref_name != 'feature/android-tv-v0.8.5'
+        if: github.ref_name != 'feature/android-tv-v0.8.5' && github.ref_name != 'feature/mobile-v0.8.6'
         env:
           VINYL_FRAMES: ${{ github.ref_name == 'feature/musicflow-v0.7.92-vinyl' }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -257,11 +258,6 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/test-music-playback.sh
-      - uses: actions/upload-artifact@v4
-        if: always() && hashFiles('mobile-proof/*') != ''
-        with:
-          name: Mobile-proof
-          path: mobile-proof
       - name: Export search history screenshot
         if: always() && hashFiles('search-history.png') != ''
         uses: actions/upload-artifact@v4
@@ -277,7 +273,7 @@ jobs:
           path: vinyl.zip
           retention-days: 1
       - name: Check cinema portrait remote at 1080x2340
-        if: always() && (github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || (github.ref_name == 'feature/genre-chart-clip-v0.7.99' || github.ref_name == 'feature/mobile-v0.8.6')) && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        if: always() && (github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-chart-clip-v0.7.99') && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -300,7 +296,7 @@ jobs:
           path: cinema-proof/*.png
           retention-days: 7
       - name: Check torrent portrait remote at 1080x2340
-        if: always() && (github.ref_name == 'feature/genre-chart-clip-v0.7.99' || github.ref_name == 'feature/mobile-v0.8.6') && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        if: always() && github.ref_name == 'feature/genre-chart-clip-v0.7.99' && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -321,4 +317,46 @@ jobs:
         with:
           name: Torrent-portrait
           path: torrent-proof/*.png
+          retention-days: 7
+
+  phone:
+    needs: build
+    if: github.ref_name == 'feature/mobile-v0.8.6'
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [mobile, music, cinema, torrent]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: mobile-instrumentation
+      - name: Prepare emulator and enable hardware acceleration
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          mkdir -p app/build/outputs/apk/{debug,androidTest/debug}
+          mv phone-universal.apk app/build/outputs/apk/debug/app-debug.apk
+          mv phone-test.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+      - name: Run phone checks
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          emulator-build: 15507667
+          target: ${{ matrix.suite == 'music' && 'google_apis' || 'default' }}
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          script: bash scripts/test-phone-suite.sh ${{ matrix.suite }}
+      - uses: actions/upload-artifact@v4
+        if: always() && (hashFiles('*-proof/*') != '' || hashFiles('search-history.png') != '')
+        with:
+          name: ${{ matrix.suite }}-proof
+          path: |
+            ./*-proof/*
+            search-history.png
           retention-days: 7
