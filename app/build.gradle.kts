@@ -68,13 +68,10 @@ android {
             }
         }
     }
+    sourceSets["test"].java.srcDir("src/tvUnit/java")
     if (tvBuild) {
-        // Android extracts compressed native libraries at install time.
-        packaging.jniLibs.useLegacyPackaging = true
         sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
         sourceSets["debug"].res.srcDir("src/tv/res")
-        sourceSets["debug"].assets.srcDir("src/tv/assets")
-        sourceSets["test"].java.srcDir("src/tvUnit/java")
         sourceSets["androidTest"].java.srcDir("src/tvAndroidTest/java")
     }
     compileOptions {

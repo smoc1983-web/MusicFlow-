@@ -61,7 +61,7 @@ internal object TorrentAudioPlayback {
     fun publish(value: TorrentAudioQueue?) { mutableQueue.value = value }
     fun stop(context: Context) {
         pending.set(null)
-        if (context.isMusicFlowTv) mutableQueue.value?.player?.pause()
+        mutableQueue.value?.player?.pause()
         context.stopService(Intent(context, TorrentAudioService::class.java))
     }
 }
@@ -81,7 +81,7 @@ class TorrentAudioService : MediaSessionService() {
                 setWakeMode(C.WAKE_MODE_NETWORK)
                 setHandleAudioBecomingNoisy(true)
             }
-        if (isMusicFlowTv) TvOwnership.audio(player)
+        TvOwnership.audio(player)
         player.addListener(object : Player.Listener {
             override fun onPositionDiscontinuity(oldPosition: Player.PositionInfo,
                 newPosition: Player.PositionInfo, reason: Int) {
@@ -148,7 +148,7 @@ class TorrentAudioService : MediaSessionService() {
         mediaSession?.let { session ->
             TrackResumeSettings.record(this,session.player)
             removeSession(session)
-            if (isMusicFlowTv) TvOwnership.release(session.player)
+            TvOwnership.release(session.player)
             session.player.release()
             session.release()
         }

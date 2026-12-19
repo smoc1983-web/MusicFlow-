@@ -121,13 +121,13 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     LaunchedEffect(sources, refresh) {
         loading = true
         loadError = null
-        if (!tv || cacheOwner != firstSource?.id) {
+        if (cacheOwner != firstSource?.id) {
             shelves = emptyList()
             shelfCache = emptyMap()
             cacheOwner = firstSource?.id
         }
         try {
-            if (firstSource != null && tv) {
+            if (firstSource != null) {
                 fun show(snapshot: TvCinemaSnapshot) {
                     shelves = snapshot.shelves
                     shelfCache = shelfCache + snapshot.pages
@@ -135,32 +135,11 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 if (shelfCache.isEmpty()) TvCinemaCache.read(context,firstSource.id)?.let(::show)
                 val catalog = tvDirectory.home(firstSource.id,::show)
                 TvCinemaCache.save(context,catalog)
-            } else if (firstSource != null) {
-                val available = CinemaRutubeCatalog.shelves()
-                shelves = available
-                val priority = (
-                    available.filter { it.section == "Главная" }.take(3) +
-                    available.filter { it.section == "По жанрам" }.take(4)
-                ).distinctBy { it.url }
-                val list = coroutineScope {
-                    priority.map { item ->
-                        async(Dispatchers.IO) {
-                            item.url to runCatching {
-                                CinemaRutubeCatalog.loadShelf(item, firstSource.id)
-                            }.getOrNull()
-                        }
-                    }.awaitAll()
-                }
-                val initialCache = list.mapNotNull { (url, data) ->
-                    if (data == null) null else url to data
-                }.toMap()
-                shelfCache = initialCache + shelfCache
             }
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            loadError = if (tv) tvCatalogError(e,shelfCache.isNotEmpty())
-                else "Каталог временно недоступен: " + (e.message ?: "ошибка сети")
+            loadError = tvCatalogError(e,shelfCache.isNotEmpty())
         } finally {
             loading = false
         }
@@ -191,34 +170,30 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         failedContinuation = null
         val wanted = selectedShelf ?: return@LaunchedEffect
         val src = firstSource ?: return@LaunchedEffect
-        if (shelfCache.containsKey(wanted.url) && !tv) return@LaunchedEffect
         shelfBusy = true
         try {
-            val page = if (tv) tvCatalogRequest { tvDirectory.page(wanted,src.id) }
-                else CinemaRutubeCatalog.loadShelf(wanted, src.id)
+            val page = tvCatalogRequest { tvDirectory.page(wanted,src.id) }
             shelfCache = shelfCache + (wanted.url to page)
         } catch (cancel: CancellationException) {
             throw cancel
         } catch (e: Exception) {
-            shelfError = if (tv) tvCatalogError(e,shelfCache.containsKey(wanted.url))
-                else "Подборка недоступна: " + (e.message ?: "ошибка сети")
+            shelfError = tvCatalogError(e,shelfCache.containsKey(wanted.url))
         } finally {
             shelfBusy = false
         }
     }
 
     val catalogFilter = CinemaCatalogFilter(section, selectedShelf, displayMedia, query.trim())
-    LaunchedEffect(query, firstSource?.id, if (tv) null else shelves, selectedSource, selectedShelf?.url, repeatSearch) {
+    LaunchedEffect(query, firstSource?.id, selectedSource, selectedShelf?.url, repeatSearch) {
         searchError = null
         searched = emptyList()
         val text = query.trim()
         if (!catalogFilter.globalSearch || firstSource == null) return@LaunchedEffect
-        if (tv) searched = tvDirectory.previous(text,firstSource.id)
+        searched = tvDirectory.previous(text,firstSource.id)
         searchBusy = true
         try {
             delay(550)
-            val hits = if (tv) tvDirectory.search(text,firstSource.id)
-                else CinemaRutubeCatalog.search(text,firstSource.id,shelves)
+            val hits = tvDirectory.search(text,firstSource.id)
             searched = hits
                 .distinctBy { it.key }
                 .sortedWith(compareBy<CinemaTitle> {
@@ -474,8 +449,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         failedContinuation = null
         scope.launch {
             try {
-                val extra = if (tv) tvCatalogRequest { CinemaRutubeCatalog.loadShelf(item,src.id,next) }
-                    else CinemaRutubeCatalog.loadShelf(item, src.id, next)
+                val extra = tvCatalogRequest { CinemaRutubeCatalog.loadShelf(item,src.id,next) }
                 if (selectedShelf != item || shelfCache[item.url] != old) return@launch
                 shelfCache = shelfCache + (item.url to CinemaRutubePage(
                     (old.films + extra.films).distinctBy { it.id },
@@ -486,8 +460,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
             } catch (e: Exception) {
                 if (selectedShelf != item) return@launch
                 failedContinuation = item.url
-                shelfError = if (tv) tvCatalogError(e,true) else "Не удалось загрузить продолжение: " +
-                    (e.message ?: "ошибка")
+                shelfError = tvCatalogError(e,true)
             } finally { shelfBusy = false }
         }
     }
@@ -499,7 +472,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     val activeSelected = selectedShelf
     val selectedTitles = if (displayMedia) activeSelected?.let { shelfCache[it.url]?.films }.orEmpty()
         else otherCatalogs[selectedSource].orEmpty()
-    val matches = if (tv && catalogFilter.globalSearch && searched.isEmpty())
+    val matches = if (catalogFilter.globalSearch && searched.isEmpty())
         tvCachedMatches(query,shelfCache.values.flatMap { it.films }) else searched
     val categoryTitles = catalogFilter.results(allItems, selectedTitles, matches, favorites)
     val visibleProblem = when {
@@ -670,6 +643,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                 Text(message, modifier = Modifier.weight(1f),style = MaterialTheme.typography.bodyMedium,
                     color = if (tv) cream else Color(0xFFFFB4B4))
                 if (tv) TvControl("Повторить",icon = Icons.Filled.Refresh) { reload() }
+                else TextButton(onClick = { reload() }) { Text("Повторить") }
             }
         }
 
@@ -998,18 +972,9 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
 internal fun CinemaPoster(url: String?, modifier: Modifier = Modifier, alternate: String? = null, size: Int = 400) {
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(seasonalColor(Color(0xFF343248), Color(0xFF4D3022))),
         contentAlignment = Alignment.Center) {
-        if (LocalContext.current.isMusicFlowTv) {
-            TvNetworkImage(url,"Постер",ContentScale.Crop,TvArt.Movies,alternate,size) {
-                Icon(Icons.Filled.Movie,null,tint = CinemaPurple)
-            }
-        } else if (!url.isNullOrBlank()) {
-            Image(
-                painter = rememberAsyncImagePainter(url),
-                contentDescription = null,
-                modifier = Modifier.fillMaxSize(),
-                contentScale = ContentScale.Crop
-            )
-        } else Icon(Icons.Filled.Movie, null, tint = CinemaPurple)
+        TvNetworkImage(url,"Постер",ContentScale.Crop,TvArt.Movies,alternate,size) {
+            Icon(Icons.Filled.Movie,null,tint = CinemaPurple)
+        }
     }
 }
 

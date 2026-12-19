@@ -43,9 +43,11 @@ internal class TvLiveSession(
             .apply {
                 when {
                     path.endsWith(".m3u8") -> setMimeType(MimeTypes.APPLICATION_M3U8)
+                    path.endsWith(".ism") -> setMimeType(MimeTypes.APPLICATION_SS)
                     path.endsWith(".mpd") -> setMimeType(MimeTypes.APPLICATION_MPD)
                 }
-            }.setMediaMetadata(MediaMetadata.Builder().setTitle(channel.title).build()).build()
+            }.setMediaMetadata(MediaMetadata.Builder().setTitle(channel.title)
+                .setArtist("IPTV").setArtworkUri(channel.logo?.let(Uri::parse)).build()).build()
     }
 
     private fun add(channels: List<TvChannel>) {
@@ -125,6 +127,7 @@ internal class TvLiveSession(
                 status = "Переход на резервный поток…"
             }
             if (manual || renewing || player.playWhenReady) start(player)
+            else status = ""
         }
     }
 

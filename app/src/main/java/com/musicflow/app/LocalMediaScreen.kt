@@ -104,7 +104,7 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
                     supportingContent={ Text(listOf(entry.artist,entry.album,entry.folder,
                         if (entry.downloaded) "Скачано" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")) },
                     leadingContent={
-                        if (context.isMusicFlowTv && kind == LocalMediaKind.AUDIO)
+                        if (kind == LocalMediaKind.AUDIO)
                             TvCover("local:" + entry.uri,entry.artist,entry.name,entry.artwork)
                         else Icon(Icons.Filled.PlayArrow,contentDescription=null)
                     },

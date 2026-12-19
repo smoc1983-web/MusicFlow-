@@ -38,6 +38,7 @@ class PlaybackService : MediaSessionService() {
     private var eqPreferences: SharedPreferences? = null
     private var eqPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var musicRecovery: MusicPlaybackRecovery? = null
+    private var livePlayback: MobileLivePlayback? = null
     private var journal: PlaybackJournal? = null
     private var chartClips: ChartClipPlayback? = null
 
@@ -47,7 +48,7 @@ class PlaybackService : MediaSessionService() {
         AppDiagnostics.info("PlaybackService", "service started")
         // HLS segments from slow IPTV providers need longer connect/read windows.
         // DefaultDataSource retains Android local/content asset support.
-        val songs = if (isMusicFlowTv) TvSongLookup(recoveryScope) { request, emit ->
+        val songs = TvSongLookup(recoveryScope) { request, emit ->
             val start = android.os.SystemClock.elapsedRealtime()
             var first = true
             var failed = false
@@ -69,7 +70,7 @@ class PlaybackService : MediaSessionService() {
             }
             // Only reuse a negative result if both services actually answered.
             if (first && failed) throw java.io.IOException("Incomplete audio search")
-        } else null
+        }
         tvSongs = songs
         val mediaSourceFactory = musicPlaybackSourceFactory(this, recoveryScope, songs)
         val pcmEq = PcmEqAudioProcessor(AudioEqSettings.load(this))
@@ -98,7 +99,7 @@ class PlaybackService : MediaSessionService() {
         eqPreferenceListener = eqListener
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setLoadControl(musicLoadControl(isMusicFlowTv))
+            .setLoadControl(musicLoadControl(true))
             .build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -123,7 +124,7 @@ class PlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_NETWORK)
             setHandleAudioBecomingNoisy(true)
         }
-        if (isMusicFlowTv) TvOwnership.audio(player)
+        TvOwnership.audio(player)
         val playbackJournal = PlaybackJournal(this, player)
         journal = playbackJournal
         playbackJournal.restore()
@@ -147,12 +148,13 @@ class PlaybackService : MediaSessionService() {
                 delay(1_000L)
             }
         }
-        if (songs != null) player.addListener(TvMusicQueue(recoveryScope,songs))
+        player.addListener(TvMusicQueue(recoveryScope,songs))
         val recovery = MusicPlaybackRecovery(player, recoveryScope, this, songs)
         musicRecovery = recovery
         player.addListener(recovery)
         // Live TV needs its own bounded recovery; audio/music rules are unrelated.
-        player.addListener(TvStreamRecovery(player, recoveryScope))
+        if (isMusicFlowTv) player.addListener(TvStreamRecovery(player, recoveryScope))
+        else livePlayback = MobileLivePlayback(this, player, recoveryScope).also { player.addListener(it) }
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val kind = player.currentMediaItem?.let(::playbackSource) ?: "other"
@@ -208,8 +210,9 @@ class PlaybackService : MediaSessionService() {
         eqPreferenceListener = null
         eqPreferences = null
         audioEqualizer = null
+        livePlayback?.close()
         session?.let {
-            if (isMusicFlowTv) TvOwnership.release(it.player)
+            TvOwnership.release(it.player)
             it.player.release()
             it.release()
         }
@@ -220,13 +223,13 @@ class PlaybackService : MediaSessionService() {
 }
 
 @OptIn(UnstableApi::class)
-internal fun musicLoadControl(isMusicFlowTv: Boolean) = DefaultLoadControl.Builder()
+internal fun musicLoadControl(fastStart: Boolean) = DefaultLoadControl.Builder()
     .setBufferDurationsMs(
         TvPlaybackTuning.MIN_BUFFER_MS,
         TvPlaybackTuning.MAX_BUFFER_MS,
         // TV video and IPTV use their own players. Keep the larger
         // rebuffer threshold if playback actually stalls.
-        if (isMusicFlowTv) 1_200 else TvPlaybackTuning.START_BUFFER_MS,
+        if (fastStart) 1_200 else TvPlaybackTuning.START_BUFFER_MS,
         TvPlaybackTuning.REBUFFER_MS
     )
     .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES)

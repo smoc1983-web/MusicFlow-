@@ -420,13 +420,7 @@ private fun HomeSongRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val cover by rememberCoverArt(song.artist, song.title, song.image)
-        Image(
-            painter = rememberAsyncImagePainter(cover),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))
-        )
+        TvCover(song.id, song.artist, song.title, song.image, 46.dp)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, fontWeight = FontWeight.SemiBold,

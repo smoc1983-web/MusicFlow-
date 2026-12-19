@@ -32,8 +32,13 @@ internal fun DiagnosticsScreen(modifier: Modifier = Modifier) {
                 TvControl("Обложки") { showImages = true }
                 TvControl("Проверить источники музыки") { showSourceChecks = true }
             }
-        } else Button(onClick = { showSourceChecks = true }, modifier = Modifier.fillMaxWidth()) {
-            Text("Проверить источники музыки")
+        } else {
+            Button(onClick = { showSourceChecks = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Проверить источники музыки")
+            }
+            Button(onClick = { showImages = true }, modifier = Modifier.fillMaxWidth()) {
+                Text("Обложки и повторная загрузка")
+            }
         }
         Spacer(Modifier.height(6.dp))
         Text(

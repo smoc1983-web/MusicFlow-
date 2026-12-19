@@ -68,9 +68,7 @@ internal fun MusicPlaybackHistoryScreen(
                     Surface(color = palette.surface, shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().tvHighlight().clickable { onPlay(track) }) {
                         Row(Modifier.padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                            if (context.isMusicFlowTv) TvCover(track.id,track.artist,track.title,track.artwork)
-                            else Icon(Icons.Filled.PlayArrow, contentDescription = "Воспроизвести",
-                                tint = palette.accent)
+                            TvCover(track.id, track.artist, track.title, track.artwork)
                             Spacer(Modifier.width(9.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(track.title, maxLines = 1,

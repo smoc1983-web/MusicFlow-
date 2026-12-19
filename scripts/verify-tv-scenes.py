@@ -1,17 +1,17 @@
-"""Verify the TV gallery before a build and in the final compact APK."""
+"""Verify the shared gallery before a build and in the final compact APK."""
 from pathlib import Path
 import hashlib
 import sys
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-FOLDER = ROOT / "app/src/tv/assets/scenes"
+FOLDER = ROOT / "app/src/main/assets/scenes"
 NAMES = {"obsidian", "arctic", "pearl", "emerald", "solar", "winter"}
 
 
 def verify(apk=None):
     files = sorted(FOLDER.glob("*.webp"))
-    assert {file.stem for file in files} == NAMES, "Expected six different TV theme assets"
+    assert {file.stem for file in files} == NAMES, "Expected six different shared theme assets"
     blobs = {file.name: file.read_bytes() for file in files}
     assert len({hashlib.sha256(data).digest() for data in blobs.values()}) == len(files)
     for name, data in blobs.items():
@@ -24,7 +24,7 @@ def verify(apk=None):
         with zipfile.ZipFile(apk) as archive:
             for name, data in blobs.items():
                 assert archive.read("assets/scenes/" + name) == data, name
-    print("TV themes verified:", len(files), "landscapes,", sum(map(len, blobs.values())), "bytes")
+    print("MusicFlow themes verified:", len(files), "landscapes,", sum(map(len, blobs.values())), "bytes")
 
 
 if __name__ == "__main__":

@@ -112,9 +112,9 @@ internal class ChartClipPlayback(
             updateCurrentTracks()
             return
         }
-        // On TV a playable song must not compete with a second HLS player.
+        // A playable song must not compete with a second HLS player.
         // Discover a video only when explicitly requested or after audio failed.
-        if (context.isMusicFlowTv && discoverOverride == null) {
+        if (discoverOverride == null) {
             mutableUi.value = ChartClipUi(canSearch = true)
             return
         }
@@ -122,12 +122,8 @@ internal class ChartClipPlayback(
         // Verify a candidate without touching the ongoing audio. The temporary
         // verifier is always paused and muted and never owns a MediaSession.
         lookup = scope.launch {
-            val found = if (discoverOverride == null) {
-                ChartClipSource.discover(artist, title, accept = ::probeSafely)
-            } else {
-                val proposed = discoverOverride.invoke(artist, title)
-                if (proposed != null && probeSafely(proposed)) proposed else null
-            }
+            val proposed = discoverOverride.invoke(artist, title)
+            val found = if (proposed != null && probeSafely(proposed)) proposed else null
             if (token == generation && !currentIsClip()) {
                 candidate = found
                 mutableUi.value = ChartClipUi(available = found != null)

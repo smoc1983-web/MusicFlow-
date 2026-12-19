@@ -332,7 +332,7 @@ internal fun FullPlayerDialog(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(palette.gradientTop, palette.background, palette.gradientBottom)
             ))) {
-                if (palette.isFestive && !immersive) ChristmasRoomBackground()
+                if (!immersive) MobileBackdrop()
                 if (immersive && page == PlayerPage.NOW_PLAYING) {
                     if (!resolvedArtwork.isNullOrBlank()) {
                         Image(
@@ -567,7 +567,7 @@ internal fun FullPlayerDialog(
                                     ) {
                                         if (maxHeight > 0.dp) {
                                             ChartClipArtwork(player, clipUi, resolvedArtwork, vinylAngle,
-                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive)
+                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive, artist, title, artwork)
                                         }
                                     }
                                     ChartClipToggle(clipUi, ChartClipPlayback::toggle)

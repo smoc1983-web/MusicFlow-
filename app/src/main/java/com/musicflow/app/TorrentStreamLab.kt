@@ -138,7 +138,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     LaunchedEffect(catalog, selected) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
-        if (context.isMusicFlowTv) stopAudio()
+        stopAudio()
         if (file.kind == TorrentMediaKind.AUDIO) {
             try {
                 TorrentAudioPlayback.start(context, current, file)

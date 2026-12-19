@@ -174,8 +174,6 @@ internal fun RuVideoHubTvScreen(
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf("Все") }
     var selected by remember { mutableStateOf<TvChannel?>(null) }
-    var streamRefreshing by remember { mutableStateOf(false) }
-    var streamRefreshError by remember { mutableStateOf<String?>(null) }
     val userSources = remember(context) {
         IptvStorage.initialize(context)
         mutableStateListOf<IptvSource>().also { it.addAll(loadIptvSources(context)) }
@@ -298,7 +296,7 @@ internal fun RuVideoHubTvScreen(
             AppDiagnostics.warning("IPTV", "play requested before connection")
             return
         }
-        streamRefreshError = null
+        tvStopAudio()
         AppDiagnostics.info("IPTV", "channel selected; source=" +
             (if (activeSourceId == "ruvideohub") "RuVideoHub" else "custom"))
         selected = channel
@@ -320,37 +318,9 @@ internal fun RuVideoHubTvScreen(
                     .build()
             ).build()
         controller.setMediaItem(media)
-        controller.prepare()
-        controller.play()
-        // The inline TV player stays visible. Tap it or rotate for fullscreen.
-    }
-
-    fun refreshPlayingChannel() {
-        val channel = selected ?: return
-        scope.launch {
-            streamRefreshing = true
-            streamRefreshError = null
-            try {
-                val reloaded = if (activeSourceId == "ruvideohub") retrieveChannels()
-                    else {
-                        val custom = userSources.firstOrNull { it.id == activeSourceId }
-                            ?: throw IllegalStateException("Источник удалён")
-                        fetchIptvSource(custom)
-                    }
-                channels = reloaded
-                AppDiagnostics.info("IPTV", "stream refresh; channels=" + reloaded.size)
-                val replacement = reloaded.firstOrNull { it.id == channel.id }
-                if (replacement == null) {
-                    streamRefreshError = "Канал исчез из обновлённого плейлиста."
-                } else {
-                    playChannel(replacement)
-                }
-            } catch (e: Exception) {
-                streamRefreshError = "Не удалось обновить эфир: " + (e.message ?: "ошибка сети")
-                AppDiagnostics.failure("IPTV", "stream refresh", e)
-            } finally {
-                streamRefreshing = false
-            }
+        if (!channel.isExpired) {
+            controller.prepare()
+            controller.play()
         }
     }
 
@@ -410,7 +380,7 @@ internal fun RuVideoHubTvScreen(
                 onRemoveSource = { showDeleteSource = true },
                 onRefresh = { refresh() },
                 onExternal = { channel ->
-                    if (context.isMusicFlowTv) tvStopAudio() else player?.pause()
+                    tvStopAudio()
                     openTvExternal(context, channel)?.let { error = it }
                 },
                 modifier = Modifier.weight(1f)
@@ -513,15 +483,7 @@ internal fun RuVideoHubTvScreen(
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (context.isMusicFlowTv) TvLogo(channel,54.dp)
-                    else Image(
-                        painter = rememberAsyncImagePainter(channel.logo),
-                        contentDescription = channel.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(54.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF312A3B))
-                    )
+                    TvLogo(channel,54.dp)
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text(channel.title, maxLines = 1,
@@ -537,7 +499,7 @@ internal fun RuVideoHubTvScreen(
                     }
                     Text("▶", color = palette.accent, style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = {
-                        if (context.isMusicFlowTv) tvStopAudio() else player?.pause()
+                        tvStopAudio()
                         openTvExternal(context, channel)?.let { error = it }
                     }) { Text("Внешний") }
                 }

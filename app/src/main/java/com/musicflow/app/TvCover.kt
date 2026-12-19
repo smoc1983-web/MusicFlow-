@@ -98,7 +98,7 @@ private fun tvPainter(url: String, group: TvArt, pixels: Int): AsyncImagePainter
             ImageRequest.Builder(context).data(url).size(pixels).allowHardware(false)
                 .apply {
                     if (url.startsWith("https://")) {
-                        setHeader("User-Agent","Mozilla/5.0 (Linux; Android TV) MusicFlow/0.8.3")
+                        setHeader("User-Agent","Mozilla/5.0 (Linux; Android) MusicFlow")
                         setHeader("Accept","image/webp,image/jpeg,image/png,image/svg+xml,image/*;q=0.8")
                     }
                     if (attempt > 0) {

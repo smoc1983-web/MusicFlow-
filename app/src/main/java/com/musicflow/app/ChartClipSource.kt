@@ -133,8 +133,7 @@ internal object ChartClipSource {
     }
 
     suspend fun fallback(context: Context, artist: String, title: String): Track? {
-        val candidate = (if (context.isMusicFlowTv) tvClip(context,artist,title)
-            else discover(artist, title) { ChartClipVerifier.ready(context, it) }) ?: return null
+        val candidate = tvClip(context,artist,title) ?: return null
         // Require a prepared audio + video stream, not just an API result.
         return Track("chart:rutube:" + candidate.id, title, artist, null,
             candidate.uri, 0L, "ТОП песен")

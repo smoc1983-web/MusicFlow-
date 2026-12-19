@@ -451,7 +451,7 @@ private fun MusicScreen(
     fun updateActiveMedia(item: MediaItem?) {
         // React to Media3 transitions immediately. The old polling-only path
         // could display the previous title/cover for up to 650 ms.
-        if (context.isMusicFlowTv && currentMediaId != item?.mediaId) {
+        if (currentMediaId != item?.mediaId) {
             positionMs = 0L
             durationMs = 0L
             playerStatus = null
@@ -559,10 +559,9 @@ private fun MusicScreen(
         homeSequence.incrementAndGet()
         pendingHomeSong = null
         homePlaybackMessage = null
-        if (context.isMusicFlowTv) {
-            tvSelection?.cancel()
-            TorrentAudioPlayback.stop(context)
-        }
+        tvSelection?.cancel()
+        TvPlaybackHandoff.clear()
+        TorrentAudioPlayback.stop(context)
         queueCatalog = list.toList()
         if (radioPlaylist) {
             // Switching to another station must NOT undo an explicitly selected
@@ -609,21 +608,18 @@ private fun MusicScreen(
     }
 
     fun stopMusic() {
-        if (context.isMusicFlowTv) {
-            tvSelection?.cancel()
-            homePlaybackMessage = null
-            pendingHomeSong = null
-            homeSequence.incrementAndGet()
-            TorrentAudioPlayback.stop(context)
-            player?.pause()
-        }
+        tvSelection?.cancel()
+        homePlaybackMessage = null
+        pendingHomeSong = null
+        homeSequence.incrementAndGet()
+        TvPlaybackHandoff.clear()
+        TorrentAudioPlayback.stop(context)
+        player?.pause()
         val controller = player ?: return
         controller.stop()
         controller.clearMediaItems()
         queueCatalog = emptyList()
         expandedPlayer = false
-        pendingHomeSong = null
-        homeSequence.incrementAndGet()
         AppDiagnostics.info("Player", "Music stopped and playback queue cleared by user")
     }
 
@@ -631,14 +627,11 @@ private fun MusicScreen(
         val request = homeSequence.incrementAndGet()
         pendingHomeSong = song.id
         homePlaybackMessage = "Подключение: " + song.title
-        if (context.isMusicFlowTv) {
-            tvSelection?.cancel()
-            // Editorial pages already contain the provider's stable recording ID.
-            val native = buildHomePlaylistQueue(song,section,null)
-            if (native != null) {
-                queueAndPlay(native.tracks,native.selectedIndex,homePlaylist = true)
-                return
-            }
+        tvSelection?.cancel()
+        val native = buildHomePlaylistQueue(song, section, null)
+        if (native != null) {
+            queueAndPlay(native.tracks, native.selectedIndex, homePlaylist = true)
+            return
         }
         val selection = scope.launch {
             val lookup = PlaybackService.tvSongs
@@ -658,7 +651,7 @@ private fun MusicScreen(
                     "; chosen=" + queue.selectedIndex)
             }
         }
-        if (context.isMusicFlowTv) tvSelection = selection
+        tvSelection = selection
     }
 
     fun playChartSong(song: TopSong, chartSection: List<TopSong>) {
@@ -678,7 +671,7 @@ private fun MusicScreen(
                 null
             }
             if (request != homeSequence.get()) return@launch
-            if (candidate == null && context.isMusicFlowTv)
+            if (candidate == null)
                 homePlaybackMessage = "Аудио недоступно. Проверка клипа…"
             val playable = candidate ?: ChartClipSource.fallback(context, song.artist, song.title)
             if (request != homeSequence.get()) return@launch
@@ -694,7 +687,7 @@ private fun MusicScreen(
                 homePlaybackMessage = "Запись и подходящий ролик недоступны: " + song.artist + " — " + song.title
             }
         }
-        if (context.isMusicFlowTv) tvSelection = selection
+        tvSelection = selection
     }
 
     fun isCurrentRadioFavorite(): Boolean {
@@ -786,6 +779,11 @@ private fun MusicScreen(
         return
     }
 
+    val mobileImages = remember(context) { tvImageLoader(context) }
+    DisposableEffect(mobileImages) { onDispose { mobileImages.shutdown() } }
+    WatchTvImageConnection()
+    CompositionLocalProvider(LocalTvImages provides mobileImages,
+        LocalMobileScene provides rememberTvScene(themeStyle), LocalTvStopAudio provides ::stopMusic) {
     val visible = when (tab) {
         2 -> favorites.toList()
         1 -> filterAndSortTracks(tracks, appliedSearch, searchMode, sortMode)
@@ -805,10 +803,9 @@ private fun MusicScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
     ) {
-    if (palette.isFestive) ChristmasRoomBackground()
+    MobileBackdrop()
     Column(
         Modifier.fillMaxSize()
-            .background(if (palette.isFestive) Color.Transparent else palette.background)
             .padding(horizontal = 12.dp)
     ) {
         if (!videoFocused) {
@@ -1096,7 +1093,6 @@ private fun MusicScreen(
                     }
                 }
                 items(albumGroup.songs, key = { "track:" + it.id }) { track ->
-                val cover by rememberCoverArt(track.artist, track.title, track.artwork)
                 val isFavorite = favorites.any { it.id == track.id }
                 val isActive = currentMediaId == track.id
                 Row(
@@ -1109,16 +1105,7 @@ private fun MusicScreen(
                         }.padding(9.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (isActive) {
-                        VinylArtwork(cover, vinylAngle, 56.dp, "Обложка")
-                    } else {
-                        Image(
-                            painter = rememberAsyncImagePainter(cover),
-                            contentDescription = "Обложка",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.size(56.dp).clip(RoundedCornerShape(9.dp))
-                        )
-                    }
+                    TvCover(track.id, track.artist, track.title, track.artwork, 56.dp, if (isActive) vinylAngle else null)
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(track.title, maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
@@ -1170,7 +1157,6 @@ private fun MusicScreen(
         }
         if (!videoFocused && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:") &&
             (currentTorrent == null || playing)) {
-            val miniCover = if (currentMediaId.startsWith("local:")) currentArtwork else rememberCoverArt(trackArtist, trackTitle, currentArtwork).value
             val isRadio = currentMediaId.startsWith("radio:")
             val radioCover by produceState<String?>(currentArtwork, currentMediaId, currentArtwork) {
                 value = currentArtwork
@@ -1206,7 +1192,7 @@ private fun MusicScreen(
                                 radius = 12.dp
                             )
                         } else {
-                            VinylArtwork(miniCover, vinylAngle, 44.dp, "Обложка текущей композиции")
+                            TvCover(currentMediaId,trackArtist,trackTitle,currentArtwork,44.dp,vinylAngle)
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
@@ -1365,47 +1351,7 @@ private fun MusicScreen(
         MusicFlowSleepTimerDialog(onDismiss = { showSleepTimerDialog = false })
     }
     if (showThemePicker) {
-        AlertDialog(
-            onDismissRequest = { showThemePicker = false },
-            title = { Text("Оформление MusicFlow") },
-            text = {
-                Column(Modifier.verticalScroll(rememberScrollState())) {
-                    MusicFlowStyle.entries.forEach { style ->
-                        val choice = musicFlowPalette(style)
-                        Row(
-                            Modifier.fillMaxWidth()
-                                .clickable {
-                                    onThemeSelect(style)
-                                    showThemePicker = false
-                                }
-                                .padding(vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
-                                Modifier.size(34.dp)
-                                    .musicFlowGlass(choice, radius = 11.dp,
-                                        active = style == themeStyle),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Box(Modifier.size(16.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(choice.accent))
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(Modifier.weight(1f)) {
-                                Text(style.title, fontWeight = FontWeight.SemiBold)
-                                Text(style.subtitle,
-                                    style = MaterialTheme.typography.labelSmall)
-                            }
-                            if (style == themeStyle) Text("✓", color = palette.accent)
-                        }
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(onClick = { showThemePicker = false }) { Text("Закрыть") }
-            }
-        )
+        MobileThemePicker(themeStyle, onThemeSelect) { showThemePicker = false }
     }
     if (expandedPlayer && player != null && trackTitle.isNotBlank() && !currentMediaId.startsWith("ruvideo:")) {
         FullPlayerDialog(
@@ -1431,6 +1377,7 @@ private fun MusicScreen(
             },
             onClose = { expandedPlayer = false }
         )
+    }
     }
 }
 

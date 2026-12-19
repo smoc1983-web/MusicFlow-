@@ -194,11 +194,12 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
     var isPlaying by remember { mutableStateOf(player.isPlaying) }
     var tracks by remember { mutableStateOf(player.currentTracks) }
     var size by remember { mutableStateOf(player.videoSize) }
-    var failure by remember { mutableStateOf<String?>(null) }
+    val live = MobileLivePlayback.current
+    var failure by remember { mutableStateOf(player.playerError?.errorCodeName) }
     val prefs = remember { context.getSharedPreferences("musicflow_tv_display", 0) }
     var mode by remember { mutableStateOf(
-        PictureMode.entries.firstOrNull { it.name == prefs.getString("sizeMode", "COVER") }
-            ?: PictureMode.COVER
+        PictureMode.entries.firstOrNull { it.name == prefs.getString("sizeMode", "FIT") }
+            ?: PictureMode.FIT
     ) }
     val active = channels.getOrNull(selected)
     val qualityOptions = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
@@ -215,7 +216,7 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
 
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onPlaybackStateChanged(state: Int) { playState = state }
+            override fun onPlaybackStateChanged(state: Int) { playState = state; if (state == Player.STATE_READY) failure = null }
             override fun onIsPlayingChanged(value: Boolean) { isPlaying = value }
             override fun onTracksChanged(updated: Tracks) { tracks = updated }
             override fun onVideoSizeChanged(updated: VideoSize) { size = updated }
@@ -227,10 +228,22 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(showUi, showList, showSize, showQuality) {
-        if (showUi && !showList && !showSize && !showQuality) {
-            delay(6500L)
+    LaunchedEffect(live?.error) { if (live?.error != null) showUi = true }
+    LaunchedEffect(showUi, showList, showSize, showQuality, selected, isPlaying, live?.error) {
+        if (showUi && live?.error == null) {
+            delay(5000L)
+            showList = false
+            showSize = false
+            showQuality = false
             showUi = false
+        }
+    }
+    val preferred = prefs.getString("quality","Авто")
+    LaunchedEffect(qualityOptions, preferred) {
+        val option = qualityOptions.firstOrNull { it.third == preferred } ?: return@LaunchedEffect
+        if (!option.first.isTrackSelected(option.second)) {
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setOverrideForType(TrackSelectionOverride(option.first.mediaTrackGroup,listOf(option.second))).build()
         }
     }
     fun choose(index: Int) {
@@ -249,8 +262,10 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
         }
         player.setMediaItem(item.setMediaMetadata(MediaMetadata.Builder()
             .setTitle(channel.title).setArtist("IPTV").build()).build())
-        player.prepare()
-        player.play()
+        if (!channel.isExpired) {
+            player.prepare()
+            player.play()
+        }
         showUi = true
     }
     fun change(delta: Int) {
@@ -268,10 +283,10 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
                             ?: error("Источник удалён")
                         fetchIptvSource(src)
                     }
-                val id = active?.id
-                channels = updated
-                val next = updated.indexOfFirst { it.id == id }
-                choose(if (next >= 0) next else 0)
+                if (active?.id != channels.getOrNull(selected)?.id) return@launch
+                val next = updated.indexOfFirst { it.id == active?.id }
+                if (next < 0) notice = "Канал отсутствует в новом списке"
+                else { channels = updated; choose(next) }
             } catch (e: Exception) {
                 notice = "Ошибка обновления списка каналов"
                 AppDiagnostics.failure("TV", "reload playlist", e)
@@ -294,6 +309,7 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
                 TextButton(onClick=onExit) { Text("Назад") }
                 Text(active?.title ?: "ТВ", maxLines=1, overflow=TextOverflow.Ellipsis,
                     modifier=Modifier.weight(1f), color=Color.White)
+                if (isPlaying) Text("В эфире", color = Color.White)
                 TextButton(onClick={showSize=true}) { Text("Размер") }
                 TextButton(onClick={showQuality=true}) { Text("Качество") }
                 PlayerEqualizerButton(tint = Color.White)
@@ -305,24 +321,25 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
                 Row(Modifier.fillMaxWidth(), horizontalArrangement=Arrangement.SpaceEvenly,
                     verticalAlignment=Alignment.CenterVertically) {
                     TextButton(onClick={change(-1)},enabled=channels.size>1){Text("⏮")}
-                    TextButton(onClick={
+                    if (player.isCurrentMediaItemSeekable) TextButton(onClick={
                         player.seekTo((player.currentPosition-10_000L).coerceAtLeast(0L))
                     },enabled=player.isCurrentMediaItemSeekable){Text("−10с")}
-                    FilledTonalButton(onClick={if(isPlaying)player.pause() else player.play()}){
+                    FilledTonalButton(onClick={if(isPlaying)player.pause() else if (live?.error != null) live.repeat() else player.play()}){
                         Text(if(isPlaying)"Пауза" else "Играть")
                     }
-                    TextButton(onClick={
+                    if (player.isCurrentMediaItemSeekable) TextButton(onClick={
                         val target=player.currentPosition+10_000L
                         player.seekTo(if(player.duration>0)target.coerceAtMost(player.duration) else target)
                     },enabled=player.isCurrentMediaItemSeekable){Text("+10с")}
                     TextButton(onClick={change(1)},enabled=channels.size>1){Text("⏭")}
                 }
                 notice?.let { Text(it,color=Color(0xFFFFB3A8)) }
-                failure?.let {
-                    Row(verticalAlignment=Alignment.CenterVertically) {
-                        Text("Ошибка эфира", color=Color(0xFFFFB3A8))
-                        TextButton(onClick={player.prepare();player.play();failure=null}){Text("Повторить")}
-                        TextButton(onClick={refresh()}){Text("Обновить")}
+                live?.status?.takeIf { it.isNotBlank() }?.let { Text(it,color = Color.White) }
+                (if (live != null) live.error else failure)?.let {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(it, color = Color(0xFFFFB3A8),modifier = Modifier.weight(1f))
+                        TextButton(onClick = { if (live != null) live.repeat() else choose(selected) }) { Text("Повторить") }
+                        TextButton(onClick = { if (live != null) live.switch() else refresh() }) { Text("Сменить источник") }
                     }
                 }
             }
@@ -376,6 +393,7 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
         title={Text("Качество потока")},
         text={Column {
             TextButton(onClick={
+                prefs.edit().putString("quality","Авто").apply()
                 player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
                     .clearOverridesOfType(C.TRACK_TYPE_VIDEO).build()
                 showQuality=false
@@ -383,6 +401,7 @@ private fun FullscreenTvContent(player: MediaController, initial: TvHandoff,
             if(qualityOptions.size<2) Text("Других вариантов поток не содержит.")
             else qualityOptions.forEach { option ->
                 TextButton(onClick={
+                    prefs.edit().putString("quality",option.third).apply()
                     player.trackSelectionParameters=player.trackSelectionParameters.buildUpon()
                         .clearOverridesOfType(C.TRACK_TYPE_VIDEO)
                         .setOverrideForType(
