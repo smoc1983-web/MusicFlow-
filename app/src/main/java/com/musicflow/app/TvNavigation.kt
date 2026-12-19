@@ -9,8 +9,9 @@ internal enum class TvPage(val title: String) {
 
     fun backTo(source: TvPage) = when (this) {
         Queue, Player -> source
-        History, Diagnostics -> Settings
-        Genres, Local -> Music
+        History -> if (source == Music) Music else Settings
+        Themes, Diagnostics -> Settings
+        Genres, Local, Popular, Collections, Fresh -> Music
         else -> Home
     }
 }

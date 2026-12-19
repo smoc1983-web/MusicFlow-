@@ -25,12 +25,26 @@ import kotlinx.coroutines.delay
  * both fall back to verified recording matches. Never send local titles out. */
 @Composable
 internal fun TvCover(id: String, artist: String, title: String, provided: String?,
-    side: Dp = 48.dp, angle: State<Float>? = null) = key(id, artist, title, provided) {
-    val context = LocalContext.current
-    if (id.startsWith("radio:")) {
-        RadioStationArtwork(title,provided,Modifier.size(side))
-        return@key
+    side: Dp = 48.dp, angle: State<Float>? = null) {
+    key(id, artist, title, provided) {
+        if (id.startsWith("radio:")) {
+            val context = LocalContext.current
+            var logo by remember { mutableStateOf(provided) }
+            LaunchedEffect(Unit) {
+                val station = RussianRadioStation(id.removePrefix("radio:"),title,"",provided,"","",0)
+                logo = RadioArtworkCatalog.resolve(context,station) ?: provided
+            }
+            RadioStationArtwork(title,logo,Modifier.size(side))
+        } else {
+            TvRecordingCover(id,artist,title,provided,side,angle)
+        }
     }
+}
+
+@Composable
+private fun TvRecordingCover(id: String, artist: String, title: String, provided: String?,
+    side: Dp, angle: State<Float>?) {
+    val context = LocalContext.current
     val original = remember { tvCovers(id, provided, null).firstOrNull() }
     var candidate by remember { mutableStateOf(original) }
     val image = candidate?.let { url ->
@@ -44,7 +58,7 @@ internal fun TvCover(id: String, artist: String, title: String, provided: String
     val failed = image?.state is AsyncImagePainter.State.Error
     LaunchedEffect(failed) {
         if (candidate != null && !failed) return@LaunchedEffect
-        if (id.startsWith("radio:") || id.startsWith("local:") || candidate != original) return@LaunchedEffect
+        if (id.startsWith("local:") || candidate != original) return@LaunchedEffect
         if (angle == null) delay(300) // Skip rows passing quickly on the remote.
         val backup = CoverLookup.resolve(context, artist, title, null)
         candidate = tvCovers(id, null, backup).firstOrNull { it != original }
@@ -86,12 +100,9 @@ internal fun TvNetworkImage(raw: String?, description: String, scale: ContentSca
                 attempt++
             }
         }
-        if (painter.state is AsyncImagePainter.State.Success) {
-            Image(painter,description,Modifier.fillMaxSize().testTag("tv-art-ready"),contentScale = scale)
-        } else {
-            fallback()
-            // AsyncImagePainter measures its request from the draw bounds.
-            Image(painter,null,Modifier.fillMaxSize(),contentScale = scale)
-        }
+        val ready = painter.state is AsyncImagePainter.State.Success
+        if (!ready) fallback()
+        Image(painter,if (ready) description else null,Modifier.fillMaxSize()
+            .then(if (ready) Modifier.testTag("tv-art-ready") else Modifier),contentScale = scale)
     }
 }

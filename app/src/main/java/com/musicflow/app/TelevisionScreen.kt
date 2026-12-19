@@ -261,7 +261,7 @@ private fun TvAudioQueue(player: MediaController?, first: FocusRequester, close:
             items(size) { i ->
                 val media = player?.takeIf { i < it.mediaItemCount }?.getMediaItemAt(i)
                 val item = media?.mediaMetadata
-                if (item != null && player != null) TvSongRow(i, item.title.toString(), item.artist?.toString().orEmpty(),
+                if (item != null) TvSongRow(i, item.title.toString(), item.artist?.toString().orEmpty(),
                     item.artworkUri?.toString(), index == i, id = media?.mediaId.orEmpty()) {
                     TrackResumeSettings.select(context, player, i)
                     player.play()
