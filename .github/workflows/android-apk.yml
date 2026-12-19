@@ -156,6 +156,33 @@ jobs:
           grep -F "name='com.musicflow.preview.tv.dev' versionCode='805' versionName='0.8.5-tv'" tv-package.txt
           grep -F 'leanback-launchable-activity:' tv-package.txt
           sha256sum "$apk"
+      - name: Verify the ARM64 phone against the emulator package
+        if: github.ref_name == 'feature/mobile-v0.8.6'
+        run: |
+          set -euo pipefail
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          cp "$apk" phone-universal.apk
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk phone-test.apk
+          gradle --no-daemon -PmusicflowTestArm64=true :app:assembleDebug
+          cp "$apk" phone.apk
+          python3 scripts/verify-tv-scenes.py phone.apk
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile("phone.apk") as phone, zipfile.ZipFile("phone-universal.apk") as full:
+              entries = {x for x in full.namelist() if not x.startswith("lib/x86_64/")}
+              assert set(phone.namelist()) == entries
+              assert all(phone.read(x) == full.read(x) for x in entries)
+              print(len(entries), 'phone entries identical')
+          PY
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          "$tools/apksigner" verify --verbose --print-certs phone.apk
+          "$tools/zipalign" -c -P 16 4 phone.apk
+          "$tools/aapt" dump badging phone.apk > phone.txt
+          grep -F "name='com.musicflow.preview.dev' versionCode='806' versionName='0.8.6-dev'" phone.txt
+          grep -F "native-code: 'arm64-v8a'" phone.txt
+          sha256sum phone.apk
+          mkdir -p app/build/outputs/apk/androidTest/debug
+          cp phone-test.apk app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
       - name: Upload APK
         if: success()
         uses: actions/upload-artifact@v4
@@ -167,24 +194,28 @@ jobs:
 
       # This development APK is near the single-file transfer limit of the review client.
       - name: Prepare verifiable review parts
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
+          if [[ "$GITHUB_REF_NAME" == feature/mobile-v0.8.6 ]]; then apk=phone.apk; fi
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
         with:
           name: review-aa
           path: review-aa
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
         with:
           name: review-ab
           path: review-ab
           retention-days: 2
+      - name: Restore universal APK for instrumentation
+        if: github.ref_name == 'feature/mobile-v0.8.6'
+        run: cp phone-universal.apk app/build/outputs/apk/debug/app-debug.apk
       - name: Enable hardware acceleration for music checks
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -226,6 +257,11 @@ jobs:
           disable-animations: true
           emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
           script: bash scripts/test-music-playback.sh
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('mobile-proof/*') != ''
+        with:
+          name: Mobile-proof
+          path: mobile-proof
       - name: Export search history screenshot
         if: always() && hashFiles('search-history.png') != ''
         uses: actions/upload-artifact@v4
@@ -241,7 +277,7 @@ jobs:
           path: vinyl.zip
           retention-days: 1
       - name: Check cinema portrait remote at 1080x2340
-        if: always() && (github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || github.ref_name == 'feature/genre-chart-clip-v0.7.99') && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        if: always() && (github.ref_name == 'feature/cinema-portrait-remote-v0.7.92' || (github.ref_name == 'feature/genre-chart-clip-v0.7.99' || github.ref_name == 'feature/mobile-v0.8.6')) && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
@@ -264,7 +300,7 @@ jobs:
           path: cinema-proof/*.png
           retention-days: 7
       - name: Check torrent portrait remote at 1080x2340
-        if: always() && github.ref_name == 'feature/genre-chart-clip-v0.7.99' && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
+        if: always() && (github.ref_name == 'feature/genre-chart-clip-v0.7.99' || github.ref_name == 'feature/mobile-v0.8.6') && hashFiles('app/build/outputs/apk/androidTest/debug/*.apk') != ''
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35

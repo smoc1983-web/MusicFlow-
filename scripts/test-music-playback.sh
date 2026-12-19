@@ -19,6 +19,7 @@ run_suite() {
     fi
 }
 
+if [[ "${GITHUB_REF_NAME:-}" == feature/mobile-v0.8.6 ]]; then bash scripts/test-mobile-scenes.sh; fi
 run_suite IptvM3uAndroidTest "2 tests"
 bash scripts/test-search-history.sh
 run_suite CatalogRelevanceAndroidTest "2 tests"
