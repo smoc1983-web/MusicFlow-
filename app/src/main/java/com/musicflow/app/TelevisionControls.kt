@@ -281,7 +281,17 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                     else -> Player.REPEAT_MODE_OFF
                 }
             }
-            if (!radio) ChartClipToggle(clip) { ChartClipPlayback.toggle(it) }
+            if (!radio && (clip.canSearch || clip.available)) {
+                val label = when {
+                    clip.checking -> "Проверка…"
+                    clip.enabled -> "Звук"
+                    clip.message != null -> "Клип недоступен"
+                    else -> "Клип"
+                }
+                TvControl(label,icon = Icons.Default.PlayArrow,selected = clip.enabled) {
+                    if (!clip.checking) ChartClipPlayback.toggle(!clip.enabled)
+                }
+            }
             Spacer(Modifier.weight(1f))
             Text(if (now.duration > 0) "На шкале   ←  −10 с     →  +10 с        ОК   Выбор" else "ОК   Выбор",
                 color = quiet, fontSize = 13.sp)

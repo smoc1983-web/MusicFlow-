@@ -56,7 +56,14 @@ internal fun TvAlbum(now: TvNow, first: FocusRequester, available: List<Track>,
                             notice = "Поиск записи…"
                             scope.launch {
                                 try {
-                                    val match = resolvePlayableAlbumTrack(artist,song.title,available,song.durationMs / 1000,scope)
+                                    val seconds = song.durationMs / 1000
+                                    val known = available.filter {
+                                        it.id.substringBefore(':') in setOf("zaycev","mailru") &&
+                                            recordingMatches(it,artist,song.title,seconds)
+                                    }
+                                    val match = if (known.isNotEmpty())
+                                        combineMusicTracks(emptyList(),known).first()
+                                    else PlaybackService.tvSongs?.first(ChartPlaylistQueue.Lookup(artist,song.title,seconds))
                                     if (player?.currentMediaItem?.mediaId != now.id) return@launch
                                     if (match == null) notice = "Для композиции нет доступного аудиопотока."
                                     else {

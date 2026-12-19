@@ -25,7 +25,7 @@ import kotlin.math.abs
 internal object ChartClipVerifier {
     suspend fun ready(context: Context, clip: ChartClipSource.Candidate, expectedDurationMs: Long = 0L): Boolean {
         return try {
-            val stream = ChartClipSource.resolve(clip, refresh = true) ?: return false
+            val stream = ChartClipSource.resolve(clip, refresh = true, tv = context.isMusicFlowTv) ?: return false
             withContext(Dispatchers.Main.immediate) {
                 val http = DefaultHttpDataSource.Factory()
                     .setConnectTimeoutMs(TvPlaybackTuning.CONNECT_TIMEOUT_MS)
@@ -33,7 +33,12 @@ internal object ChartClipVerifier {
                     .setDefaultRequestProperties(mapOf("Referer" to "https://rutube.ru/video/${clip.id}/"))
                 val verifier = ExoPlayer.Builder(context.applicationContext)
                     .setMediaSourceFactory(DefaultMediaSourceFactory(DefaultDataSource.Factory(context, http)))
-                    .build()
+                    .apply {
+                        if (context.isMusicFlowTv) setLoadControl(
+                            androidx.media3.exoplayer.DefaultLoadControl.Builder()
+                                .setBufferDurationsMs(2_000,5_000,400,1_000).build()
+                        )
+                    }.build()
                 try {
                     verifier.volume = 0f
                     verifier.playWhenReady = false

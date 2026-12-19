@@ -27,7 +27,9 @@ private fun encodedMailParam(value: String): String = URLEncoder.encode(value, "
  * MusicData contains File, URL, Author, Name and DurationInSeconds.
  * The MP3 endpoint moosic.my.mail.ru supports HTTP 206 byte-range playback.
  */
-internal suspend fun mailRuTracks(query: String): List<Track> = withContext(Dispatchers.IO) {
+internal suspend fun mailRuTracks(query: String): List<Track> = mailRuTracks(query,false)
+
+internal suspend fun mailRuTracks(query: String, tv: Boolean): List<Track> = withContext(Dispatchers.IO) {
     val requested = query.trim()
     if (requested.isBlank()) return@withContext emptyList()
 
@@ -49,15 +51,20 @@ internal suspend fun mailRuTracks(query: String): List<Track> = withContext(Disp
     val queryString = fields.entries.joinToString("&") { (key, value) ->
         encodedMailParam(key) + "=" + encodedMailParam(value)
     }
-    val connection = (URL("$MAILRU_API?$queryString").openConnection() as HttpURLConnection).apply {
+    val headers = mapOf(
+        "User-Agent" to MAILRU_USER_AGENT,
+        "Referer" to MAILRU_WEB + encodedMailParam(requested).replace("+", "%20"),
+        "X-Requested-With" to "XMLHttpRequest",
+        "Accept-Language" to "ru-RU,ru;q=0.9,en;q=0.5",
+        "Accept" to "application/json, text/plain, */*"
+    )
+    val url = "$MAILRU_API?$queryString"
+    if (tv) return@withContext parseMailRuSearchJson(TvSongHttp.get(url,headers,1_500_000))
+    val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 16_000
         instanceFollowRedirects = true
-        setRequestProperty("User-Agent", MAILRU_USER_AGENT)
-        setRequestProperty("Referer", MAILRU_WEB + encodedMailParam(requested).replace("+", "%20"))
-        setRequestProperty("X-Requested-With", "XMLHttpRequest")
-        setRequestProperty("Accept-Language", "ru-RU,ru;q=0.9,en;q=0.5")
-        setRequestProperty("Accept", "application/json, text/plain, */*")
+        headers.forEach { (name,value) -> setRequestProperty(name,value) }
     }
     val text = try {
         val status = connection.responseCode

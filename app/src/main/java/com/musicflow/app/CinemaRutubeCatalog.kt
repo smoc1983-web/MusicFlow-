@@ -200,7 +200,7 @@ internal object CinemaRutubeCatalog {
      * A non-empty first page is not evidence that all episodes were found.
      */
     suspend fun searchEpisodesPages(
-        query: String, sourceId: String, maxPages: Int = 3
+        query: String, sourceId: String, maxPages: Int = 3, tvClip: Boolean = false
     ): List<CinemaTitle> = withContext(Dispatchers.IO) {
         val term = query.trim().take(90)
         if (term.length < 3) return@withContext emptyList()
@@ -214,7 +214,7 @@ internal object CinemaRutubeCatalog {
             val address = next ?: break
             if (!visited.add(address)) break
             val loaded = try {
-                parseVideos(get(address), sourceId, "Поиск RUTUBE")
+                parseVideos(if (tvClip) TvSongHttp.clip(address) else get(address), sourceId, "Поиск RUTUBE")
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
             } catch (_: Exception) {

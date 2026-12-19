@@ -21,7 +21,8 @@ internal data class ChartClipUi(
     val available: Boolean = false,
     val enabled: Boolean = false,
     val checking: Boolean = false,
-    val message: String? = null
+    val message: String? = null,
+    val canSearch: Boolean = false
 )
 
 /** Service-owned state, retained when the dialog or Activity is recreated. */
@@ -111,12 +112,18 @@ internal class ChartClipPlayback(
             updateCurrentTracks()
             return
         }
+        // On TV a playable song must not compete with a second HLS player.
+        // Discover a video only when explicitly requested or after audio failed.
+        if (context.isMusicFlowTv && discoverOverride == null) {
+            mutableUi.value = ChartClipUi(canSearch = true)
+            return
+        }
         val token = generation
         // Verify a candidate without touching the ongoing audio. The temporary
         // verifier is always paused and muted and never owns a MediaSession.
         lookup = scope.launch {
             val found = if (discoverOverride == null) {
-                ChartClipSource.discover(artist, title, ::probeSafely)
+                ChartClipSource.discover(artist, title, accept = ::probeSafely)
             } else {
                 val proposed = discoverOverride.invoke(artist, title)
                 if (proposed != null && probeSafely(proposed)) proposed else null
@@ -161,18 +168,41 @@ internal class ChartClipPlayback(
             mutableUi.value = state.copy(enabled = false)
             return
         }
-        if (!state.available || state.checking) return
+        if (state.checking) return
+        if (state.canSearch && !state.available) {
+            val (artist,title) = chartIdentity() ?: return
+            val token = generation
+            mutableUi.value = state.copy(checking = true,message = null)
+            lookup = scope.launch {
+                val clip = ChartClipSource.tvClip(context,artist,title,player.duration)
+                if (token != generation || currentIsClip()) return@launch
+                if (clip == null) {
+                    mutableUi.value = state.copy(message = "Клип недоступен")
+                    return@launch
+                }
+                candidate = clip
+                mutableUi.value = ChartClipUi(available = true)
+                switchToClip(clip, verifiedNow = true)
+            }
+            return
+        }
+        if (!state.available) return
         val clip = candidate ?: return
         if (currentIsClip()) {
             mutableUi.value = state.copy(enabled = true, message = null)
             return
         }
+        switchToClip(clip, verifiedNow = false)
+    }
+
+    private fun switchToClip(clip: ChartClipSource.Candidate, verifiedNow: Boolean) {
+        val state = mutableUi.value
         val token = generation
         mutableUi.value = state.copy(checking = true, message = null)
         switching = scope.launch {
             // A previously available clip may have expired. Keep the primary
             // audio playing until a fresh, paused/muted verification succeeds.
-            val verified = probeSafely(clip)
+            val verified = verifiedNow || probeSafely(clip)
             if (token != generation) return@launch
             if (!verified) {
                 mutableUi.value = ChartClipUi(message = "Клип недоступен")

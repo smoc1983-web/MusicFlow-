@@ -22,12 +22,17 @@ private const val ZAYCEV_AGENT =
  * GET track/play/{hash} -> short-lived native MP3 URL (dl.zaycev.net)
  * The latter supports HTTP 206 audio/mpeg. No browser or account required.
  */
-internal suspend fun zaycevTracks(query: String): List<Track> = withContext(Dispatchers.IO) {
+internal suspend fun zaycevTracks(query: String): List<Track> = zaycevTracks(query,false)
+
+internal suspend fun zaycevTracks(query: String, tv: Boolean): List<Track> = withContext(Dispatchers.IO) {
     val term = query.trim()
     if (term.isBlank()) return@withContext emptyList()
     val address = ZAYCEV_API + "pages/search/tracks?q=" +
         URLEncoder.encode(term, "UTF-8") + "&page=1&limit=40"
-    val root = zaycevRequest(address)
+    val root = if (tv) JSONObject(TvSongHttp.get(address,mapOf(
+        "User-Agent" to ZAYCEV_AGENT, "Accept" to "application/json",
+        "Accept-Language" to "ru-RU,ru;q=0.9", "Referer" to "https://zaycev.net/"
+    ),450_000)) else zaycevRequest(address)
     // Zaycev shows Top-100 when a query has no matches. Never present those
     // unrelated popular songs as search results for the user's query.
     if (root.optBoolean("popularInSearch", false)) {
@@ -75,7 +80,7 @@ internal object ZaycevStreamResolver {
         pseudoUri.lastPathSegment?.let { cache.remove(it) }
     }
 
-    fun resolve(pseudoUri: Uri): Uri {
+    fun resolve(pseudoUri: Uri, tv: Boolean = false): Uri {
         require(pseudoUri.scheme == "zaycev" &&
             pseudoUri.host == "track" &&
             pseudoUri.pathSegments.size == 1
@@ -88,7 +93,7 @@ internal object ZaycevStreamResolver {
         }
         val request = JSONObject().put("trackIds", org.json.JSONArray().put(id.toLong()))
             .put("subscription", false)
-        val meta = zaycevRequest(ZAYCEV_API + "track/filezmeta", request)
+        val meta = zaycevRequest(ZAYCEV_API + "track/filezmeta", request, tv)
         val tracks = meta.optJSONArray("tracks") ?: throw IOException("Сайт не вернул данные потока")
         val hash = (0 until tracks.length())
             .mapNotNull { tracks.optJSONObject(it) }
@@ -96,7 +101,7 @@ internal object ZaycevStreamResolver {
             ?.optString("streaming").orEmpty()
         if (!hashRegex.matches(hash)) throw IOException("Zaycev не предоставил ссылку воспроизведения")
         val response = zaycevRequest(
-            ZAYCEV_API + "track/play/" + URLEncoder.encode(hash, "UTF-8")
+            ZAYCEV_API + "track/play/" + URLEncoder.encode(hash, "UTF-8"), tv = tv
         )
         val rawUrl = response.optString("url")
         val media = Uri.parse(rawUrl)
@@ -113,10 +118,10 @@ internal object ZaycevStreamResolver {
     }
 }
 
-private fun zaycevRequest(url: String, body: JSONObject? = null): JSONObject {
+private fun zaycevRequest(url: String, body: JSONObject? = null, tv: Boolean = false): JSONObject {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-        connectTimeout = 9_000
-        readTimeout = 11_000
+        connectTimeout = if (tv) 4_000 else 9_000
+        readTimeout = if (tv) 6_000 else 11_000
         instanceFollowRedirects = true
         setRequestProperty("User-Agent", ZAYCEV_AGENT)
         setRequestProperty("Accept", "application/json")

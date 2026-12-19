@@ -282,6 +282,7 @@ private fun MusicScreen(
     val focusManager = LocalFocusManager.current
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val homeSequence = remember { AtomicInteger(0) }
+    var tvSelection by remember { mutableStateOf<Job?>(null) }
     var pendingHomeSong by remember { mutableStateOf<String?>(null) }
     var homePlaybackMessage by remember { mutableStateOf<String?>(null) }
     val favorites = remember { mutableStateListOf<Track>().also { it.addAll(saved()) } }
@@ -488,6 +489,13 @@ private fun MusicScreen(
                     syncPlaybackState(player)
                 }
                 override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                    if (reason == androidx.media3.common.Player.MEDIA_ITEM_TRANSITION_REASON_SEEK &&
+                        tvSelection?.isActive == true) {
+                        tvSelection?.cancel()
+                        homeSequence.incrementAndGet()
+                        pendingHomeSong = null
+                        homePlaybackMessage = null
+                    }
                     updateActiveMedia(mediaItem)
                 }
                 override fun onMediaMetadataChanged(mediaMetadata: MediaMetadata) {
@@ -551,7 +559,10 @@ private fun MusicScreen(
         homeSequence.incrementAndGet()
         pendingHomeSong = null
         homePlaybackMessage = null
-        if (context.isMusicFlowTv) TorrentAudioPlayback.stop(context)
+        if (context.isMusicFlowTv) {
+            tvSelection?.cancel()
+            TorrentAudioPlayback.stop(context)
+        }
         queueCatalog = list.toList()
         if (radioPlaylist) {
             // Switching to another station must NOT undo an explicitly selected
@@ -599,6 +610,7 @@ private fun MusicScreen(
 
     fun stopMusic() {
         if (context.isMusicFlowTv) {
+            tvSelection?.cancel()
             homePlaybackMessage = null
             pendingHomeSong = null
             homeSequence.incrementAndGet()
@@ -619,10 +631,20 @@ private fun MusicScreen(
         val request = homeSequence.incrementAndGet()
         pendingHomeSong = song.id
         homePlaybackMessage = "Подключение: " + song.title
-        scope.launch {
-            // Resolve only the selected entry upfront. The remaining Zaycev links
-            // are resolved lazily by Media3 as playback advances through the queue.
-            val candidate = resolveRecommendedTrack(song.artist, song.title)
+        if (context.isMusicFlowTv) {
+            tvSelection?.cancel()
+            // Editorial pages already contain the provider's stable recording ID.
+            val native = buildHomePlaylistQueue(song,section,null)
+            if (native != null) {
+                queueAndPlay(native.tracks,native.selectedIndex,homePlaylist = true)
+                return
+            }
+        }
+        val selection = scope.launch {
+            val lookup = PlaybackService.tvSongs
+            val candidate = if (lookup != null) lookup.first(ChartPlaylistQueue.Lookup(
+                song.artist.trim().replace(Regex("(?i)^by\\s+"),""),song.title,song.durationSec))
+                else resolveRecommendedTrack(song.artist, song.title)
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
             val queue = buildHomePlaylistQueue(song, section, candidate)
@@ -636,15 +658,19 @@ private fun MusicScreen(
                     "; chosen=" + queue.selectedIndex)
             }
         }
+        if (context.isMusicFlowTv) tvSelection = selection
     }
 
     fun playChartSong(song: TopSong, chartSection: List<TopSong>) {
         val request = homeSequence.incrementAndGet()
         pendingHomeSong = "chart:" + musicKey(song.artist) + ":" + musicKey(song.title)
         homePlaybackMessage = "Поиск записи: " + song.artist + " — " + song.title
-        scope.launch {
+        tvSelection?.cancel()
+        val selection = scope.launch {
             val candidate = try {
-                findRecording(song.artist, song.title).firstOrNull()
+                val lookup = PlaybackService.tvSongs
+                if (lookup != null) lookup.first(ChartPlaylistQueue.Lookup(song.artist,song.title))
+                else findRecording(song.artist, song.title).firstOrNull()
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
@@ -652,6 +678,8 @@ private fun MusicScreen(
                 null
             }
             if (request != homeSequence.get()) return@launch
+            if (candidate == null && context.isMusicFlowTv)
+                homePlaybackMessage = "Аудио недоступно. Проверка клипа…"
             val playable = candidate ?: ChartClipSource.fallback(context, song.artist, song.title)
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
@@ -666,6 +694,7 @@ private fun MusicScreen(
                 homePlaybackMessage = "Запись и подходящий ролик недоступны: " + song.artist + " — " + song.title
             }
         }
+        if (context.isMusicFlowTv) tvSelection = selection
     }
 
     fun isCurrentRadioFavorite(): Boolean {
