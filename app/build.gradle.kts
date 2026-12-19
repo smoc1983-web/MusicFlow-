@@ -16,8 +16,8 @@ android {
         versionCode = 798
         versionName = "0.7.98"
         if (tvBuild) {
-            versionCode = 804
-            versionName = "0.8.4"
+            versionCode = 805
+            versionName = "0.8.5"
         }
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
@@ -73,6 +73,7 @@ android {
         packaging.jniLibs.useLegacyPackaging = true
         sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
         sourceSets["debug"].res.srcDir("src/tv/res")
+        sourceSets["debug"].assets.srcDir("src/tv/assets")
         sourceSets["test"].java.srcDir("src/tvUnit/java")
         sourceSets["androidTest"].java.srcDir("src/tvAndroidTest/java")
     }

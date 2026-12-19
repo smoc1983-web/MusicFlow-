@@ -103,8 +103,9 @@ internal fun TelevisionScreen(
         page = TvPage.Torrents
     }, { TorrentPreferences.setSkipVpnWarning(context, true) })
 
+    val scene = rememberTvScene(theme)
     Box(Modifier.fillMaxSize()) {
-        TvBackdrop(page == TvPage.Home)
+        TvBackdrop(page == TvPage.Home, theme, scene)
         if (playerOpen) {
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { if (audioPage != TvAudioPage.Playing) audioPage = TvAudioPage.Playing else playerOpen = false },
@@ -113,7 +114,7 @@ internal fun TelevisionScreen(
                 val audioFocus = remember(audioPage) { FocusRequester() }
                 fun closePanel() { audioPage = TvAudioPage.Playing }
                 Box(Modifier.fillMaxSize().tvFocusRing()) {
-                    TvBackdrop(false)
+                    TvBackdrop(false, theme, scene)
                     when (audioPage) {
                         TvAudioPage.Playing -> TvPlaying(now, audioFocus, actions.favorite,
                             { playerOpen = false }, { audioPage = it }, { utility = it })

@@ -12,6 +12,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -59,20 +62,52 @@ internal fun TvMusicMenu(first: FocusRequester, last: TvPage?, navigate: (TvPage
 @Composable
 internal fun TvThemes(first: FocusRequester, theme: MusicFlowStyle, choose: (MusicFlowStyle) -> Unit) {
     val initial = remember { theme }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        for (style in MusicFlowStyle.entries) {
-            val palette = musicFlowPalette(style)
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(Modifier.background(palette.background, corners).padding(10.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    for (color in listOf(palette.accent,palette.gradientTop,palette.foreground)) {
-                        Box(Modifier.size(18.dp).background(color,androidx.compose.foundation.shape.CircleShape))
+    var preview by remember { mutableStateOf(theme) }
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(22.dp)) {
+        Column(Modifier.width(310.dp).fillMaxHeight().verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            for (style in MusicFlowStyle.entries) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(76.dp,43.dp).clip(corners).background(panelTint)) {
+                        rememberTvScene(style,8)?.let {
+                            Image(it,null,Modifier.fillMaxSize(),contentScale = ContentScale.Crop)
+                        }
+                    }
+                    TvControl(style.title, Modifier.weight(1f)
+                        .then(if (style == initial) Modifier.focusRequester(first) else Modifier)
+                        .onFocusChanged { if (it.isFocused) preview = style },
+                        if (style == theme) Icons.Default.Check else null, selected = style == theme) {
+                        preview = style
+                        choose(style)
                     }
                 }
-                TvControl(style.title, Modifier.width(240.dp).then(if (style == initial) Modifier.focusRequester(first) else Modifier),
-                    if (style == theme) Icons.Default.Check else Icons.Default.Palette, selected = style == theme) { choose(style) }
-                Text(style.subtitle, Modifier.weight(1f), color = quiet, fontSize = 15.sp)
             }
+        }
+        ThemePreview(preview,preview == theme,Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun ThemePreview(style: MusicFlowStyle, applied: Boolean, modifier: Modifier) {
+    val palette = musicFlowPalette(style)
+    Column(modifier.verticalScroll(rememberScrollState()).clip(corners)
+        .background(palette.background).border(1.dp,cream.copy(.23f),corners)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
+            rememberTvScene(style,2)?.let {
+                Image(it,null,Modifier.fillMaxSize().testTag("tv-preview-" + style.scene),
+                    contentScale = ContentScale.Fit,filterQuality = FilterQuality.High)
+            }
+        }
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically,horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for (color in listOf(palette.accent,palette.gradientTop,palette.foreground)) {
+                    Box(Modifier.size(15.dp).background(color,androidx.compose.foundation.shape.CircleShape))
+                }
+                Spacer(Modifier.weight(1f))
+                Text(if (applied) "Выбрано" else "ОК  ·  Применить",
+                    color = palette.accent, fontWeight = FontWeight.Bold,fontSize = 15.sp)
+            }
+            Text(style.subtitle,color = palette.foreground,fontSize = 16.sp,lineHeight = 21.sp)
         }
     }
 }

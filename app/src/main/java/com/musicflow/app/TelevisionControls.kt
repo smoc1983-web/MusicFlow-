@@ -15,8 +15,6 @@ import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.*
-import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -53,21 +51,6 @@ internal fun TvPage.symbol() = when (this) {
     TvPage.Chart -> Icons.Default.BarChart
     TvPage.Genres -> Icons.Default.LibraryMusic
     else -> Icons.Default.PlayArrow
-}
-
-@Composable
-internal fun TvBackdrop(home: Boolean) {
-    val palette = LocalMusicFlowPalette.current
-    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.gradientTop, palette.gradientBottom)))) {
-        if (!palette.isFestive) return@Box
-        Image(painterResource(R.drawable.tv_winter), null,
-            Modifier.align(Alignment.TopEnd).fillMaxWidth(.83f).aspectRatio(16f / 9f),
-            contentScale = ContentScale.Crop)
-        Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
-            0.18f to night, .38f to night.copy(alpha = .80f), .80f to Color.Transparent))
-            .background(Brush.verticalGradient(0f to Color.Transparent, .41f to Color.Transparent, .8f to night)))
-        if (!home) Box(Modifier.fillMaxSize().background(night.copy(alpha = .56f)))
-    }
 }
 
 @Composable
