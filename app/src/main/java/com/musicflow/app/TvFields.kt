@@ -28,7 +28,7 @@ internal fun Modifier.tvHighlight(): Modifier = composed {
     if (!LocalContext.current.isMusicFlowTv) return@composed this
     var focus by remember { mutableStateOf(false) }
     onFocusChanged { focus = it.isFocused }
-        .then(if (focus) Modifier.border(3.dp, honey, corners) else Modifier)
+        .then(if (focus) Modifier.border(5.dp, honey, corners).background(honey.copy(.17f), corners) else Modifier)
 }
 
 @Composable

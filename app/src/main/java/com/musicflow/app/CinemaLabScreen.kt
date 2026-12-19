@@ -934,10 +934,14 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
 }
 
 @Composable
-private fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
+internal fun CinemaPoster(url: String?, modifier: Modifier = Modifier) {
     Box(modifier.clip(RoundedCornerShape(12.dp)).background(seasonalColor(Color(0xFF343248), Color(0xFF4D3022))),
         contentAlignment = Alignment.Center) {
-        if (!url.isNullOrBlank()) {
+        if (LocalContext.current.isMusicFlowTv) {
+            TvNetworkImage(url,"Постер",ContentScale.Crop) {
+                Icon(Icons.Filled.Movie,null,tint = CinemaPurple)
+            }
+        } else if (!url.isNullOrBlank()) {
             Image(
                 painter = rememberAsyncImagePainter(url),
                 contentDescription = null,

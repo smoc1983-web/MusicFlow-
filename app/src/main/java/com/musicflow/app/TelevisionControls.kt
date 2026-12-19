@@ -26,11 +26,11 @@ import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 
-internal val honey = Color(0xFFFFC47D)
-internal val cream = Color(0xFFFFF3E4)
-internal val night = Color(0xFF100E10)
-internal val quiet = Color(0xFFE9DED3)
-internal val panelTint = Color(0xED242123)
+internal val honey: Color @Composable get() = LocalMusicFlowPalette.current.accent
+internal val cream: Color @Composable get() = LocalMusicFlowPalette.current.foreground
+internal val night: Color @Composable get() = LocalMusicFlowPalette.current.background
+internal val quiet: Color @Composable get() = LocalMusicFlowPalette.current.muted
+internal val panelTint: Color @Composable get() = LocalMusicFlowPalette.current.surface.copy(alpha = .96f)
 internal val corners = RoundedCornerShape(10.dp)
 
 internal fun TvPage.symbol() = when (this) {
@@ -45,13 +45,21 @@ internal fun TvPage.symbol() = when (this) {
     TvPage.Settings -> Icons.Default.Settings
     TvPage.Queue -> Icons.Default.QueueMusic
     TvPage.History -> Icons.Default.History
+    TvPage.Collections -> Icons.Default.LibraryMusic
+    TvPage.Popular -> Icons.Default.Whatshot
+    TvPage.Fresh -> Icons.Default.NewReleases
+    TvPage.Local -> Icons.Default.FolderOpen
+    TvPage.Themes -> Icons.Default.Palette
+    TvPage.Chart -> Icons.Default.BarChart
     TvPage.Genres -> Icons.Default.LibraryMusic
     else -> Icons.Default.PlayArrow
 }
 
 @Composable
 internal fun TvBackdrop(home: Boolean) {
-    Box(Modifier.fillMaxSize().background(night)) {
+    val palette = LocalMusicFlowPalette.current
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(palette.gradientTop, palette.gradientBottom)))) {
+        if (!palette.isFestive) return@Box
         Image(painterResource(R.drawable.tv_winter), null,
             Modifier.align(Alignment.TopEnd).fillMaxWidth(.83f).aspectRatio(16f / 9f),
             contentScale = ContentScale.Crop)
@@ -73,16 +81,16 @@ internal fun TvClock() {
 internal fun TvControl(label: String, modifier: Modifier = Modifier, icon: ImageVector? = null,
     selected: Boolean = false, iconOnly: Boolean = false, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
-    val tint = if (focused) night else if (selected) honey else cream
+    val tint = if (focused) (if (LocalMusicFlowPalette.current.isLight) Color.White else Color.Black) else if (selected) honey else cream
     Row(modifier.heightIn(min = 47.dp).onFocusChanged { focused = it.isFocused }
-        .border(2.5.dp, if (focused) cream else Color.Transparent, corners)
-        .padding(3.dp).clip(RoundedCornerShape(7.dp))
-        .background(if (focused) honey else if (selected) Color(0xFF422A1F) else Color.White.copy(.075f))
+        .border(3.dp, if (focused) cream else if (selected) honey else Color.Transparent, corners)
+        .padding(3.dp).background(if (focused) night else Color.Transparent,corners).padding(2.dp).clip(RoundedCornerShape(7.dp))
+        .background(if (focused) honey else if (selected) honey.copy(.20f) else cream.copy(.10f))
         .clickable(onClick = onClick).padding(horizontal = 11.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
         if (icon != null) Icon(icon, if (iconOnly) label else null, Modifier.size(23.dp), tint)
         if (!iconOnly) Text(label, color = tint, maxLines = 1, overflow = TextOverflow.Ellipsis,
-            fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
+            fontWeight = if (focused) FontWeight.ExtraBold else FontWeight.SemiBold, fontSize = 16.sp)
     }
 }
 
@@ -99,13 +107,13 @@ internal fun TvRail(page: TvPage, fallback: FocusRequester, navigate: (TvPage) -
             for (dest in TvPage.entries.takeWhile { it != TvPage.Settings }) {
                 TvControl(dest.title, Modifier.fillMaxWidth().testTag("rail-" + dest.name)
                     .then(if (dest == TvPage.Home) Modifier.focusRequester(fallback) else Modifier), dest.symbol(),
-                    selected = page == dest || dest == TvPage.Music && page in listOf(TvPage.Chart,TvPage.Genres)) {
+                    selected = page == dest || dest == TvPage.Music && page in tvMusicPages && page !in listOf(TvPage.Search,TvPage.Favorites)) {
                     navigate(dest)
                 }
             }
         }
         TvControl("Настройки", Modifier.fillMaxWidth().testTag("rail-Settings"), TvPage.Settings.symbol(),
-            selected = page == TvPage.Settings) { navigate(TvPage.Settings) }
+            selected = page == TvPage.Settings || page == TvPage.Themes) { navigate(TvPage.Settings) }
     }
 }
 
@@ -131,12 +139,13 @@ internal fun TvHome(first: FocusRequester, selected: TvPage?, navigate: (TvPage)
             tiles.forEachIndexed { i, dest ->
                 var focused by remember { mutableStateOf(false) }
                 Column(Modifier.weight(1f).initial(dest).height(84.dp).clip(corners)
-                    .background(Brush.linearGradient(listOf(Color(colors[i]), panelTint)))
-                    .border(if (focused) 3.dp else 1.dp, if (focused) honey else Color.White.copy(.1f), corners)
+                    .background(Brush.linearGradient(listOf(if (focused) honey else if (LocalMusicFlowPalette.current.isFestive) Color(colors[i]) else honey.copy(.25f), if (focused) honey else panelTint)))
+                    .border(if (focused) 4.dp else 1.dp, if (focused) cream else cream.copy(.15f), corners)
                     .onFocusChanged { focused = it.isFocused }.clickable { navigate(dest) }.padding(12.dp),
                     verticalArrangement = Arrangement.SpaceBetween) {
-                    Icon(dest.symbol(), null, Modifier.size(22.dp), cream)
-                    Text(dest.title, color = cream, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+                    val ink = if (focused) night else cream
+                    Icon(dest.symbol(), null, Modifier.size(22.dp), ink)
+                    Text(dest.title, color = ink, fontSize = 16.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -185,7 +194,7 @@ internal fun TvNowBar(now: TvNow, onOpen: () -> Unit) {
         if (now.title.isBlank()) {
             Text("Стрелки   Навигация        ОК   Выбор        Назад   К разделам", color = quiet, fontSize = 13.sp)
         } else {
-            VinylArtwork(now.art, now.angle, 37.dp, "Обложка")
+            now.sleeve(46.dp)
             TvControl(now.title + "  ·  " + now.artist, Modifier.weight(1f), onClick = onOpen)
             Spacer(Modifier.width(10.dp))
             Text(if (now.duration > 0) tvTime(now.position) + " / " + tvTime(now.duration) else now.status.orEmpty(),
@@ -196,21 +205,37 @@ internal fun TvNowBar(now: TvNow, onOpen: () -> Unit) {
 }
 
 @Composable
-internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, back: () -> Unit, queue: () -> Unit) {
+internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, back: () -> Unit,
+    panel: (TvAudioPage) -> Unit, utility: (TvUtility) -> Unit) {
+    val player = now.controller
+    val radio = now.id.startsWith("radio:")
+    var shuffle by remember(player) { mutableStateOf(player?.shuffleModeEnabled == true) }
+    var mode by remember(player) { mutableIntStateOf(player?.repeatMode ?: Player.REPEAT_MODE_OFF) }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onShuffleModeEnabledChanged(shuffleModeEnabled: Boolean) { shuffle = shuffleModeEnabled }
+            override fun onRepeatModeChanged(repeatMode: Int) { mode = repeatMode }
+        }
+        player?.addListener(listener)
+        onDispose { player?.removeListener(listener) }
+    }
     val clip by ChartClipPlayback.ui.collectAsState()
-    val cover by rememberCoverArt(now.artist, now.title, now.art)
     Column(Modifier.fillMaxSize().padding(horizontal = 42.dp, vertical = 24.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             TvControl("К списку", icon = Icons.Default.ArrowBack) { back() }
             Spacer(Modifier.weight(1f))
-            TvClock()
+            if (!radio && !now.id.startsWith("local:"))
+                TvControl("Альбом", icon = Icons.Default.Album) { panel(TvAudioPage.Album) }
+            if (!radio) TvControl("Текст песни", icon = Icons.Default.Subject) { panel(TvAudioPage.Lyrics) }
+            TvControl("Эквалайзер", icon = Icons.Default.GraphicEq) { utility(TvUtility.Equalizer) }
+            TvControl("Таймер сна", icon = Icons.Default.Timer) { utility(TvUtility.Timer) }
         }
         Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(28.dp)) {
             Box(Modifier.weight(.43f), contentAlignment = Alignment.Center) {
                 if (now.controller != null && clip.enabled && clip.available) {
                     ChartClipView(now.controller, Modifier.fillMaxWidth().aspectRatio(16f/9f))
-                } else VinylArtwork(cover, now.angle, 238.dp, "Обложка")
+                } else now.sleeve(238.dp)
             }
             Column(Modifier.weight(.57f)) {
                 Text(now.status ?: if (now.playing) "Сейчас играет" else "Пауза", color = honey, fontSize = 14.sp)
@@ -239,13 +264,24 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                     TvControl("Избранное", icon = if (now.liked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
                         iconOnly = true, selected = now.liked, onClick = favorite)
                     TvTransport(now, first)
-                    TvControl("Очередь", icon = Icons.Default.QueueMusic, iconOnly = true, onClick = queue)
+                    TvControl("Очередь", icon = Icons.Default.QueueMusic, iconOnly = true, onClick = { panel(TvAudioPage.Queue) })
                 }
             }
         }
         HorizontalDivider(color = Color.White.copy(.12f))
         Row(Modifier.height(50.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            ChartClipToggle(clip) { ChartClipPlayback.toggle(it) }
+            TvControl("Случайный порядок",icon = Icons.Default.Shuffle,selected = shuffle,iconOnly = true) {
+                player?.shuffleModeEnabled = !shuffle
+            }
+            if (!radio) TvControl("Повтор", icon = if (mode == Player.REPEAT_MODE_ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                selected = mode != Player.REPEAT_MODE_OFF,iconOnly = true) {
+                player?.repeatMode = when(mode) {
+                    Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                    Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                    else -> Player.REPEAT_MODE_OFF
+                }
+            }
+            if (!radio) ChartClipToggle(clip) { ChartClipPlayback.toggle(it) }
             Spacer(Modifier.weight(1f))
             Text(if (now.duration > 0) "На шкале   ←  −10 с     →  +10 с        ОК   Выбор" else "ОК   Выбор",
                 color = quiet, fontSize = 13.sp)

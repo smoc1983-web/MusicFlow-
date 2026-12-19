@@ -507,7 +507,8 @@ internal fun RuVideoHubTvScreen(
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
+                    if (context.isMusicFlowTv) TvLogo(channel,54.dp)
+                    else Image(
                         painter = rememberAsyncImagePainter(channel.logo),
                         contentDescription = channel.title,
                         contentScale = ContentScale.Fit,

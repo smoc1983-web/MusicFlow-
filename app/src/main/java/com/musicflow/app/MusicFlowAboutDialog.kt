@@ -115,6 +115,7 @@ internal fun MusicFlowAboutDialog(onDismiss: () -> Unit) {
     }
 
     AlertDialog(
+        modifier = androidx.compose.ui.Modifier.tvFocusRing(),
         onDismissRequest = { if (!downloading) onDismiss() },
         containerColor = palette.surface,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(24.dp),

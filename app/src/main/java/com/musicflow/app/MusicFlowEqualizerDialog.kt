@@ -29,6 +29,7 @@ internal fun MusicFlowEqualizerDialog(onDismiss: () -> Unit) {
     }
 
     AlertDialog(
+        modifier = androidx.compose.ui.Modifier.tvFocusRing(),
         onDismissRequest = onDismiss,
         title = { Text("Звук · эквалайзер", color = palette.foreground) },
         containerColor = palette.surface,

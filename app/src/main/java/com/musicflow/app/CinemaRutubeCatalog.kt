@@ -136,7 +136,7 @@ internal object CinemaRutubeCatalog {
     }
 
     private fun safeImage(raw: String): String? =
-        raw.takeIf(CinemaLabSources::isSafeHttps)
+        tvImageAddress(raw)?.takeIf(CinemaLabSources::isSafeHttps)
 
     fun parseVideos(raw: String, sourceId: String, genre: String): CinemaRutubePage {
         val obj = JSONObject(raw)

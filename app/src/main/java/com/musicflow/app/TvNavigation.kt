@@ -4,6 +4,7 @@ internal enum class TvPage(val title: String) {
     Home("Главная"), Search("Поиск"), Music("Музыка"), Radio("Радио"), Cinema("Кино"),
     Channels("ТВ"), Torrents("Торренты"), Favorites("Избранное"), Settings("Настройки"),
     History("История"), Chart("ТОП песен"), Genres("Жанры"), Local("Моя музыка"),
+    Popular("Популярное"), Fresh("Новинки"), Collections("Подборки"), Themes("Оформление"),
     Queue("Очередь"), Player("Плеер"), Diagnostics("Диагностика");
 
     fun backTo(source: TvPage) = when (this) {
@@ -28,3 +29,9 @@ internal fun tvNeedsX86Engine(cpu: String, nativeLibraryDir: String): Boolean {
     val intel = cpu in setOf("x86", "x86_64", "i386", "i686", "amd64")
     return intel && nativeLibraryDir.trimEnd('/').substringAfterLast('/') in setOf("arm", "arm64")
 }
+
+internal val tvMusicPages = listOf(
+    TvPage.Chart, TvPage.Genres, TvPage.Collections,
+    TvPage.Popular, TvPage.Fresh, TvPage.Search,
+    TvPage.Local, TvPage.Favorites, TvPage.History
+)

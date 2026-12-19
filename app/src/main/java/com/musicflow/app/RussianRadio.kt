@@ -202,8 +202,8 @@ internal fun RussianRadioScreen(
         ) {
             items(shown, key = { it.uuid }) { station ->
                 // Metadata-only lookup; no Radio Browser stations or streams added.
-                val logo by produceState<String?>(station.favicon, station.uuid) {
-                    value = RadioArtworkCatalog.resolve(context, station)
+                val logo by produceState<String?>(station.favicon, station.uuid, station.favicon) {
+                    value = RadioArtworkCatalog.resolve(context, station) ?: station.favicon
                 }
                 val decorated = if (logo != null) station.copy(favicon = logo)
                     else station

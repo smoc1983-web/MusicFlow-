@@ -14,7 +14,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
+import kotlinx.coroutines.sync.Semaphore
 
 /** Best-effort public cover lookup, strictly separate from audio playback. */
 internal object CoverLookup {

@@ -16,8 +16,8 @@ android {
         versionCode = 798
         versionName = "0.7.98"
         if (tvBuild) {
-            versionCode = 801
-            versionName = "0.8.1"
+            versionCode = 802
+            versionName = "0.8.2"
         }
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
@@ -100,6 +100,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("androidx.core:core:1.16.0")
     testImplementation("junit:junit:4.13.2")

@@ -132,7 +132,9 @@ internal object TorrentHomeCatalog {
     fun coverLink(html: String, page: String): String? {
         val doc = Jsoup.parse(html, page)
         val candidates = doc.select("meta[property=og:image], meta[name=twitter:image]").map { it.absUrl("content") } +
-            doc.select("img[src], img[data-src]").flatMap { listOf(it.absUrl("data-src"), it.absUrl("src")) }
+            doc.select("img[src], img[data-src], img[data-original], img[data-lazy-src]").flatMap {
+                listOf(it.absUrl("data-original"), it.absUrl("data-lazy-src"), it.absUrl("data-src"), it.absUrl("src"))
+            }
         return candidates.firstNotNullOfOrNull { candidate ->
             val uri = runCatching { URI(candidate) }.getOrNull() ?: return@firstNotNullOfOrNull null
             val host = uri.host ?: return@firstNotNullOfOrNull null
@@ -153,7 +155,8 @@ internal object TorrentHomeCatalog {
                 if (!URI(page).path.matches(detailPath)) return@withPermit null
                 val html = get(page, pageHosts, HTML_LIMIT, coverClient).toString(Charsets.UTF_8)
                 val image = coverLink(html, page) ?: return@withPermit null
-                get(image, setOf(URI(image).host), COVER_LIMIT, coverClient)
+                val bytes = get(image, setOf(URI(image).host), COVER_LIMIT, coverClient)
+                bytes.takeIf { RadioArtworkCatalog.isSupportedImage(it,it.size) }
             } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
               catch (_: Exception) { null }
             if (result != null) synchronized(covers) { covers[entry.url] = result }

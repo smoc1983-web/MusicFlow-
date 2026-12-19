@@ -56,14 +56,13 @@ internal fun decodeTorrentCover(bytes: ByteArray?): ImageBitmap? {
 @Composable
 internal fun TorrentCover(entry: TorrentHomeEntry?, embedded: ByteArray? = null,
     modifier: Modifier = Modifier, audio: Boolean = entry?.kind == TorrentMediaKind.AUDIO) {
-    val bitmap by produceState<ImageBitmap?>(null, entry, embedded) {
-        value = null
+    val bitmap by key(entry,embedded) { produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.Default) { decodeTorrentCover(embedded) }
             ?: entry?.let { row ->
                 val data = TorrentHomeCatalog.cover(row)
                 withContext(Dispatchers.Default) { decodeTorrentCover(data) }
             }
-    }
+    } }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center) {
         val cover = bitmap

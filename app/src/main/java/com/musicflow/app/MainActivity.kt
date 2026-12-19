@@ -58,6 +58,7 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import coil.imageLoader
 import coil.compose.rememberAsyncImagePainter
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
@@ -393,8 +394,10 @@ private fun MusicScreen(
 
     // Back-fill album tags for favorites saved by older versions, but do not
     // request metadata for every song separately.
-    LaunchedEffect(tab, favorites.size) {
-        if (tab != 2 || favorites.isEmpty()) return@LaunchedEffect
+    var tvFavoritesOpen by remember { mutableStateOf(false) }
+    val favoritesOpen = if (context.isMusicFlowTv) tvFavoritesOpen else tab == 2
+    LaunchedEffect(favoritesOpen, favorites.size) {
+        if (!favoritesOpen || favorites.isEmpty()) return@LaunchedEffect
         val pending = favorites.toList().filter { it.collectionTitle.isNullOrBlank() }
         val artistGroups = pending.groupBy { it.artist.trim() }.entries.take(4)
         for ((artist, items) in artistGroups) {
@@ -404,7 +407,7 @@ private fun MusicScreen(
                 AppDiagnostics.failure("Album", "enrich saved tracks", it)
                 emptyList()
             }
-            if (tab != 2) return@LaunchedEffect
+            if (!favoritesOpen) return@LaunchedEffect
             if (updates.isNotEmpty()) {
                 val byId = updates.filter { !it.collectionTitle.isNullOrBlank() }
                     .associateBy { it.id }
@@ -720,7 +723,9 @@ private fun MusicScreen(
     }
 
     if (context.isMusicFlowTv) {
-        CompositionLocalProvider(LocalTvStopAudio provides ::stopMusic) {
+        val images = remember(context) { context.imageLoader.newBuilder()
+            .components { add(coil.decode.SvgDecoder.Factory()) }.build() }
+        CompositionLocalProvider(LocalTvImages provides images, LocalTvStopAudio provides ::stopMusic) {
         TelevisionScreen(
             now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,
                 canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
@@ -730,10 +735,19 @@ private fun MusicScreen(
                 chart = ::playChartSong, song = ::playHomeSong,
                 station = { station, shown ->
                     val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
-                    queueAndPlay(ordered.map { it.toTrack() }, index, radioPlaylist = true)
+                    queueAndPlay(ordered.map { (if (it.uuid == station.uuid) station else it).toTrack() }, index, radioPlaylist = true)
                 },
                 favorite = ::toggleCurrentFavorite, stop = ::stopMusic, fullscreen = ::openTvFullscreen
             ),
+            theme = themeStyle, chooseTheme = onThemeSelect,
+            appliedSearch = appliedSearch, favoritesVisible = { tvFavoritesOpen = it },
+            toggleTrack = { track ->
+                if (!favorites.removeAll { it.id == track.id }) favorites.add(0, track)
+                save(favorites.toList())
+            },
+            availableTracks = remember(queueCatalog, tracks, favorites.toList()) {
+                combineMusicTracks(queueCatalog, tracks + favorites.toList())
+            },
             tracks = tracks, favorites = favorites.toList(), busy = busy,
             notice = homePlaybackMessage ?: problem ?: if (!busy && appliedSearch.isNotBlank() && tracks.isEmpty())
                 "По этому запросу ничего не найдено" else null,
