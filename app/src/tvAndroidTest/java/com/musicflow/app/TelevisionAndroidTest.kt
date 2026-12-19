@@ -32,6 +32,7 @@ import java.util.concurrent.TimeUnit
 import org.junit.Assert.*
 import org.junit.Rule
 import org.junit.Test
+import kotlinx.coroutines.cancel
 
 class TelevisionAndroidTest {
     @Test fun musicAndThemes() {
@@ -63,6 +64,79 @@ class TelevisionAndroidTest {
         focusText("Обновления MusicFlow TV")
         device.pressDPadCenter()
         textAppears("Проверить обновления")
+    }
+
+    @Test fun missingAudioReachesClipOnceAndSkipsSafely() {
+        val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
+        val audio = java.util.concurrent.atomic.AtomicInteger()
+        val clips = java.util.concurrent.atomic.AtomicInteger()
+        val file = videoFile()
+        val songs = TvSongLookup(scope) { _,_ -> audio.incrementAndGet() }
+        val uri = ChartPlaylistQueue.uri(TopSong("Song","Artist",0))
+        val failed = MediaItem.Builder().setMediaId("chart:fixture").setUri(uri)
+            .setMediaMetadata(MediaMetadata.Builder().setTitle("Song").setArtist("Artist")
+                .setExtras(android.os.Bundle().apply {
+                    putBoolean(MUSIC_CHART_PLAYLIST,true)
+                    putString(MUSIC_STREAMS,encodeStreams(listOf(MusicStream("chart:fixture",uri))))
+                }).build()).build()
+        val next = MediaItem.Builder().setMediaId("local:next").setUri(Uri.fromFile(file)).build()
+        val player = ui.runOnUiThread {
+            androidx.media3.exoplayer.ExoPlayer.Builder(app)
+                .setMediaSourceFactory(musicPlaybackSourceFactory(app,scope,songs)).build()
+        }
+        try {
+            ui.runOnUiThread {
+                player.addListener(MusicPlaybackRecovery(player,scope,app,songs) { _,_,_ ->
+                    clips.incrementAndGet()
+                    null
+                })
+                player.setMediaItems(listOf(failed,next))
+                player.prepare()
+                player.play()
+            }
+            await { player.currentMediaItemIndex == 1 && player.isPlaying }
+            assertEquals(1,audio.get())
+            assertEquals(1,clips.get())
+        } finally {
+            ui.runOnUiThread { player.release() }
+            scope.cancel()
+            file.delete()
+        }
+    }
+
+    @Test fun measureMusicStartupOnThrottledConnection() {
+        val server = MockWebServer()
+        server.start(java.net.InetAddress.getByName("127.0.0.1"),0)
+        val n = 16000 * 15
+        val wav = ByteBuffer.allocate(n+44).order(ByteOrder.LITTLE_ENDIAN).apply {
+            put("RIFF".toByteArray()); putInt(n+36); put("WAVEfmt ".toByteArray()); putInt(16)
+            putShort(1); putShort(1); putInt(8000); putInt(16000); putShort(2); putShort(16)
+            put("data".toByteArray()); putInt(n)
+        }.array()
+        fun startup(tv: Boolean): Long {
+            server.enqueue(MockResponse().setHeader("Content-Type","audio/wav")
+                .setBody(okio.Buffer().write(wav)).throttleBody(8000,250,TimeUnit.MILLISECONDS))
+            val player = ui.runOnUiThread {
+                androidx.media3.exoplayer.ExoPlayer.Builder(app)
+                    .setLoadControl(musicLoadControl(tv)).build()
+            }
+            try {
+                val start = SystemClock.elapsedRealtime()
+                ui.runOnUiThread {
+                    player.setMediaItem(MediaItem.fromUri(server.url("/test.wav").toString()))
+                    player.prepare()
+                    player.play()
+                }
+                await { player.isPlaying && player.currentPosition > 0L }
+                return SystemClock.elapsedRealtime() - start
+            } finally { ui.runOnUiThread { player.release() } }
+        }
+        try {
+            val old = startup(false)
+            val updated = startup(true)
+            File(app.cacheDir,"tv-timing.txt").writeText("WAV 32 kB/s, ms: old=$old updated=$updated\n")
+            assertTrue("old=$old updated=$updated", updated < old)
+        } finally { server.shutdown() }
     }
 
     @Test fun tvArtworkAndRetry() {

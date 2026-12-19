@@ -35,7 +35,7 @@ check_tv_apk() {
         check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
     fi
     if [[ "$variant" == native ]]; then
-        for method in tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
+        for method in missingAudioReachesClipOnceAndSkipsSafely measureMusicStartupOnThrottledConnection tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
             check_tv_method "$variant" "$method" || failed=1
         done
     fi
@@ -54,6 +54,7 @@ if [[ "$abis" == *arm64-v8a* || "$abis" == *armeabi-v7a* ]]; then
 fi
 if [[ "$abis" == x86* ]]; then
     check_tv_apk native tv-universal.apk
+    adb exec-out run-as "$app" cat cache/tv-timing.txt | tee tv-proof/startup.txt
     check_tv_method native renderUhdHome || failed=1
     adb exec-out run-as "$app" cat cache/tv-uhd.png > tv-proof/3840x2160-render.png || failed=1
     for pair in 1280x720:213; do
