@@ -472,7 +472,7 @@ internal fun TvLogo(channel: TvChannel, size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp))
         .background(seasonalColor(Color(0xFF282532), Color(0xFF30211A))), contentAlignment = Alignment.Center) {
         if (LocalContext.current.isMusicFlowTv) {
-            TvNetworkImage(channel.logo,channel.title,ContentScale.Fit) {
+            TvNetworkImage(channel.logo,channel.title,ContentScale.Fit,TvArt.Channels) {
                 Icon(Icons.Filled.Tv, contentDescription = null, tint = TvAccent)
             }
         } else if (channel.logo.isNullOrBlank()) {

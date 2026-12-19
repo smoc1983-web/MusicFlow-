@@ -49,3 +49,15 @@ internal fun tvSameChannel(title: String, epg: String?, other: String, otherEpg:
     return name.isNotEmpty() && !name.equals("Без названия", true) &&
         !name.matches(Regex("Канал [0-9]+")) && name.equals(other.trim(), true)
 }
+
+internal fun tvLinkExpired(url: String, nowSeconds: Long = System.currentTimeMillis() / 1000): Boolean {
+    val query = url.substringBefore('#').substringAfter('?', "")
+    return query.split('&').any { arg ->
+        val key = arg.substringBefore('=')
+        val time = arg.substringAfter('=',"").toLongOrNull() ?: return@any false
+        (key == "expire" || key == "e") && time in 1..nowSeconds
+    }
+}
+
+internal fun tvBroadcasterPage(title: String, builtIn: Boolean): String? =
+    if (builtIn && title.trim().equals("Россия 24", ignoreCase = true)) "https://smotrim.ru/channel/3" else null

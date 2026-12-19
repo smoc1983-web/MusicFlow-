@@ -66,24 +66,20 @@ internal data class TvChannel(
             title.contains("радио", ignoreCase = true) ||
             title.contains("music", ignoreCase = true) ||
             title.contains("хит", ignoreCase = true)
-    val isExpired: Boolean
-        get() {
-            val link = Uri.parse(streamUrl)
-            val expires = link.getQueryParameter("expire")
-                ?: link.getQueryParameter("e")
-                ?: return false
-            val timestamp = expires.toLongOrNull() ?: return false
-            return timestamp in 1..(System.currentTimeMillis() / 1000L)
-        }
+    val isExpired: Boolean get() = tvLinkExpired(streamUrl)
 }
 
-internal suspend fun retrieveChannels(): List<TvChannel> = withContext(Dispatchers.IO) {
+internal suspend fun retrieveChannels(replacing: TvChannel? = null): List<TvChannel> = withContext(Dispatchers.IO) {
     val failures = mutableListOf<String>()
     for (url in listOf(PLAYLIST_URL, PLAYLIST_FALLBACK)) {
         try {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12_000
-                readTimeout = 15_000
+                connectTimeout = if (replacing == null) 12_000 else 3_000
+                readTimeout = if (replacing == null) 15_000 else 4_000
+                if (replacing != null) {
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "text/plain, application/vnd.apple.mpegurl")
                 setRequestProperty("User-Agent", "MusicFlowAndroid/0.5.0")
@@ -98,12 +94,20 @@ internal suspend fun retrieveChannels(): List<TvChannel> = withContext(Dispatche
                 connection.disconnect()
             }
             val channels = parseRuVideoHubPlaylist(raw)
-            if (channels.isNotEmpty()) return@withContext channels
+            if (replacing != null) {
+                val matching = channels.filter {
+                    it.id == replacing.id && it.streamUrl != replacing.streamUrl && !it.isExpired &&
+                        tvSameChannel(replacing.title,replacing.epgId,it.title,it.epgId)
+                }
+                if (matching.isNotEmpty()) return@withContext matching
+            } else if (channels.isNotEmpty()) return@withContext channels
             failures.add("Плейлист не содержит доступных HTTPS-потоков")
-        } catch (e: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (e: Exception) {
             failures.add(e.message ?: "Ошибка соединения")
         }
     }
+    if (replacing != null) return@withContext emptyList()
     error("Не удалось получить IPTV-плейлист. " + failures.take(2).joinToString(" / "))
 }
 
@@ -349,8 +353,13 @@ internal fun RuVideoHubTvScreen(
     if (context.isMusicFlowTv) selected?.let { channel ->
         key(channel.id, channel.streamUrl) {
             val live = remember {
-                TvLiveSession(channel, channels, change = { selected = it }, close = { selected = null }) {
-                    if (activeSourceId == "ruvideohub") retrieveChannels()
+                val builtIn = activeSourceId == "ruvideohub"
+                TvLiveSession(channel, channels, change = { selected = it }, close = { selected = null }, builtIn = builtIn) {
+                    if (builtIn) {
+                        val fresh = refreshTvChannel(channel)
+                        if (fresh != null) channels = channels.map { if (it.id == channel.id) fresh else it }
+                        listOfNotNull(fresh)
+                    }
                     else userSources.firstOrNull { it.id == activeSourceId }?.let { fetchIptvSource(it) }.orEmpty()
                 }
             }

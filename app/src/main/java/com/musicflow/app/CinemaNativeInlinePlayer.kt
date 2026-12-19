@@ -298,8 +298,10 @@ internal fun CinemaNativeInlinePlayer(
         if (tv) {
             stopAudio()
             TvOwnership.video(player)
-            player.prepare()
-            if (resume == 0L) player.play()
+            if (tvLive?.needsRenewal != true) {
+                player.prepare()
+                if (resume == 0L) player.play()
+            }
         }
         onDispose {
             if (tv) {
@@ -701,6 +703,7 @@ internal fun CinemaNativeInlinePlayer(
     val hasQuality = if (torrentVideo != null) qualityOptions.size > 1
         else CinemaTransport.showQuality(localFile, qualityOptions.size)
     if (tv) {
+        val liveScope = rememberCoroutineScope()
         LaunchedEffect(player, tvLive) { tvLive?.watch(player) }
         val qualityKey = if (tvLive == null) "movie_quality" else "live_quality"
         val desired = tvPrefs?.getString(qualityKey, "Авто")
@@ -718,7 +721,7 @@ internal fun CinemaNativeInlinePlayer(
                 failure = if (tvLive != null) tvLive.failure else errorText?.let { "Не удалось открыть видео" },
                 onRetry = {
                     when {
-                        tvLive != null -> tvLive.repeat(player)
+                        tvLive != null -> tvLive.repeat(player,liveScope)
                         torrentVideo != null -> torrentVideo.onRetry()
                         else -> { errorText = null; player.prepare(); if (resume == 0L) player.play() }
                     }

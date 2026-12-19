@@ -94,7 +94,9 @@ internal fun TvVideoWindow(
             delay(300)
         }
     }
+    var externalUnavailable by remember(player) { mutableStateOf(false) }
     fun toggle() {
+        if (live?.needsRenewal == true) return
         if (player.playWhenReady && player.playbackState != Player.STATE_ENDED) player.pause()
         else {
             if (player.playbackState == Player.STATE_ENDED) player.seekToDefaultPosition()
@@ -137,7 +139,7 @@ internal fun TvVideoWindow(
                         AndroidKey.KEYCODE_MEDIA_PLAY, AndroidKey.KEYCODE_MEDIA_PAUSE)) {
                     visible = true
                     if (it.nativeKeyEvent.repeatCount == 0) when (code) {
-                        AndroidKey.KEYCODE_MEDIA_PLAY -> player.play()
+                        AndroidKey.KEYCODE_MEDIA_PLAY -> if (live?.needsRenewal != true) player.play()
                         AndroidKey.KEYCODE_MEDIA_PAUSE -> player.pause()
                         else -> toggle()
                     }
@@ -167,8 +169,17 @@ internal fun TvVideoWindow(
                     when {
                         failure != null -> {
                             Text(failure, color = cream, fontSize = 20.sp, maxLines = 2)
-                            Row {
+                            if (externalUnavailable) Text("Откройте smotrim.ru/channel/3 в браузере",color = honey)
+                            Row(Modifier.horizontalScroll(rememberScrollState())) {
                                 TvControl("Повторить", primary, Icons.Default.Refresh, onClick = onRetry)
+                                live?.officialPage?.let { address ->
+                                    TvControl("Открыть в Смотрим",icon = Icons.Default.OpenInNew) {
+                                        externalUnavailable = runCatching {
+                                            context.startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW,
+                                                android.net.Uri.parse(address)))
+                                        }.isFailure
+                                    }
+                                }
                                 if (live != null) TvControl("Сменить источник") { live.switch(player,scope) }
                                 TvControl("К каталогу", onClick = onClose)
                             }

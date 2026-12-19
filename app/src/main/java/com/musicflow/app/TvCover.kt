@@ -19,6 +19,8 @@ import coil.imageLoader
 import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.request.ImageRequest
+import coil.request.CachePolicy
+import coil.network.HttpException
 import kotlinx.coroutines.delay
 
 /** Try the actual provider image first. Missing metadata and failed decoding
@@ -26,7 +28,8 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun TvCover(id: String, artist: String, title: String, provided: String?,
     side: Dp = 48.dp, angle: State<Float>? = null) {
-    key(id, artist, title, provided) {
+    val revision by TvImageHealth.refresh.collectAsState()
+    key(id, artist, title, provided, revision) {
         if (id.startsWith("radio:")) {
             val context = LocalContext.current
             var logo by remember { mutableStateOf(provided) }
@@ -47,21 +50,24 @@ private fun TvRecordingCover(id: String, artist: String, title: String, provided
     val context = LocalContext.current
     val original = remember { tvCovers(id, provided, null).firstOrNull() }
     var candidate by remember { mutableStateOf(original) }
+    val local = id.startsWith("local:")
+    val group = if (local) TvArt.Local else TvArt.Music
     val image = candidate?.let { url ->
-        key(url) {
-            val request = remember(url, side) {
-                ImageRequest.Builder(context).data(url).size(if (side > 90.dp) 800 else 180).build()
-            }
-            rememberAsyncImagePainter(request, imageLoader = LocalTvImages.current ?: context.imageLoader)
-        }
+        key(url) { tvPainter(url,group,if (side > 90.dp) 800 else 180) }
     }
     val failed = image?.state is AsyncImagePainter.State.Error
-    LaunchedEffect(failed) {
+    LaunchedEffect(failed, candidate) {
         if (candidate != null && !failed) return@LaunchedEffect
-        if (id.startsWith("local:") || candidate != original) return@LaunchedEffect
-        if (angle == null) delay(300) // Skip rows passing quickly on the remote.
+        if (local) {
+            if (candidate == null) TvImageHealth.report(group,"Нет обложки файла")
+            return@LaunchedEffect
+        }
+        if (candidate != original) return@LaunchedEffect
+        if (angle == null) delay(300)
         val backup = CoverLookup.resolve(context, artist, title, null)
-        candidate = tvCovers(id, null, backup).firstOrNull { it != original }
+        val next = tvCovers(id, null, backup).firstOrNull { it != original }
+        if (next != null) candidate = next
+        else if (original == null) TvImageHealth.report(group,"Нет совпадения")
     }
     if (angle != null) {
         VinylSleeve(image.takeUnless { failed }, angle, side, "Обложка")
@@ -78,31 +84,68 @@ private fun TvRecordingCover(id: String, artist: String, title: String, provided
 @Composable
 internal fun TvNow.sleeve(size: Dp) = TvCover(id, artist, title, art, size, angle)
 
-/** One shared decoder for TV logos and film posters. Keep the placeholder
- * until a real bitmap is ready and retry a failed request only once. */
 internal val LocalTvImages = staticCompositionLocalOf<coil.ImageLoader?> { null }
 
+/** Skip both caches on retry: a cached HTML response can have HTTP 200.
+ * Do not turn a persistent failure into an infinite recomposition loop. */
 @Composable
-internal fun TvNetworkImage(raw: String?, description: String, scale: ContentScale, fallback: @Composable () -> Unit) {
-    val url = remember(raw) { tvImageAddress(raw) }
-    if (url == null) {
-        fallback()
-        return
+private fun tvPainter(url: String, group: TvArt, pixels: Int): AsyncImagePainter? {
+    val context = LocalContext.current
+    val loader = LocalTvImages.current ?: context.imageLoader
+    var attempt by remember { mutableIntStateOf(0) }
+    val painter = key(attempt) {
+        val request = remember(url,pixels) {
+            ImageRequest.Builder(context).data(url).size(pixels).allowHardware(false)
+                .apply {
+                    if (url.startsWith("https://")) {
+                        setHeader("User-Agent","Mozilla/5.0 (Linux; Android TV) MusicFlow/0.8.3")
+                        setHeader("Accept","image/webp,image/jpeg,image/png,image/svg+xml,image/*;q=0.8")
+                    }
+                    if (attempt > 0) {
+                        diskCachePolicy(CachePolicy.DISABLED)
+                        memoryCachePolicy(CachePolicy.WRITE_ONLY)
+                    }
+                }.build()
+        }
+        rememberAsyncImagePainter(request,imageLoader = loader)
     }
-    val loader = LocalTvImages.current ?: LocalContext.current.imageLoader
-    key(url) {
-        var attempt by remember { mutableIntStateOf(0) }
-        val painter = key(attempt) { rememberAsyncImagePainter(url, imageLoader = loader) }
-        val failed = painter.state is AsyncImagePainter.State.Error
-        LaunchedEffect(failed) {
-            if (failed && attempt == 0) {
-                delay(1200)
+    val state = painter.state
+    val cause = (state as? AsyncImagePainter.State.Error)?.result?.throwable
+    val code = (cause as? HttpException)?.response?.code
+    val retry = cause != null && group != TvArt.Local && tvRetryImage(code,attempt)
+    LaunchedEffect(state) {
+        if (state is AsyncImagePainter.State.Success) TvImageHealth.report(group)
+        if (cause != null) {
+            TvImageHealth.report(group,tvImageProblem(cause,code))
+            if (retry) {
+                delay(950)
                 attempt++
             }
         }
-        val ready = painter.state is AsyncImagePainter.State.Success
-        if (!ready) fallback()
-        Image(painter,if (ready) description else null,Modifier.fillMaxSize()
-            .then(if (ready) Modifier.testTag("tv-art-ready") else Modifier),contentScale = scale)
+    }
+    return if (retry) null else painter
+}
+
+@Composable
+internal fun TvNetworkImage(raw: String?, description: String, scale: ContentScale, group: TvArt,
+    alternate: String? = null, pixels: Int = 200, fallback: @Composable () -> Unit) {
+    val revision by TvImageHealth.refresh.collectAsState()
+    key(raw, alternate, revision) {
+        val urls = remember { listOfNotNull(tvImageAddress(raw),tvImageAddress(alternate)).distinct() }
+        var index by remember { mutableIntStateOf(0) }
+        val url = urls.getOrNull(index)
+        if (url == null) {
+            LaunchedEffect(Unit) { TvImageHealth.report(group,"Нет адреса") }
+            fallback()
+        } else {
+            val painter = key(url) { tvPainter(url,group,pixels) }
+            val ready = painter?.state is AsyncImagePainter.State.Success
+            if (painter?.state is AsyncImagePainter.State.Error && index < urls.lastIndex) {
+                LaunchedEffect(url) { index++ }
+            }
+            if (!ready) fallback()
+            if (painter != null) Image(painter,if (ready) description else null,Modifier.fillMaxSize()
+                .then(if (ready) Modifier.testTag("tv-art-ready") else Modifier),contentScale = scale)
+        }
     }
 }

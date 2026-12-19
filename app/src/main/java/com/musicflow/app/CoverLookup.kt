@@ -91,11 +91,17 @@ internal object CoverLookup {
         return withContext(Dispatchers.IO) {
             val prefs = context.applicationContext
                 .getSharedPreferences("musicflow_cover_cache", Context.MODE_PRIVATE)
+            val tv = context.isMusicFlowTv
             val id = CACHE_VERSION + key.hashCode().toString() + "_" + key.length
             if (prefs.getLong("exp_" + id, 0L) > System.currentTimeMillis()) {
                 val old = prefs.getString(id, MISSING) ?: MISSING
-                cache[key] = old
-                return@withContext old.takeUnless { it == MISSING } ?: original
+                if (old != MISSING || !tv) {
+                    cache[key] = old
+                    return@withContext old.takeUnless { it == MISSING } ?: original
+                }
+                // Do not keep a miss across a TV network change or an explicit retry.
+                if (prefs.getLong("tv_miss_" + id,0) > TvImageHealth.lastRetry &&
+                    prefs.getLong("exp_" + id,0) > System.currentTimeMillis()) return@withContext original
             }
             semaphore.acquire()
             try {
@@ -110,10 +116,11 @@ internal object CoverLookup {
                         .firstOrNull { validHighResolution(it) }
                 } ?: runCatching { musicBrainz(artist, title) }.getOrNull()
                     ?.takeIf { validHighResolution(it) }
-                cache[key] = found ?: MISSING
+                if (found != null || !tv) cache[key] = found ?: MISSING
                 prefs.edit().putString(id, found ?: MISSING)
+                    .apply { if (tv && found == null) putLong("tv_miss_" + id,System.currentTimeMillis()) }
                     .putLong("exp_" + id, System.currentTimeMillis() +
-                        if (found == null) NEGATIVE_TTL else POSITIVE_TTL).apply()
+                        if (found != null) POSITIVE_TTL else if (tv) 60_000L else NEGATIVE_TTL).apply()
                 found ?: original
             } finally {
                 semaphore.release()

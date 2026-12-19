@@ -17,6 +17,8 @@ internal fun DiagnosticsScreen(modifier: Modifier = Modifier) {
     val context = LocalContext.current
     var display by remember { mutableStateOf("") }
     var note by remember { mutableStateOf<String?>(null) }
+    var showImages by remember { mutableStateOf(false) }
+    if (showImages) TvImageDiagnostics { showImages = false }
     var showSourceChecks by remember { mutableStateOf(false) }
     fun refresh() { display = AppDiagnostics.recentLines() }
     LaunchedEffect(Unit) { refresh() }
@@ -25,12 +27,17 @@ internal fun DiagnosticsScreen(modifier: Modifier = Modifier) {
     )
     Column(modifier.padding(top = 10.dp)) {
         Text("Журнал диагностики", style = MaterialTheme.typography.titleLarge)
-        Button(onClick = { showSourceChecks = true }, modifier = Modifier.fillMaxWidth()) {
+        if (context.isMusicFlowTv) {
+            Row {
+                TvControl("Обложки") { showImages = true }
+                TvControl("Проверить источники музыки") { showSourceChecks = true }
+            }
+        } else Button(onClick = { showSourceChecks = true }, modifier = Modifier.fillMaxWidth()) {
             Text("Проверить источники музыки")
         }
         Spacer(Modifier.height(6.dp))
         Text(
-            "Файл хранится только на телефоне (не более 512 КБ). " +
+            "Файл хранится только на устройстве (не более 512 КБ). " +
                 "В нём ошибки поиска, IPTV и плеера. Отправка только вручную. " +
                 "Перед отправкой проверь содержимое.",
             style = MaterialTheme.typography.bodySmall,

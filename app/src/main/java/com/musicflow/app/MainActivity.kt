@@ -58,7 +58,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
-import coil.imageLoader
 import coil.compose.rememberAsyncImagePainter
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
@@ -723,8 +722,9 @@ private fun MusicScreen(
     }
 
     if (context.isMusicFlowTv) {
-        val images = remember(context) { context.imageLoader.newBuilder()
-            .components { add(coil.decode.SvgDecoder.Factory()) }.build() }
+        val images = remember(context) { tvImageLoader(context) }
+        DisposableEffect(images) { onDispose { images.shutdown() } }
+        WatchTvImageConnection()
         CompositionLocalProvider(LocalTvImages provides images, LocalTvStopAudio provides ::stopMusic) {
         TelevisionScreen(
             now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,

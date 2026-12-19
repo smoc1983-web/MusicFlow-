@@ -12,13 +12,17 @@ internal class TvLiveSession(
     private val playlist: List<TvChannel>,
     val change: (TvChannel) -> Unit,
     val close: () -> Unit,
+    val builtIn: Boolean = false,
     private val refresh: suspend () -> List<TvChannel>
 ) {
     var status by mutableStateOf("")
         private set
     var failure by mutableStateOf<String?>(null)
         private set
+    val officialPage = tvBroadcasterPage(channel.title,builtIn)
     private var current = channel
+    private var replaceRequired = channel.isExpired
+    val needsRenewal get() = replaceRequired || current.isExpired
     private val attempted = mutableSetOf(channel.streamUrl)
     private var plan = TvRetryPlan()
     private var refreshed = false
@@ -59,10 +63,15 @@ internal class TvLiveSession(
         player.play()
     }
 
-    fun repeat(player: Player) {
+    fun repeat(player: Player, scope: CoroutineScope) {
         retry?.cancel()
         reset()
-        start(player)
+        if (needsRenewal) renew(player,scope) else start(player)
+    }
+
+    private fun renew(player: Player, scope: CoroutineScope) {
+        replaceRequired = true
+        recover(player,scope,false,"Источник пока не выдал свежую ссылку на эфир",renewing = true)
     }
 
     private fun reset() {
@@ -82,8 +91,8 @@ internal class TvLiveSession(
     }
 
     private fun recover(player: Player, scope: CoroutineScope, temporary: Boolean, reason: String,
-                        manual: Boolean = false) {
-        if (!manual && (failure != null || !player.playWhenReady || retry?.isActive == true)) return
+                        manual: Boolean = false, renewing: Boolean = false) {
+        if (!manual && !renewing && (failure != null || !player.playWhenReady || retry?.isActive == true)) return
         failure = null
         player.stop()
         retry = scope.launch {
@@ -101,7 +110,7 @@ internal class TvLiveSession(
                     catch (_: Exception) { AppDiagnostics.warning("TV", "Playlist refresh failed") }
                 }
                 ensureActive()
-                val next = alternatives.firstOrNull()
+                val next = alternatives.firstOrNull { !it.isExpired }
                 if (next == null || !plan.nextSource()) {
                     status = ""
                     failure = reason
@@ -109,12 +118,13 @@ internal class TvLiveSession(
                     if (manual) close()
                     return@launch
                 }
-                alternatives.removeAt(0)
+                alternatives.remove(next)
                 current = next
+                replaceRequired = false
                 attempted.add(next.streamUrl)
                 status = "Переход на резервный поток…"
             }
-            if (manual || player.playWhenReady) start(player)
+            if (manual || renewing || player.playWhenReady) start(player)
         }
     }
 
@@ -126,6 +136,7 @@ internal class TvLiveSession(
         }
         player.addListener(listener)
         try {
+            if (needsRenewal) renew(player,this)
             monitor(player, this)
         } finally {
             player.removeListener(listener)
@@ -153,11 +164,15 @@ internal class TvLiveSession(
                     val http = generateSequence<Throwable>(error) { it.cause }
                         .filterIsInstance<HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
                     AppDiagnostics.warning("TV", "Live " + error.errorCodeName + " HTTP " + (http ?: "-"))
+                    if (http == 404 || http == 410 || current.isExpired) replaceRequired = true
+                    if (needsRenewal) {
+                        renew(player,scope)
+                        continue
+                    }
                     val temporary = TvStreamRetryPolicy.retryError(error.errorCode, http) ||
                         error.errorCode == PlaybackException.ERROR_CODE_BEHIND_LIVE_WINDOW
                     recover(player, scope, temporary, when (http) {
                         401,403 -> "Источник ограничил доступ"
-                        404,410 -> "Ссылка на эфир устарела"
                         else -> if (temporary) "Нет связи с источником" else "Источник недоступен или формат не поддерживается"
                     })
                 }

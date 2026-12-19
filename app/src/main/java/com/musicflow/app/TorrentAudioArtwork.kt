@@ -56,12 +56,15 @@ internal fun decodeTorrentCover(bytes: ByteArray?): ImageBitmap? {
 @Composable
 internal fun TorrentCover(entry: TorrentHomeEntry?, embedded: ByteArray? = null,
     modifier: Modifier = Modifier, audio: Boolean = entry?.kind == TorrentMediaKind.AUDIO) {
-    val bitmap by key(entry,embedded) { produceState<ImageBitmap?>(null) {
+    val tv = androidx.compose.ui.platform.LocalContext.current.isMusicFlowTv
+    val revision = if (tv) TvImageHealth.refresh.collectAsState().value else 0
+    val bitmap by key(entry,embedded,revision) { produceState<ImageBitmap?>(null) {
         value = withContext(Dispatchers.Default) { decodeTorrentCover(embedded) }
             ?: entry?.let { row ->
                 val data = TorrentHomeCatalog.cover(row)
                 withContext(Dispatchers.Default) { decodeTorrentCover(data) }
             }
+        if (tv) TvImageHealth.report(TvArt.Torrents,if (value == null) "Нет доступной картинки" else null)
     } }
     Box(modifier.clip(RoundedCornerShape(10.dp)).background(MaterialTheme.colorScheme.surfaceVariant),
         contentAlignment = Alignment.Center) {

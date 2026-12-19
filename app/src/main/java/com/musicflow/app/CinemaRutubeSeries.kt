@@ -48,6 +48,7 @@ internal object CinemaRutubeSeries {
             val season = item.optInt("season", 0)
             val episode = item.optInt("episode", 0).takeIf { it > 0 }
                 ?: item.optInt("series", 0)
+            val covers = CinemaRutubeCatalog.posterCandidates(item)
             result.add(CinemaSeriesSearch.enrich(CinemaTitle(
                 id = id, sourceId = sourceId,
                 title = item.optString("title").ifBlank {
@@ -56,8 +57,7 @@ internal object CinemaRutubeSeries {
                 kind = CinemaKind.SERIES,
                 year = null,
                 description = Jsoup.parse(item.optString("description")).text().take(400),
-                poster = item.optString("thumbnail_url")
-                    .takeIf(CinemaLabSources::isSafeHttps),
+                poster = covers.firstOrNull(), alternatePoster = covers.getOrNull(1),
                 genre = "Сериал",
                 streamUrl = null,
                 episodes = emptyList(),

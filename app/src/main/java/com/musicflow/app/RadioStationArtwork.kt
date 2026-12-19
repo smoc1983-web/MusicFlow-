@@ -92,7 +92,7 @@ internal fun RadioStationArtwork(
     }
     Box(modifier.clip(shape)) {
         if (androidx.compose.ui.platform.LocalContext.current.isMusicFlowTv)
-            TvNetworkImage(logo,"Логотип станции: " + name,ContentScale.Fit,placeholder)
+            TvNetworkImage(logo,"Логотип станции: " + name,ContentScale.Fit,TvArt.Radio,fallback = placeholder)
         else if (logo.isNullOrBlank()) placeholder()
         else SubcomposeAsyncImage(
             model = logo,

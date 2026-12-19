@@ -84,7 +84,7 @@ internal object CinemaRutubeCatalog {
                         "Сервер перенаправил каталог на недопустимый адрес"
                     )
                 } else {
-                    check(status == 200) { "Каталог HTTP $status" }
+                    if (status != 200) throw CinemaHttpStatus(status)
                     conn.inputStream.use { input ->
                         val bytes = ByteArrayOutputStream()
                         val buffer = ByteArray(8192)
@@ -135,8 +135,10 @@ internal object CinemaRutubeCatalog {
         parseShelves(get(FEED))
     }
 
-    private fun safeImage(raw: String): String? =
-        tvImageAddress(raw)?.takeIf(CinemaLabSources::isSafeHttps)
+    internal fun posterCandidates(item: JSONObject): List<String> =
+        listOf("thumbnail_url", "picture_url", "vertical_poster_url", "poster_url")
+            .mapNotNull { tvImageAddress(item.optString(it))?.takeIf(CinemaLabSources::isSafeHttps) }
+            .distinct().take(2)
 
     fun parseVideos(raw: String, sourceId: String, genre: String): CinemaRutubePage {
         val obj = JSONObject(raw)
@@ -161,8 +163,7 @@ internal object CinemaRutubeCatalog {
                     .containsMatchIn(title)
             val originalDesc = item.optString("description")
             val shortDescription = Jsoup.parse(originalDesc).text().take(480)
-            val cover = safeImage(item.optString("thumbnail_url"))
-                ?: safeImage(item.optString("picture_url"))
+            val covers = posterCandidates(item)
             films.add(CinemaTitle(
                 id = id.lowercase(),
                 sourceId = sourceId,
@@ -172,7 +173,7 @@ internal object CinemaRutubeCatalog {
                 description = shortDescription.ifBlank {
                     "Описание фильма пока не загружено"
                 },
-                poster = cover,
+                poster = covers.firstOrNull(), alternatePoster = covers.getOrNull(1),
                 genre = genre,
                 streamUrl = null,
                 episodes = emptyList(),
@@ -238,7 +239,8 @@ internal object CinemaRutubeCatalog {
                 parseVideos(fetch("$base&page=$page&limit=50"), sourceId, "Поиск RUTUBE")
             } catch (cancel: kotlinx.coroutines.CancellationException) {
                 throw cancel
-            } catch (_: Exception) {
+            } catch (e: Exception) {
+                if (results.isEmpty()) throw e
                 break
             }
             parsed.films.forEach { results.putIfAbsent(it.key, it) }
@@ -253,7 +255,9 @@ internal object CinemaRutubeCatalog {
     ): List<CinemaTitle> = coroutineScope {
         val clean = title.trim().take(90)
         if (clean.length < 2) return@coroutineScope emptyList()
-        val result = searchPages(clean, sourceId, ::get)
+        val result = try { searchPages(clean, sourceId, ::get) }
+        catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (_: Exception) { emptyList() }
         if (result.isNotEmpty()) return@coroutineScope result
 
         // Search API may return 0 to automated clients. In that case search
