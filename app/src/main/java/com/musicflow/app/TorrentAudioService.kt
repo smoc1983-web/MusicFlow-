@@ -31,7 +31,7 @@ import java.io.IOException
 import java.util.concurrent.atomic.AtomicReference
 
 internal data class TorrentAudioQueue(val catalog: TorrentCatalog, val files: List<TorrentMediaFile>,
-    val player: ExoPlayer)
+    val player: ExoPlayer, val localOnly: Boolean)
 internal data class TorrentAudioRequest(val catalog: TorrentCatalog, val file: TorrentMediaFile, val localOnly: Boolean)
 
 internal const val OPEN_TORRENT_AUDIO = "com.musicflow.app.OPEN_TORRENT_AUDIO"
@@ -136,7 +136,7 @@ class TorrentAudioService : MediaSessionService() {
         TrackResumeSettings.record(this,player)
         val id = "torrent:" + request.catalog.key + ":" + request.file.index
         player.setMediaSources(sources, index, TrackResumeSettings.position(this,id))
-        TorrentAudioPlayback.publish(TorrentAudioQueue(request.catalog, files, player))
+        TorrentAudioPlayback.publish(TorrentAudioQueue(request.catalog, files, player, request.localOnly))
         player.prepare()
         player.play()
         return START_NOT_STICKY

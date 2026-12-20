@@ -20,7 +20,7 @@ import kotlinx.coroutines.delay
 @OptIn(UnstableApi::class)
 @Composable
 internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -> Unit,
-    onStop: () -> Unit, onDownload: ((TorrentMediaFile) -> Unit)?, modifier: Modifier = Modifier) {
+    onStop: () -> Unit, onDownload: ((List<TorrentMediaFile>) -> Unit)?, modifier: Modifier = Modifier) {
     val context = androidx.compose.ui.platform.LocalContext.current
     var showTrackResumeDialog by remember { mutableStateOf(false) }
     if (showTrackResumeDialog) TrackResumeDialog(onDismiss = { showTrackResumeDialog = false })
@@ -45,12 +45,15 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
         }
     }
     val current = queue.files.getOrNull(index) ?: return
+    var trip by remember(queue, onDownload != null) { mutableStateOf(false) }
+    if (trip && onDownload != null) TorrentTripDialog(queue, index, pos, duration,
+        player.playbackParameters.speed, { trip = false }, onDownload)
     val palette = LocalMusicFlowPalette.current
     Card(modifier.fillMaxWidth().seasonalGlass(14.dp),
         colors = if (palette.isFestive) CardDefaults.cardColors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = palette.foreground)
         else CardDefaults.cardColors()) {
-        Column(Modifier.then(if (context.isMusicFlowTv) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TorrentCover(queue.catalog.coverEntry, metadata.artworkData, Modifier.size(96.dp), audio = true)
                 Spacer(Modifier.width(12.dp))
@@ -84,8 +87,11 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
                 if (index > 0) ({ TrackResumeSettings.select(context,player,player.previousMediaItemIndex) }) else null,
                 if (index + 1 < queue.files.size) ({ TrackResumeSettings.select(context,player,player.nextMediaItemIndex) }) else null,
                 onList, null), Modifier.fillMaxWidth())
+            if (onDownload != null && queue.files.size > 1) {
+                OutlinedButton(onClick = { trip = true }, modifier = Modifier.fillMaxWidth()) { Text("В дорогу") }
+            }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (onDownload != null) IconButton(onClick = { onDownload(current) }) {
+                if (onDownload != null) IconButton(onClick = { onDownload(listOf(current)) }) {
                     Icon(Icons.Filled.Download,"Скачать трек")
                 }
                 TextButton(onClick = onStop) { Text("Остановить") }

@@ -11,6 +11,9 @@ internal object TrackResumeSettings {
     fun enabled(context: Context): Boolean = prefs(context).getBoolean(ENABLED,true)
     fun setEnabled(context: Context, enabled: Boolean) { prefs(context).edit().putBoolean(ENABLED,enabled).apply() }
 
+    fun knownLength(context: Context, id: String): Long =
+        prefs(context).getLong("length_" + id.take(160), 0L).coerceAtLeast(0L)
+
     fun position(context: Context, id: String, durationMs: Long = 0L): Long {
         val p = prefs(context)
         val key = id.take(160)

@@ -221,7 +221,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                     TorrentBackgroundAudioPlayer(playingAudio,
                         onList = { catalog = playingAudio.catalog; query = ""; kind = null; showAudioPlayer = false },
                         onStop = { TorrentAudioPlayback.stop(context); showAudioPlayer = false },
-                        onDownload = if (canDownload) ({ file -> requestDownload(playingAudio.catalog, listOf(file)) }) else null,
+                        onDownload = if (canDownload && !playingAudio.localOnly) ({ files -> requestDownload(playingAudio.catalog, files) }) else null,
                         modifier = Modifier.weight(1f))
                 } else {
                     val list = catalog
