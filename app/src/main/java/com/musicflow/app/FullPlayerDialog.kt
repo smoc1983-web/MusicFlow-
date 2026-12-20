@@ -36,6 +36,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.layout.ContentScale
@@ -108,6 +111,7 @@ internal fun FullPlayerDialog(
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
     val clipUi by ChartClipPlayback.ui.collectAsState()
+    val showClipSwitch = remember(context) { context.chartClipMode().canRequest }
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }
     var playerActionsMenu by remember { mutableStateOf(false) }
     var immersive by remember { mutableStateOf(false) }
@@ -570,7 +574,9 @@ internal fun FullPlayerDialog(
                                                 minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive, artist, title, artwork)
                                         }
                                     }
-                                    ChartClipToggle(clipUi, ChartClipPlayback::toggle)
+                                    if (showClipSwitch || clipUi.enabled) {
+                                        ChartClipToggle(clipUi, ChartClipPlayback::toggle)
+                                    }
                                     if (clipUi.checking) Text("Проверка клипа…", color = palette.muted,
                                         style = MaterialTheme.typography.bodySmall)
                                     clipUi.message?.let {
@@ -655,6 +661,8 @@ internal fun FullPlayerDialog(
                         val end = durationMs.coerceAtLeast(1L)
                         val shown = if (sliderDragging || seekPending) sliderPositionMs
                             else positionMs
+                        val buffered = musicBufferFraction(player.bufferedPosition,durationMs,shown,
+                            isLocal,player.isCurrentMediaItemLive)
                         Slider(
                             value = shown.coerceIn(0L, end).toFloat(),
                             onValueChange = { value ->
@@ -672,11 +680,24 @@ internal fun FullPlayerDialog(
                             valueRange = 0f..end.toFloat(),
                             enabled = durationMs > 0L &&
                                 player.isCurrentMediaItemSeekable,
-                            modifier = Modifier.fillMaxWidth().height(36.dp),
+                            modifier = Modifier.fillMaxWidth().height(36.dp).drawBehind {
+                                val inset = 4.dp.toPx()
+                                val width = (size.width - 2 * inset).coerceAtLeast(0f)
+                                fun rail(fraction: Float, color: Color) {
+                                    val start = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl)
+                                        size.width - inset else inset
+                                    val dir = if (start == inset) 1f else -1f
+                                    drawLine(color, Offset(start,center.y),
+                                        Offset(start + dir * width * fraction,center.y),
+                                        6.dp.toPx(),StrokeCap.Round)
+                                }
+                                rail(1f,Color(0xFF51415C))
+                                if (buffered > 0f) rail(buffered,Color(0xFFB4ABBA))
+                            },
                             colors = SliderDefaults.colors(
                                 thumbColor = palette.accent,
                                 activeTrackColor = palette.accent,
-                                inactiveTrackColor = Color(0xFF51415C)
+                                inactiveTrackColor = Color.Transparent
                             )
                         )
                         Row(Modifier.fillMaxWidth(),

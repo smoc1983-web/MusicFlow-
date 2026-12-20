@@ -285,6 +285,9 @@ private fun MusicScreen(
     var tvSelection by remember { mutableStateOf<Job?>(null) }
     var pendingHomeSong by remember { mutableStateOf<String?>(null) }
     var homePlaybackMessage by remember { mutableStateOf<String?>(null) }
+    var clipMode by remember { mutableStateOf(context.chartClipMode()) }
+    var showClipSettings by remember { mutableStateOf(false) }
+    var clipOffer by remember { mutableStateOf<Pair<TopSong,List<TopSong>>?>(null) }
     val favorites = remember { mutableStateListOf<Track>().also { it.addAll(saved()) } }
     var radioFavoritesRevision by remember { mutableIntStateOf(0) }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -654,13 +657,14 @@ private fun MusicScreen(
         tvSelection = selection
     }
 
-    fun playChartSong(song: TopSong, chartSection: List<TopSong>) {
+    fun playChartSong(song: TopSong, chartSection: List<TopSong>, explicitClip: Boolean = false) {
+        clipOffer = null
         val request = homeSequence.incrementAndGet()
         pendingHomeSong = "chart:" + musicKey(song.artist) + ":" + musicKey(song.title)
-        homePlaybackMessage = "Поиск записи: " + song.artist + " — " + song.title
+        homePlaybackMessage = if (explicitClip) "Проверка клипа…" else "Поиск записи: " + song.artist + " — " + song.title
         tvSelection?.cancel()
         val selection = scope.launch {
-            val candidate = try {
+            val candidate = if (explicitClip) null else try {
                 val lookup = PlaybackService.tvSongs
                 if (lookup != null) lookup.first(ChartPlaylistQueue.Lookup(song.artist,song.title))
                 else findRecording(song.artist, song.title).firstOrNull()
@@ -671,8 +675,13 @@ private fun MusicScreen(
                 null
             }
             if (request != homeSequence.get()) return@launch
-            if (candidate == null)
-                homePlaybackMessage = "Аудио недоступно. Проверка клипа…"
+            if (candidate == null && !explicitClip && !clipMode.automatic) {
+                pendingHomeSong = null
+                homePlaybackMessage = "Аудио недоступно: " + song.artist + " — " + song.title
+                if (clipMode.canRequest && tab == 0 && !localMusic) clipOffer = song to chartSection
+                return@launch
+            }
+            if (candidate == null) homePlaybackMessage = "Проверка клипа…"
             val playable = candidate ?: ChartClipSource.fallback(context, song.artist, song.title)
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
@@ -754,7 +763,7 @@ private fun MusicScreen(
                     isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle),
             actions = TvSelection(
                 search = ::fetch, play = { rows, index -> queueAndPlay(rows, index) },
-                chart = ::playChartSong, song = ::playHomeSong,
+                chart = { song, rows -> playChartSong(song, rows) }, song = ::playHomeSong,
                 station = { station, shown ->
                     val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
                     queueAndPlay(ordered.map { (if (it.uuid == station.uuid) station else it).toTrack() }, index, radioPlaylist = true)
@@ -852,6 +861,10 @@ private fun MusicScreen(
                     DropdownMenuItem(text = { Text("Начало воспроизведения") }, onClick = {
                         showAppearanceMenu = false
                         showTrackResumeDialog = true
+                    })
+                    DropdownMenuItem(text = { Text("Клипы в ТОПе песен") }, onClick = {
+                        showAppearanceMenu = false
+                        showClipSettings = true
                     })
                     DropdownMenuItem(text = { Text("Таймер сна") }, onClick = {
                         showAppearanceMenu = false
@@ -1342,6 +1355,27 @@ private fun MusicScreen(
             }
         )
     }
+    }
+    if (showClipSettings) ChartClipSettings(clipMode, select = { choice ->
+        if (clipMode != choice) {
+            clipMode = choice
+            context.saveChartClipMode(choice)
+            if (pendingHomeSong?.startsWith("chart:") == true) {
+                homeSequence.incrementAndGet()
+                tvSelection?.cancel()
+                pendingHomeSong = null
+                homePlaybackMessage = null
+            }
+        }
+    }, close = { showClipSettings = false })
+    clipOffer?.let { (song, rows) ->
+        AlertDialog(onDismissRequest = { clipOffer = null },
+            title = { Text("Аудио недоступно") },
+            text = { Text(song.artist + " — " + song.title) },
+            confirmButton = {
+                TextButton(onClick = { playChartSong(song, rows, explicitClip = true) }) { Text("Проверить клип") }
+            },
+            dismissButton = { TextButton(onClick = { clipOffer = null }) { Text("Закрыть") } })
     }
     if (showAboutDialog) {
         MusicFlowAboutDialog(onDismiss = { showAboutDialog = false })

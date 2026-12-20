@@ -24,6 +24,7 @@ internal class MusicPlaybackRecovery(
     private val scope: CoroutineScope,
     private val context: Context? = null,
     private val songs: TvSongLookup? = null,
+    private val clipMode: () -> ChartClipPolicy = { context?.chartClipMode() ?: ChartClipPolicy.AUTO },
     private val fallback: suspend (Context,String,String) -> Track? = ChartClipSource::fallback
 ) : Player.Listener {
     companion object {
@@ -203,13 +204,13 @@ internal class MusicPlaybackRecovery(
                 candidate = refreshed.firstOrNull { it.uri !in attempted }
             }
             if (!stillCurrent()) return@launch
-            if (candidate == null && context != null && extras.getBoolean(MUSIC_CHART_PLAYLIST, false)) {
+            if (candidate == null && context != null && extras.getBoolean(MUSIC_CHART_PLAYLIST, false) && clipMode().automatic) {
                 recoveryStatus.value = "Аудио недоступно. Проверка клипа…"
                 val clip = fallback(context,
                     failed.mediaMetadata.artist?.toString().orEmpty(),
                     failed.mediaMetadata.title?.toString().orEmpty())
                 if (!stillCurrent()) return@launch
-                if (clip != null) {
+                if (clip != null && clipMode().automatic) {
                     val index = player.currentMediaItemIndex
                     val position = player.currentPosition.coerceAtLeast(0L)
                     val updated = failed.buildUpon().setUri(clip.stream)

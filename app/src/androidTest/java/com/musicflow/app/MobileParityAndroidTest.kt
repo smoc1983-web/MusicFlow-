@@ -111,7 +111,7 @@ class MobileParityAndroidTest {
         }
         try {
             ui.runOnUiThread {
-                player.addListener(MusicPlaybackRecovery(player,scope,app,songs) { _,_,_ ->
+                player.addListener(MusicPlaybackRecovery(player,scope,app,songs,clipMode = { ChartClipPolicy.AUTO }) { _,_,_ ->
                     clips.incrementAndGet()
                     null
                 })
