@@ -1,6 +1,6 @@
 # MusicFlow · 20.12.2026
 
-- В основном канале телефон [0.8.7](https://github.com/smoc1983-web/MusicFlow-/releases/tag/v0.8.7) (807), TV [0.8.5](https://github.com/smoc1983-web/MusicFlow-/releases/tag/v0.8.5-tv) (805).
-- Ветка `improve/musicflow-0.8.8`, телефон 0.8.8 (808), код `95d98c1`. Клип, буфер, закладки, пульт, поездки и карточки. Сверить CI для последнего push по журналу Nova.
-- [Предыдущий CI](https://github.com/smoc1983-web/MusicFlow-/actions/runs/50608911809) прошёл на обеих платформах, по 332 JVM-теста. До выпуска остаётся проверка одного подписанного APK на ARM поверх 0.8.7 с сохранением данных, режимов плеера и обновлятора.
-- Локально без APK — `bash scripts/ci/verify.sh && python3 scripts/ci/workflow_matrix.py` (PyYAML).
+- Основные версии — [телефон 0.8.7](https://github.com/smoc1983-web/MusicFlow-/releases/tag/v0.8.7) и [TV 0.8.5](https://github.com/smoc1983-web/MusicFlow-/releases/tag/v0.8.5-tv). Публикаций нет.
+- Ветка `improve/musicflow-0.8.8`. [CI 2b28e04](https://github.com/smoc1983-web/MusicFlow-/actions/runs/50638452889) зелёный, по 342 JVM-теста. [AudioBook 03dc5b6](https://github.com/smoc1983-web/AudioBook/actions/runs/50637263599) зелёный. Не повторять без изменений.
+- Клип, буфер, закладки, пульт, поездки и карточки. Решения и приёмка в конце DEVELOPMENT_JOURNAL.md, раздел «Очередь улучшений Nova». Нужны устройства для запуска и обновления. Без выпуска из main этап ARM недоступен. Не трогать main и подписи.
+- Локальная проверка после правок — `bash scripts/ci/verify.sh && python3 scripts/ci/workflow_matrix.py`.
