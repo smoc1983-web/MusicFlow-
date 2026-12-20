@@ -34,6 +34,16 @@ jobs:
         run: python3 scripts/ci/checks.py plan
       - if: steps.scope.outputs.phone == 'true' || steps.scope.outputs.tv == 'true'
         run: bash scripts/ci/verify.sh
+      - name: Report release lab configuration without starting a device job
+        if: github.event_name == 'push' && (steps.scope.outputs.phone == 'true' || steps.scope.outputs.tv == 'true')
+        env:
+          LAB_CONFIGURED: ${{ vars.MUSICFLOW_ARM_LAB == 'ready' }}
+        run: |
+          if [[ "$LAB_CONFIGURED" == true ]]; then
+            echo "ARM lab enabled. The release still requires signed-device checks."
+          else
+            echo "::warning::ARM lab disabled. Source verification cannot authorize publication."
+          fi
       - id: identity
         if: steps.scope.outputs.phone == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.scope.outputs.release == 'true'
         env:
