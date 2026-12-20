@@ -1,0 +1,84 @@
+name: Android target
+on:
+  workflow_call:
+    inputs:
+      target:
+        type: string
+        required: true
+      candidate:
+        type: string
+        default: ''
+    outputs:
+      candidate:
+        value: ${{ jobs.check.outputs.candidate }}
+permissions:
+  contents: read
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      candidate: ${{ steps.package.outputs.version }}
+    env:
+      TARGET: ${{ inputs.target }}
+      VERSION: ${{ inputs.candidate }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: native-${{ github.sha }}
+          path: app
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.13'
+      - name: Prepare compile SDK
+        run: |
+          sdkmanager="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+      - name: Offline fixtures, complete JVM suite and Android test compilation
+        run: |
+          flags=()
+          case "$TARGET" in
+            phone) task=testReleaseUnitTest ;;
+            tv) flags+=(-PmusicflowTv); task=testDebugUnitTest ;;
+            *) exit 1 ;;
+          esac
+          test -s app/libs/mfengine.aar
+          gradle --build-cache -I scripts/ci/no-apks.gradle "${flags[@]}" ":app:$task" :app:compileDebugAndroidTestKotlin
+          python3 scripts/ci/checks.py unit "app/build/test-results/$task"
+          test -z "$(find app/build -name '*.apk' -print -quit)"
+      - if: inputs.candidate != ''
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache-dependency-path: torrent-engine/go.mod
+      - id: package
+        if: inputs.candidate != ''
+        name: Package the official phone exactly once
+        run: |
+          test "$TARGET" = phone
+          test "$GITHUB_REF" = refs/heads/main
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
+          export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
+          gradle --build-cache :app:assembleRelease :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/package.log"
+          if grep -F 'org.libtorrent4j:' "$RUNNER_TEMP/package.log"; then exit 1; fi
+          mkdir -p preflight
+          apk=app/build/outputs/apk/release/app-release-unsigned.apk
+          python3 scripts/ci/release.py unsigned "$apk"
+          python3 scripts/package-musicflow-torrent-source.py app "$ANDROID_NDK_HOME" "preflight/MusicFlow_$VERSION-third-party-sources.zip" "$GITHUB_SHA"
+          cp "$apk" preflight/
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+      - if: inputs.candidate != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-${{ inputs.candidate }}-official-preflight
+          path: preflight/
+          compression-level: 0
+          if-no-files-found: error
