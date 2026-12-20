@@ -92,3 +92,24 @@ class Retry(unittest.TestCase):
                 apk.write_bytes(b'changed')
                 with self.assertRaises(ValueError):
                     release.publish('1.2.3','abc')
+
+class TelevisionChannel(unittest.TestCase):
+    def test_latest_tv_ignores_drafts_phone_and_bad_tags(self):
+        import television
+        from unittest.mock import patch
+        feed = [dict(tag_name=t, prerelease=p, draft=d) for t,p,d in [
+            ('v0.8.99',False,False), ('v0.8.12-tv',True,True), ('v0.8.11-tv',False,False),
+            ('v0.8.9-tv',True,False), ('v0.8.10-tv',True,False), ('v0.8.11-dev',True,False)]]
+        with patch.object(television,'api',return_value=feed):
+            self.assertEqual(television.current(),'0.8.10')
+        self.assertEqual(television.filename('0.8.10'),'MusicFlow-TV_0.8.10.apk')
+
+    def test_separate_identities(self):
+        from pathlib import Path
+        import release,television
+        self.assertNotEqual(release.CERT,television.CERT)
+        self.assertNotEqual(release.PACKAGE,television.PACKAGE)
+        policy = Path('app/src/main/java/com/musicflow/app/TvUpdateChannel.kt').read_text()
+        self.assertIn(television.CERT,policy)
+        self.assertIn(television.PACKAGE,policy)
+        self.assertTrue(television.source())

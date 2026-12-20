@@ -6,6 +6,9 @@ plugins {
 val musicflowSigningStore = System.getenv("MUSICFLOW_SIGNING_KEYSTORE")
 val tvBuild = providers.gradleProperty("musicflowTv").isPresent
 android {
+    if (providers.gradleProperty("musicflowReleaseChecks").isPresent) {
+        testBuildType = "release"
+    }
     namespace = "com.musicflow.app"
     compileSdk = 36
     defaultConfig {
@@ -56,11 +59,17 @@ android {
             }
         }
         getByName("release") {
+            testProguardFiles("proguard-android-test-compact.pro")
+            if (tvBuild) {
+                applicationIdSuffix = ".tv.dev"
+                versionNameSuffix = "-tv"
+                ndk { abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a")) }
+            }
             // Same selective icon shrinker as the verified compact TEST.
             isMinifyEnabled = true
             proguardFiles("proguard-test-compact.pro")
             // Owner's official update target is ARM64; universal retained in CI.
-            if (providers.gradleProperty("musicflowOfficialUniversal").orNull != "true") {
+            if (!tvBuild && providers.gradleProperty("musicflowOfficialUniversal").orNull != "true") {
                 ndk { abiFilters.add("arm64-v8a") }
             }
             if (!musicflowSigningStore.isNullOrBlank()) {
@@ -70,6 +79,8 @@ android {
     }
     sourceSets["test"].java.srcDir("src/tvUnit/java")
     if (tvBuild) {
+        sourceSets["release"].manifest.srcFile("src/tv/AndroidManifest.xml")
+        sourceSets["release"].res.srcDir("src/tv/res")
         sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
         sourceSets["debug"].res.srcDir("src/tv/res")
         sourceSets["androidTest"].java.srcDir("src/tvAndroidTest/java")

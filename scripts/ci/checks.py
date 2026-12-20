@@ -83,6 +83,8 @@ if __name__ == '__main__':
             for name in sorted(BOTH):
                 print(name + '=' + str(name in required).lower(), file=out)
             print('release=' + str(release).lower(), file=out)
+            # A TV-only change must never trigger phone packaging.
+            print('tv_release=' + str(release or required == {'tv'}).lower(), file=out)
         print('Required:', sorted(required))
     elif command == 'gate':
         scope, phone, tv, *results = args

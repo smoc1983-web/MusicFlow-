@@ -6,9 +6,8 @@ import secrets
 import subprocess as sp
 import tempfile
 
-from release import PACKAGE, code, current, require, sha, source, verify
+from release import code, require, sha
 
-TV = PACKAGE+'.tv.dev'
 ROOT = Path('app/src')
 PHONE = ('IptvM3uAndroidTest SearchHistoryAndroidTest CatalogRelevanceAndroidTest '
          'MusicRecoveryAndroidTest ChartClipPlaybackAndroidTest ChartClipServiceBackgroundAndroidTest '
@@ -48,55 +47,62 @@ def installed(serial, pkg):
     return path.removeprefix('package:')
 
 
-def check():
-    serial = os.environ['MUSICFLOW_PHONE_SERIAL']
-    apk = Path('out') / ('MusicFlow_'+source()+'.apk')
-    digest = os.environ['EXPECTED_SHA']
-    require(sha(apk) == digest and Path('out/commit').read_text().strip() == os.environ['GITHUB_SHA'],
-            'Wrong candidate')
-    verify(apk, source())
-    previous = current()
-    require(code(previous) < code(source()), 'Not an upgrade')
+def check(channel, serial, apk, runner, digest):
+    import television
+    tv = channel is television
+    pkg = channel.PACKAGE
+    version = channel.source()
+    previous = channel.current()
+    suffix = '-tv' if tv else ''
+    require(code(previous) < code(version), 'Not an upgrade')
+    require(sha(apk) == digest, 'Wrong candidate')
+    channel.verify(apk, version)
+    require(adb(serial,'shell','getprop','ro.product.cpu.abi').startswith('arm'), 'Native ARM required')
+    if tv:
+        require('android.software.leanback' in adb(serial,'shell','pm','list','features'), 'Not Android TV')
     with tempfile.TemporaryDirectory() as temp:
         prior = Path(temp)/'previous.apk'
-        adb(serial, 'pull', installed(serial, PACKAGE), str(prior))
-        verify(prior, previous, baseline=True)
+        adb(serial, 'pull', installed(serial, pkg), str(prior))
+        channel.verify(prior, previous, baseline=True)
+        record = channel.api('releases/tags/v'+previous+suffix)
+        asset = next(a for a in record['assets'] if a['name'] ==
+                     (channel.filename(previous) if tv else f'MusicFlow_{previous}.apk'))
+        require(asset['digest'] == 'sha256:'+sha(prior), 'Installed baseline differs from channel')
     marker = secrets.token_hex(16)
     upgrade = 'com.musicflow.app.OfficialUpgradeAndroidTest#'
-    run(serial, PACKAGE, upgrade+'beforeUpgrade', marker=marker)
-    require('Success' in adb(serial,'install','-r',str(apk)), 'In-place installation failed')
-    path = installed(serial, PACKAGE)
-    require(adb(serial,'shell','sha256sum',path).split()[0] == digest, 'Installed bytes differ')
-    started = adb(serial,'shell','am','start','-W','-n',PACKAGE+'/com.musicflow.app.MainActivity')
-    require('Status: ok' in started, 'Launch failed')
-    run(serial, PACKAGE, upgrade+'afterUpgrade', marker=marker, previous=previous,
-        version=source(), bytes=apk.stat().st_size)
-    tests = sp.check_output(['python3','scripts/verify-android-results.py','selection','all'],text=True)
-    for case in tests.strip().split(','):
-        run(serial, PACKAGE, case)
-    for cls in PHONE:
-        for case in methods(cls):
-            run(serial, PACKAGE, case)
-    if os.environ['TV_REQUIRED'] == 'true':
-        tv = os.environ['MUSICFLOW_TV_SERIAL']
-        require('android.software.leanback' in adb(tv,'shell','pm','list','features'), 'Not Android TV')
-        # Provisioning binds a signed TV build to the same revision, independently of phone signing.
-        require(os.environ['MUSICFLOW_TV_COMMIT'] == os.environ['GITHUB_SHA'], 'Stale TV revision')
-        require(adb(tv,'shell','sha256sum',installed(tv, TV)).split()[0] == os.environ['MUSICFLOW_TV_SHA256'],
-                'Stale TV installation')
-        for case in methods('TelevisionAndroidTest','tvAndroidTest'):
-            if case.endswith('#armPackageExplainsIncompatibleX86Bridge'):
-                bridge = os.environ.get('MUSICFLOW_TV_X86_SERIAL')
-                if bridge:
-                    require(adb(bridge,'shell','sha256sum',installed(bridge, TV)).split()[0]
-                            == os.environ['MUSICFLOW_TV_SHA256'], 'Different TV APK on x86 bridge')
-                    run(bridge, TV, case)
-            else:
-                run(tv, TV, case)
-    require(sha(apk) == digest, 'Artifact changed during checks')
-    with open(os.environ['GITHUB_OUTPUT'], 'a') as out:
-        print('digest='+digest, file=out)
-
-
-if __name__ == '__main__':
-    check()
+    require('Success' in adb(serial,'install','-r','-t',str(runner)), 'Runner installation failed')
+    try:
+        run(serial, pkg, upgrade+'beforeUpgrade', marker=marker, expectedPackage=pkg)
+        require('Success' in adb(serial,'install','-r',str(apk)), 'In-place installation failed')
+        path = installed(serial, pkg)
+        require(adb(serial,'shell','sha256sum',path).split()[0] == digest, 'Installed bytes differ')
+        started = adb(serial,'shell','am','start','-W','-n',pkg+'/com.musicflow.app.MainActivity')
+        require('Status: ok' in started, 'Launch failed')
+        run(serial, pkg, upgrade+'afterUpgrade', marker=marker, previous=previous+suffix,
+            version=version+suffix, bytes=apk.stat().st_size)
+        if tv:
+            for case in methods('TelevisionAndroidTest','tvAndroidTest'):
+                if case.endswith('#armPackageExplainsIncompatibleX86Bridge'):
+                    bridge = os.environ.get('MUSICFLOW_TV_X86_SERIAL')
+                    if bridge:
+                        require('Success' in adb(bridge,'install','-r',str(apk)), 'Bridge TV installation failed')
+                        require(adb(bridge,'shell','sha256sum',installed(bridge,pkg)).split()[0] == digest,
+                                'Different TV APK on x86 bridge')
+                        require('Success' in adb(bridge,'install','-r','-t',str(runner)), 'Bridge runner failed')
+                        try:
+                            run(bridge, pkg, case)
+                        finally:
+                            adb(bridge,'uninstall',pkg+'.test')
+                else:
+                    run(serial, pkg, case)
+        else:
+            tests = sp.check_output(['python3','scripts/verify-android-results.py','selection','all'],text=True)
+            for case in tests.strip().split(','):
+                run(serial, pkg, case)
+            for cls in PHONE:
+                for case in methods(cls):
+                    run(serial, pkg, case)
+        require(sha(apk) == digest and adb(serial,'shell','sha256sum',installed(serial,pkg)).split()[0] == digest,
+                'Artifact changed during checks')
+    finally:
+        require('Success' in adb(serial,'uninstall',pkg+'.test'), 'Remove lab runner')

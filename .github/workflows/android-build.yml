@@ -8,6 +8,9 @@ on:
       tv:
         type: string
         required: true
+      tv_candidate:
+        type: string
+        default: ''
       candidate:
         type: string
         default: ''
@@ -137,6 +140,7 @@ jobs:
     uses: ./.github/workflows/android-target.yml
     with:
       target: tv
+      candidate: ${{ inputs.tv_candidate }}
   required:
     if: always()
     needs: [native, phone, tv]
@@ -149,7 +153,9 @@ jobs:
         env:
           EXPECTED: ${{ inputs.candidate }}
           ACTUAL: ${{ needs.phone.outputs.candidate }}
-        run: test "$EXPECTED" = "$ACTUAL"
+          TV_EXPECTED: ${{ inputs.tv_candidate }}
+          TV_ACTUAL: ${{ needs.tv.outputs.candidate }}
+        run: test "$EXPECTED" = "$ACTUAL" && test "$TV_EXPECTED" = "$TV_ACTUAL"
       - name: Reject skipped targets
         run: >-
           python3 scripts/ci/checks.py gate

@@ -9,6 +9,8 @@ on:
     outputs:
       candidate:
         value: ${{ jobs.plan.outputs.candidate }}
+      tv_candidate:
+        value: ${{ jobs.plan.outputs.tv_candidate }}
       tv:
         value: ${{ jobs.plan.outputs.tv }}
   workflow_dispatch:
@@ -23,6 +25,7 @@ jobs:
       phone: ${{ steps.scope.outputs.phone }}
       tv: ${{ steps.scope.outputs.tv }}
       candidate: ${{ steps.identity.outputs.version }}
+      tv_candidate: ${{ steps.tv_identity.outputs.version }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,6 +52,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 scripts/ci/release.py plan
+      - id: tv_identity
+        if: steps.scope.outputs.tv == 'true' && github.ref == 'refs/heads/main' && github.event_name == 'push' && steps.scope.outputs.tv_release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/television.py plan
 
   targets:
     needs: plan
@@ -57,7 +65,8 @@ jobs:
     with:
       phone: ${{ needs.plan.outputs.phone }}
       tv: ${{ needs.plan.outputs.tv }}
-      candidate: ${{ needs.plan.outputs.candidate }}
+      candidate: ${{ vars.MUSICFLOW_ARM_LAB == 'ready' && needs.plan.outputs.candidate || '' }}
+      tv_candidate: ${{ vars.MUSICFLOW_ARM_LAB == 'ready' && needs.plan.outputs.tv_candidate || '' }}
   required:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     needs: [plan, targets]

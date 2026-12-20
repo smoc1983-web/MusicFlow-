@@ -10,116 +10,127 @@ jobs:
   checks:
     uses: ./.github/workflows/android-apk.yml
 
-  sign:
+  device:
     needs: checks
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.checks.outputs.candidate != ''
-    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.MUSICFLOW_ARM_LAB == 'ready' && (needs.checks.outputs.candidate != '' || needs.checks.outputs.tv_candidate != '')
+    runs-on: [self-hosted, linux, musicflow-arm-lab]
+    timeout-minutes: 100
+    concurrency:
+      group: musicflow-arm-install
+      cancel-in-progress: false
     outputs:
-      digest: ${{ steps.sign.outputs.digest }}
+      phone: ${{ steps.verify.outputs.phone }}
+      tv: ${{ steps.verify.outputs.tv }}
       artifact: ${{ steps.save.outputs.artifact-id }}
-    env:
-      VERSION: ${{ needs.checks.outputs.candidate }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          name: MusicFlow-${{ env.VERSION }}-official-preflight
-          path: preflight
-      - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
-      - id: sign
-        name: Sign once with the original official key
+          pattern: preflight-*-${{ github.sha }}
+      - id: verify
+        name: Sign on the isolated lab, upgrade in place and verify installed bytes
         env:
+          GH_TOKEN: ${{ github.token }}
+          PHONE: ${{ needs.checks.outputs.candidate }}
+          TV: ${{ needs.checks.outputs.tv_candidate }}
           BACKUP_PASSPHRASE: ${{ secrets.MUSICFLOW_SIGNING_BACKUP_PASSPHRASE }}
           STORE_PASSWORD: ${{ secrets.MUSICFLOW_SIGNING_STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.MUSICFLOW_SIGNING_KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.MUSICFLOW_SIGNING_KEY_PASSWORD }}
-        shell: bash
         run: |
           set -euo pipefail
-          if [[ -z "$BACKUP_PASSPHRASE" || -z "$STORE_PASSWORD" || -z "$KEY_ALIAS" || -z "$KEY_PASSWORD" ]]; then
-            echo "::error::Official signing unavailable. Keep the existing preflight for original-key offline signing. Do not rebuild."
-            exit 1
+          if [[ -n "$PHONE" && -z "${MUSICFLOW_PHONE_KEYSTORE:-}" ]]; then
+            umask 077
+            key="$(mktemp "$RUNNER_TEMP/phone.XXXXXX")"
+            trap 'rm -f "$key"' EXIT
+            test "$KEY_ALIAS" = musicflow
+            base64 -d .github/signing/MusicFlow_signing_release.jks.enc.b64 | openssl enc -d -aes-256-cbc -pbkdf2 -iter 350000 -out "$key" -pass env:BACKUP_PASSPHRASE
+            echo "ef67656ce219d51335bb90ec388fea2ab3632e865016196315ff50f67e7ef72c  $key" | sha256sum -c -
+            export MUSICFLOW_PHONE_KEYSTORE="$key" MUSICFLOW_PHONE_KEY_ALIAS="$KEY_ALIAS"
+            export MUSICFLOW_PHONE_STORE_PASSWORD="$STORE_PASSWORD" MUSICFLOW_PHONE_KEY_PASSWORD="$KEY_PASSWORD"
           fi
-          umask 077
-          key="$RUNNER_TEMP/musicflow-official.jks"
-          trap 'rm -f "$key" "$RUNNER_TEMP/musicflow-official.enc"' EXIT
-          test "$KEY_ALIAS" = musicflow
-          base64 -d .github/signing/MusicFlow_signing_release.jks.enc.b64 > "$RUNNER_TEMP/musicflow-official.enc"
-          openssl enc -d -aes-256-cbc -pbkdf2 -iter 350000 -in "$RUNNER_TEMP/musicflow-official.enc" -out "$key" -pass env:BACKUP_PASSPHRASE
-          echo "ef67656ce219d51335bb90ec388fea2ab3632e865016196315ff50f67e7ef72c  $key" | sha256sum -c -
-          tools="$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p out
-          apk="out/MusicFlow_$VERSION.apk"
-          "$tools/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" --ks-pass env:STORE_PASSWORD --key-pass env:KEY_PASSWORD --v1-signing-enabled false --v2-signing-enabled true --v3-signing-enabled true --out "$apk" preflight/app-release-unsigned.apk
-          python3 scripts/ci/release.py signed "$apk"
-          mv "preflight/MusicFlow_$VERSION-third-party-sources.zip" out/
-          echo "$GITHUB_SHA" > out/commit
-          (cd out && sha256sum *.apk *.zip > SHA256SUMS.txt)
-          echo "digest=$(sha256sum "$apk" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          python3 scripts/ci/lab.py
       - id: save
         uses: actions/upload-artifact@v4
         with:
-          name: signed-${{ github.sha }}-${{ github.run_attempt }}
-          path: out/
+          name: verified-${{ github.sha }}-${{ github.run_attempt }}
+          path: verified/
           compression-level: 0
           if-no-files-found: error
           retention-days: 14
 
-  device:
-    needs: [checks, sign]
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.MUSICFLOW_ARM_LAB == 'ready'
-    runs-on: [self-hosted, linux, musicflow-arm-lab]
-    timeout-minutes: 85
+  tv-emulator:
+    needs: [checks, device]
+    if: needs.checks.outputs.tv_candidate != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
     outputs:
-      digest: ${{ steps.verify.outputs.digest }}
+      digest: ${{ steps.confirm.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          artifact-ids: ${{ needs.device.outputs.artifact }}
           merge-multiple: true
-          path: out
-      - id: verify
+          path: verified
+      - run: sudo chmod a+rw /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
         env:
-          GH_TOKEN: ${{ github.token }}
-          EXPECTED_SHA: ${{ needs.sign.outputs.digest }}
-          TV_REQUIRED: ${{ needs.checks.outputs.tv }}
-        run: python3 scripts/ci/device.py
+          VERIFIED_SHA: ${{ needs.device.outputs.tv }}
+        with:
+          api-level: 34
+          arch: x86
+          target: android-tv
+          profile: tv_1080p
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none
+          script: python3 scripts/ci/remote_smoke.py
+      - id: confirm
+        run: echo "digest=$(cat tv-smoke.sha)" >> "$GITHUB_OUTPUT"
 
   release-gate:
-    needs: [checks, sign, device]
+    needs: [checks, device, tv-emulator]
     runs-on: ubuntu-latest
     if: always() && !cancelled()
     steps:
-      - name: Require signed-device checks for each new official version
+      - name: Require every planned device and exact signed bytes
         env:
           CHECKS: ${{ needs.checks.result }}
-          VERSION: ${{ needs.checks.outputs.candidate }}
-          SIGN: ${{ needs.sign.result }}
+          PHONE: ${{ needs.checks.outputs.candidate }}
+          TV: ${{ needs.checks.outputs.tv_candidate }}
+          TV_REQUIRED: ${{ needs.checks.outputs.tv }}
           DEVICE: ${{ needs.device.result }}
-          EXPECTED: ${{ needs.sign.outputs.digest }}
-          VERIFIED: ${{ needs.device.outputs.digest }}
+          PHONE_SHA: ${{ needs.device.outputs.phone }}
+          TV_SHA: ${{ needs.device.outputs.tv }}
+          TV_EMULATOR: ${{ needs.tv-emulator.result }}
+          TV_INSTALLED: ${{ needs.tv-emulator.outputs.digest }}
         run: |
           test "$CHECKS" = success
-          if [[ -n "$VERSION" ]]; then
-            test "$SIGN" = success
+          if [[ -n "$PHONE$TV" ]]; then
             if [[ "$DEVICE" != success ]]; then
-              echo "::error::Required Android device checks missing or failed. Check MUSICFLOW_ARM_LAB."
+              echo "::error::Signed-device checks missing or failed. Check MUSICFLOW_ARM_LAB."
               exit 1
             fi
-            [[ "$EXPECTED" =~ ^[0-9a-f]{64}$ && "$EXPECTED" == "$VERIFIED" ]]
+            if [[ -n "$PHONE" ]]; then
+              [[ "$PHONE_SHA" =~ ^[0-9a-f]{64}$ ]]
+              if [[ "$TV_REQUIRED" == true ]]; then test -n "$TV"; fi
+            fi
           else
-            test "$SIGN" = skipped
             test "$DEVICE" = skipped
+          fi
+          if [[ -n "$TV" ]]; then
+            test "$TV_EMULATOR" = success
+            [[ "$TV_SHA" =~ ^[0-9a-f]{64}$ && "$TV_SHA" == "$TV_INSTALLED" ]]
+          else
+            test "$TV_EMULATOR" = skipped
           fi
 
   publish:
-    needs: [checks, sign, device, release-gate]
-    if: needs.checks.outputs.candidate != '' && needs.release-gate.result == 'success'
+    needs: [checks, device, release-gate]
+    if: (needs.checks.outputs.candidate != '' || needs.checks.outputs.tv_candidate != '') && needs.release-gate.result == 'success'
     concurrency:
       group: musicflow-official-release
       cancel-in-progress: false
@@ -133,12 +144,15 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          artifact-ids: ${{ needs.sign.outputs.artifact }}
+          artifact-ids: ${{ needs.device.outputs.artifact }}
           merge-multiple: true
-          path: out
+          path: verified
       - run: '"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"'
       - name: Reconcile release and publish only verified bytes
         env:
           GH_TOKEN: ${{ github.token }}
-          VERIFIED_SHA: ${{ needs.device.outputs.digest }}
-        run: python3 scripts/ci/release.py publish
+          PHONE: ${{ needs.checks.outputs.candidate }}
+          TV: ${{ needs.checks.outputs.tv_candidate }}
+          PHONE_SHA: ${{ needs.device.outputs.phone }}
+          TV_SHA: ${{ needs.device.outputs.tv }}
+        run: python3 scripts/ci/publish_channels.py

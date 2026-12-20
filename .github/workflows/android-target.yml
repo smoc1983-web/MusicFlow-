@@ -52,6 +52,7 @@ jobs:
           esac
           test -s app/libs/mfengine.aar
           gradle --build-cache -I scripts/ci/no-apks.gradle "${flags[@]}" ":app:$task" :app:compileDebugAndroidTestKotlin
+          gradle --build-cache -I scripts/ci/no-apks.gradle "${flags[@]}" -PmusicflowReleaseChecks :app:compileReleaseAndroidTestKotlin
           python3 scripts/ci/checks.py unit "app/build/test-results/$task"
           test -z "$(find app/build -name '*.apk' -print -quit)"
       - if: inputs.candidate != ''
@@ -61,24 +62,38 @@ jobs:
           cache-dependency-path: torrent-engine/go.mod
       - id: package
         if: inputs.candidate != ''
-        name: Package the official phone exactly once
+        name: Package one release with a separate CI runner
         run: |
-          test "$TARGET" = phone
+          flags=(-PmusicflowReleaseChecks)
+          if [[ "$TARGET" == tv ]]; then flags+=(-PmusicflowTv); fi
+          if ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update -qq
+            sudo apt-get install -y --no-install-recommends ffmpeg
+          fi
+          bash scripts/ci/media-fixtures.sh
           test "$GITHUB_REF" = refs/heads/main
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;28.2.13676358"
           export ANDROID_NDK_HOME="$ANDROID_HOME/ndk/28.2.13676358"
-          gradle --build-cache :app:assembleRelease :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/package.log"
+          gradle --build-cache "${flags[@]}" :app:assembleRelease :app:assembleReleaseAndroidTest :app:dependencies --configuration releaseRuntimeClasspath > "$RUNNER_TEMP/package.log"
           if grep -F 'org.libtorrent4j:' "$RUNNER_TEMP/package.log"; then exit 1; fi
           mkdir -p preflight
           apk=app/build/outputs/apk/release/app-release-unsigned.apk
-          python3 scripts/ci/release.py unsigned "$apk"
+          if [[ "$TARGET" == tv ]]; then
+            python3 scripts/ci/television.py unsigned "$apk"
+          else
+            python3 scripts/ci/release.py unsigned "$apk"
+          fi
+          runners=(app/build/outputs/apk/androidTest/release/*.apk)
+          test "${#runners[@]}" = 1
+          cp "${runners[0]}" preflight/runner.apk
+          echo "$GITHUB_SHA" > preflight/commit
           python3 scripts/package-musicflow-torrent-source.py app "$ANDROID_NDK_HOME" "preflight/MusicFlow_$VERSION-third-party-sources.zip" "$GITHUB_SHA"
           cp "$apk" preflight/
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
       - if: inputs.candidate != ''
         uses: actions/upload-artifact@v4
         with:
-          name: MusicFlow-${{ inputs.candidate }}-official-preflight
+          name: preflight-${{ inputs.target }}-${{ github.sha }}
           path: preflight/
           compression-level: 0
           if-no-files-found: error

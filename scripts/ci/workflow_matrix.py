@@ -1,5 +1,5 @@
 """Offline exercise of the actual YAML gates. Requires PyYAML. Never dispatches a workflow."""
-import os, yaml,subprocess as sp,itertools
+import re, os, yaml,subprocess as sp,itertools
 from pathlib import Path
 def load(name):
     return yaml.load(Path('.github/workflows/'+name+'.yml').read_text(), Loader=yaml.BaseLoader)
@@ -13,7 +13,7 @@ assert 'concurrency' not in r and r['jobs']['publish']['concurrency']['cancel-in
 assert all(b['jobs'][name]['if']==f"inputs.{name} == 'true'" for name in ('phone','tv'))
 assert c['jobs']['check']['steps'][-2]['if']=="inputs.candidate != ''"
 assert 'gradle' not in str(r['jobs']['publish']).lower()
-assert str([a,b,c,r]).count(':app:assembleRelease')==1
+assert len(re.findall(r"\bassembleRelease\b", str([a,b,c,r])))==1
 assert all(x not in str([a,b,c,r]) for x in ('assembleDebug', 'connectedDebugAndroidTest','assembleDebugAndroidTest',':app:clean'))
 n=0
 def run(job,**env):
@@ -23,7 +23,28 @@ def run(job,**env):
 states=['success','skipped','cancelled','failure']
 for phone,tv,res in itertools.product(['true','false'],['true','false'],states):
     assert run(a['jobs']['required'],PLAN='success',PHONE=phone,TV=tv,BUILDS=res)==(res==('skipped' if phone==tv=='false' else 'success'))
-for version,sign,device in itertools.product(['','0.8.8'],states,states):
-    assert run(r['jobs']['release-gate'],CHECKS='success',VERSION=version,SIGN=sign,DEVICE=device,EXPECTED='1'*64,VERIFIED='1'*64)==(sign==device==('success' if version else 'skipped'))
-assert not run(r['jobs']['release-gate'],CHECKS='success',VERSION='0.8.8',SIGN='success',DEVICE='success',EXPECTED='1'*64,VERIFIED='2'*64)
+assert 'vars.MUSICFLOW_ARM_LAB' in r['jobs']['device']['if']
+assert 'vars.MUSICFLOW_ARM_LAB' in a['jobs']['targets']['with']['candidate']
+assert 'vars.MUSICFLOW_ARM_LAB' in a['jobs']['targets']['with']['tv_candidate']
+assert 'needs.release-gate.result' in r['jobs']['publish']['if']
+assert r['jobs']['device']['concurrency']['cancel-in-progress']=='false'
+assert ':app:assembleReleaseAndroidTest' in str(c)
+assert 'verified/' == r['jobs']['device']['steps'][-1]['with']['path']
+assert 'preflight-' in c['jobs']['check']['steps'][-1]['with']['name']
+for phone,tv,device,bridge in itertools.product(['','0.8.8'],['','0.8.6'],states,states):
+    env=dict(CHECKS='success',PHONE=phone,TV=tv,TV_REQUIRED='true' if tv else 'false',
+             DEVICE=device,TV_EMULATOR=bridge,PHONE_SHA='1'*64 if phone else '',
+             TV_SHA='2'*64 if tv else '',TV_INSTALLED='2'*64 if tv else '')
+    expected=(device==('success' if phone or tv else 'skipped') and bridge==('success' if tv else 'skipped'))
+    def check(**overrides):
+        return run(r['jobs']['release-gate'],**{**env,**overrides})
+    assert check()==expected,env
+    assert not check(CHECKS='failure')
+    if phone:
+        assert not check(PHONE_SHA='')
+        if not tv:
+            assert not check(TV_REQUIRED='true')
+    if tv:
+        assert not check(TV_INSTALLED='3'*64)
+        assert not check(TV_SHA='')
 print('Workflow routing, single assembly, serialized publisher and',n,'gate outcomes PASS')
