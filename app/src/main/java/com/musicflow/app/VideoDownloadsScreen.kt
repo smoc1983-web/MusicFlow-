@@ -635,8 +635,8 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
     val activity = context as? Activity
     // Keep the SAME player when switching compact/fullscreen. A new player
     // would restart an offline video and may release its Media3 cache too early.
-    val player = remember(file.key) {
-        val sourceFactory = when (file) {
+    val sourceFactory = remember(file.key) {
+        when (file) {
             is LibraryFile.Cached -> {
                 // Offline-only: never silently fetch the missing segments online.
                 val source = CacheDataSource.Factory()
@@ -648,17 +648,46 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
             is LibraryFile.Direct ->
                 DefaultMediaSourceFactory(DefaultDataSource.Factory(context))
         }
+    }
+    val item = remember(file.key) {
+        when (file) {
+            is LibraryFile.Cached -> file.value.request.toMediaItem()
+            is LibraryFile.Direct -> MediaItem.fromUri(file.uri!!)
+        }
+    }
+    if (context.isMusicFlowTv) {
+        CinemaNativeInlinePlayer(title = file.title, sourceKey = "offline:" + file.key,
+            streamUrl = item.localConfiguration?.uri.toString(), localFile = true,
+            offlineItem = item, offlineSource = sourceFactory, onClose = onDismiss)
+        return
+    }
+    val stopAudio = LocalTvStopAudio.current
+    val player = remember(file.key) {
         ExoPlayer.Builder(context).setMediaSourceFactory(sourceFactory)
             .build().apply {
-                setMediaItem(when (file) {
-                    is LibraryFile.Cached -> file.value.request.toMediaItem()
-                    is LibraryFile.Direct -> MediaItem.fromUri(file.uri!!)
-                })
-                prepare()
-                playWhenReady = true
+                setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT,true)
+                setHandleAudioBecomingNoisy(true)
+                setMediaItem(item)
             }
     }
-    DisposableEffect(player) { onDispose { player.release() } }
+    val key = "offline:" + file.key
+    var resume by remember(player) { mutableLongStateOf(CinemaLabSources.progress(context,key)) }
+    DisposableEffect(player) {
+        stopAudio()
+        TvOwnership.video(player)
+        player.prepare()
+        if (resume < 1000L) player.play()
+        onDispose {
+            if (player.playbackState == androidx.media3.common.Player.STATE_READY ||
+                player.playbackState == androidx.media3.common.Player.STATE_ENDED) {
+                val complete = player.playbackState == androidx.media3.common.Player.STATE_ENDED ||
+                    (player.duration > 60_000 && player.currentPosition >= player.duration - 5000)
+                if (resume < 1000L) CinemaLabSources.saveProgress(context,key,if (complete) 0L else player.currentPosition)
+            }
+            TvOwnership.release(player)
+            player.release()
+        }
+    }
     var fullScreen by remember(file.key) { mutableStateOf(false) }
     val canExpand = true
     BackHandler(enabled = fullScreen) { fullScreen = false }
@@ -684,6 +713,15 @@ private fun OfflineFilePlayer(file: LibraryFile, onDismiss: () -> Unit) {
             decorFitsSystemWindows = !fullScreen
         )
     ) {
+        if (resume >= 1000L) {
+            AlertDialog(onDismissRequest = onDismiss, title = { Text("Продолжить с " + tvTime(resume) + "?") },
+                confirmButton = { TextButton(onClick = {
+                    player.seekTo(resume); resume = 0L; player.play()
+                }) { Text("Продолжить") } },
+                dismissButton = { TextButton(onClick = {
+                    resume = 0L; CinemaLabSources.saveProgress(context,key,0L); player.play()
+                }) { Text("С начала") } })
+        }
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
         DisposableEffect(window, fullScreen) {

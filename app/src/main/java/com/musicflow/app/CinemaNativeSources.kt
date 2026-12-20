@@ -195,6 +195,8 @@ internal object CinemaNativeSources {
                 it.trim().length in 5..150 && !it.contains("Подробнее", true)
             }?.trim() ?: continue
             val posterCandidate = listOfNotNull(
+                image?.absUrl("data-original"),
+                image?.absUrl("data-lazy-src"),
                 image?.attr("abs:data-src"),
                 image?.attr("abs:src"),
                 image?.absUrl("data-src"),

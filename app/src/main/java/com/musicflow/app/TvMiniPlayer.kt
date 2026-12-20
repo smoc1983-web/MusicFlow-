@@ -57,6 +57,7 @@ internal fun TvMiniPlayer(
     var expanded by rememberSaveable { mutableStateOf(false) }
     var streamState by remember(player) { mutableIntStateOf(player.playbackState) }
     var isPlaying by remember(player) { mutableStateOf(player.isPlaying) }
+    val live = MobileLivePlayback.current
     var streamError by remember(player) { mutableStateOf(player.playerError?.errorCodeName) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
@@ -188,8 +189,8 @@ internal fun TvMiniPlayer(
                             color = palette.accent, strokeWidth = 3.dp
                         )
                     }
-                    if (streamError != null) {
-                        Text("Эфир недоступен · попробуйте другой канал",
+                    if (live?.error != null || !live?.status.isNullOrEmpty() || (live == null && streamError != null)) {
+                        Text(live?.error ?: live?.status ?: "Эфир недоступен",
                             modifier = Modifier.align(Alignment.Center).padding(10.dp),
                             color = Color.White,
                             style = MaterialTheme.typography.labelSmall)
@@ -202,7 +203,8 @@ internal fun TvMiniPlayer(
                 ) {
                     Text(
                         when {
-                            streamError != null -> "ОШИБКА"
+                            live?.error != null || (live == null && streamError != null) -> "ОШИБКА"
+                            !live?.status.isNullOrEmpty() -> "ЗАГРУЗКА"
                             streamState == Player.STATE_BUFFERING -> "ЗАГРУЗКА"
                             streamState == Player.STATE_ENDED -> "ПОВТОР"
                             else -> "ЭФИР"
@@ -212,6 +214,11 @@ internal fun TvMiniPlayer(
                     IconButton(onClick = {
                         if (player.isPlaying) player.pause()
                         else {
+                            if (!live?.status.isNullOrEmpty()) return@IconButton
+                            if (live != null && (live.error != null || player.playerError != null)) {
+                                live.repeat()
+                                return@IconButton
+                            }
                             if (player.playerError != null ||
                                 player.playbackState == androidx.media3.common.Player.STATE_ENDED ||
                                 player.playbackState == androidx.media3.common.Player.STATE_IDLE)

@@ -43,20 +43,22 @@ internal fun ChartClipView(player: Player, modifier: Modifier) {
 @Composable
 internal fun ChartClipArtwork(
     player: Player, mode: ChartClipUi, artwork: String?, angle: State<Float>,
-    vinylSide: Dp, immersive: Boolean
+    vinylSide: Dp, immersive: Boolean, artist: String? = null, title: String? = null, provided: String? = null
 ) {
     if (mode.enabled && mode.available && !mode.checking) {
         ChartClipView(player, Modifier.fillMaxWidth().aspectRatio(16f / 9f).testTag("chart-clip-video"))
     } else if (!immersive && vinylSide > 0.dp) {
         Box(Modifier.testTag("chart-clip-cover")) {
-            VinylArtwork(artwork, angle, vinylSide, "Обложка композиции")
+            if (artist != null && title != null) TvCover(player.currentMediaItem?.mediaId.orEmpty(),
+                artist, title, artwork ?: provided, vinylSide, angle)
+            else VinylArtwork(artwork, angle, vinylSide, "Обложка композиции")
         }
     }
 }
 
 @Composable
 internal fun ChartClipToggle(mode: ChartClipUi, onToggle: (Boolean) -> Unit) {
-    if (!mode.available) return
+    if (!mode.available && !mode.canSearch) return
     Row(verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Text("Звук")

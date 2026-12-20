@@ -2,6 +2,8 @@ package com.musicflow.app
 
 import androidx.annotation.OptIn
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Pause
@@ -48,7 +50,7 @@ internal fun TorrentBackgroundAudioPlayer(queue: TorrentAudioQueue, onList: () -
         colors = if (palette.isFestive) CardDefaults.cardColors(
             containerColor = androidx.compose.ui.graphics.Color.Transparent, contentColor = palette.foreground)
         else CardDefaults.cardColors()) {
-        Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(Modifier.then(if (context.isMusicFlowTv) Modifier.verticalScroll(rememberScrollState()) else Modifier).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 TorrentCover(queue.catalog.coverEntry, metadata.artworkData, Modifier.size(96.dp), audio = true)
                 Spacer(Modifier.width(12.dp))

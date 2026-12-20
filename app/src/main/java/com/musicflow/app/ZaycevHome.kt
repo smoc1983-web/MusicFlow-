@@ -35,7 +35,12 @@ import kotlinx.coroutines.withContext
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 
-private data class HomeCollection(val title: String, val link: String, val genre: String? = null)
+internal data class HomeCollection(val title: String, val link: String, val genre: String? = null)
+internal val musicGenres = listOf(
+            "Поп" to "pop", "Рок" to "rock", "Рэп" to "rap",
+            "Электроника" to "electronic", "Шансон" to "shanson",
+            "Метал" to "metal", "Джаз" to "jazz"
+        )
 private val HomePanel = Color(0xFF211A2C)
 private val HomeHighlight = Color(0xFFAC80FF)
 
@@ -48,7 +53,7 @@ internal suspend fun getZaycevPage(address: String, trackCard: Boolean = false):
         .maxBodySize(if (trackCard) 700_000 else 1_500_000).get()
 }
 
-private fun parseCollections(document: Document): List<HomeCollection> =
+internal fun parseCollections(document: Document): List<HomeCollection> =
     document.select("a[href^=/musicset/]")
         .mapNotNull { a ->
             val url = a.attr("href")
@@ -103,14 +108,6 @@ internal fun MusicHomeScreen(
     var chartError by remember { mutableStateOf<String?>(null) }
     val chartCache = remember { mutableStateMapOf<String, Pair<Long, List<TopSong>>>() }
     var message by remember { mutableStateOf<String?>(null) }
-    val genres = remember {
-        listOf(
-            "Поп" to "pop", "Рок" to "rock", "Рэп" to "rap",
-            "Электроника" to "electronic", "Шансон" to "shanson",
-            "Метал" to "metal", "Джаз" to "jazz"
-        )
-    }
-
     suspend fun refreshHome() {
         loading = true
         message = null
@@ -232,7 +229,7 @@ internal fun MusicHomeScreen(
                         modifier = Modifier.musicFlowMenuSurface(palette),
                         containerColor = palette.surface,
                         shadowElevation = 14.dp) {
-                        genres.forEach { (name, slug) ->
+                        musicGenres.forEach { (name, slug) ->
                             DropdownMenuItem(text = { Text(name) }, onClick = {
                                 genresExpanded = false
                                 selectSection(HomeCollection(name, "https://zaycev.net/genres/$slug/index.html", slug))
@@ -347,7 +344,7 @@ internal fun MusicHomeScreen(
                             song = song,
                             index = index,
                             isPending = pendingSongId == playbackKey,
-                            enabled = pendingSongId == null,
+                            enabled = pendingSongId != playbackKey,
                             isRussia = chartRegion == TopSongsRegion.RUSSIA,
                             onPlay = { onPlayChart(song, chartSongs.toList()) }
                         )
@@ -363,7 +360,7 @@ internal fun MusicHomeScreen(
                 }
             }
             if (checked < candidates.size) item {
-                TextButton(onClick = { sectionLoading = true; batch++ }) { Text("Проверить ещё") }
+                TextButton(onClick = { sectionLoading = true; batch++ }) { Text("Загрузить ещё") }
             }
             if (sectionError != null || collected.isEmpty()) item {
                 TextButton(onClick = { selectSection(selection) }) { Text("Повторить") }
@@ -423,13 +420,7 @@ private fun HomeSongRow(
             .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        val cover by rememberCoverArt(song.artist, song.title, song.image)
-        Image(
-            painter = rememberAsyncImagePainter(cover),
-            contentDescription = null,
-            contentScale = ContentScale.Crop,
-            modifier = Modifier.size(46.dp).clip(RoundedCornerShape(10.dp))
-        )
+        TvCover(song.id, song.artist, song.title, song.image, 46.dp)
         Spacer(Modifier.width(9.dp))
         Column(Modifier.weight(1f)) {
             Text(song.title, fontWeight = FontWeight.SemiBold,

@@ -24,7 +24,7 @@ internal fun Modifier.musicFlowGlass(
     if (palette.isFestive) return christmasGlass(radius, active)
     val shape = RoundedCornerShape(radius)
     if (palette.surface.alpha == 1f) return this.clip(shape).background(palette.surface)
-        .border(1.dp, if (active) palette.accent else palette.muted.copy(alpha = 0.16f), shape)
+        .border(if (active) 2.dp else 1.dp, if (active) palette.accent else palette.muted.copy(alpha = 0.16f), shape)
     val reflection = if (palette.isFestive) Color(0xFFFFD8AB)
         else if (palette.isLight) Color.White else Color(0xFFDCC8FF)
     val borderHighlight = if (active) palette.accent else reflection
@@ -45,7 +45,7 @@ internal fun Modifier.musicFlowGlass(
             )
         )
         .border(
-            width = 1.dp,
+            width = if (active) 2.dp else 1.dp,
             brush = Brush.linearGradient(
                 listOf(
                     borderHighlight.copy(alpha = if (active) 0.76f else 0.48f),

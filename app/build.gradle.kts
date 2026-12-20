@@ -4,6 +4,7 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 val musicflowSigningStore = System.getenv("MUSICFLOW_SIGNING_KEYSTORE")
+val tvBuild = providers.gradleProperty("musicflowTv").isPresent
 android {
     namespace = "com.musicflow.app"
     compileSdk = 36
@@ -12,8 +13,12 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 798
-        versionName = "0.7.98"
+        versionCode = 807
+        versionName = "0.8.7"
+        if (tvBuild) {
+            versionCode = 805
+            versionName = "0.8.5"
+        }
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.
     // Local debug builds keep working when the release key is unavailable.
@@ -30,14 +35,23 @@ android {
     buildTypes {
         getByName("debug") {
             // Debug builds must never replace a signed production package.
-            applicationIdSuffix = ".dev"
-            versionNameSuffix = "-dev"
+            if (tvBuild) {
+                applicationIdSuffix = ".tv.dev"
+                versionNameSuffix = "-tv"
+                // Keep the emulator ABI out of the APK sent to TV owners.
+                if (!providers.gradleProperty("musicflowTvUniversal").isPresent) {
+                    ndk { abiFilters.addAll(listOf("armeabi-v7a", "arm64-v8a")) }
+                }
+            } else {
+                applicationIdSuffix = ".dev"
+                versionNameSuffix = "-dev"
+            }
             // First-stage selective shrink: preserve every non-icon class/member and all JNI names.
             isMinifyEnabled = true
             proguardFiles("proguard-test-compact.pro")
             testProguardFiles("proguard-android-test-compact.pro")
             // Unit/connected test runs use the same compact DEX as the phone APK.
-            if (providers.gradleProperty("musicflowTestArm64").orNull == "true") {
+            if (!tvBuild && providers.gradleProperty("musicflowTestArm64").orNull == "true") {
                 ndk { abiFilters.add("arm64-v8a") }
             }
         }
@@ -53,6 +67,12 @@ android {
                 signingConfig = signingConfigs.getByName("musicflowRelease")
             }
         }
+    }
+    sourceSets["test"].java.srcDir("src/tvUnit/java")
+    if (tvBuild) {
+        sourceSets["debug"].manifest.srcFile("src/tv/AndroidManifest.xml")
+        sourceSets["debug"].res.srcDir("src/tv/res")
+        sourceSets["androidTest"].java.srcDir("src/tvAndroidTest/java")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -81,6 +101,7 @@ dependencies {
     implementation("androidx.media3:media3-datasource-okhttp:1.8.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("io.coil-kt:coil-compose:2.7.0")
+    implementation("io.coil-kt:coil-svg:2.7.0")
     implementation("org.jsoup:jsoup:1.18.3")
     implementation("androidx.core:core:1.16.0")
     testImplementation("junit:junit:4.13.2")

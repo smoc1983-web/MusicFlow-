@@ -77,6 +77,11 @@ private val providers = mapOf<String, suspend (String) -> List<Track>>(
     "mailru" to ::mailRuTracks
 )
 
+private val tvPlaybackProviders = mapOf<String, suspend (String) -> List<Track>>(
+    "zaycev" to { zaycevTracks(it,true) },
+    "mailru" to { mailRuTracks(it,true) }
+)
+
 internal val diagnosticMusicSources: List<String> get() = providers.keys.toList()
 
 internal suspend fun searchDiagnosticMusic(source: String, query: String): List<Track> =
@@ -88,9 +93,10 @@ internal suspend fun searchMusic(
     query: String,
     alternateQuery: String? = null,
     accept: (Track) -> Boolean = { true },
+    tvPlayback: Boolean = false,
     onResult: (String, List<Track>?, Throwable?) -> Unit
 ) = coroutineScope {
-    providers.forEach { (source, search) ->
+    (if (tvPlayback) tvPlaybackProviders else providers).forEach { (source, search) ->
         launch {
             val tracks = try {
                 val initial = search(query).filter { relevantMusic(it, query) && accept(it) }

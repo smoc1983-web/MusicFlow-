@@ -14,7 +14,7 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Semaphore
+import kotlinx.coroutines.sync.Semaphore
 
 /** Best-effort public cover lookup, strictly separate from audio playback. */
 internal object CoverLookup {
@@ -94,8 +94,13 @@ internal object CoverLookup {
             val id = CACHE_VERSION + key.hashCode().toString() + "_" + key.length
             if (prefs.getLong("exp_" + id, 0L) > System.currentTimeMillis()) {
                 val old = prefs.getString(id, MISSING) ?: MISSING
-                cache[key] = old
-                return@withContext old.takeUnless { it == MISSING } ?: original
+                if (old != MISSING) {
+                    cache[key] = old
+                    return@withContext old.takeUnless { it == MISSING } ?: original
+                }
+                // Do not keep a miss across a TV network change or an explicit retry.
+                if (prefs.getLong("tv_miss_" + id,0) > TvImageHealth.lastRetry &&
+                    prefs.getLong("exp_" + id,0) > System.currentTimeMillis()) return@withContext original
             }
             semaphore.acquire()
             try {
@@ -110,10 +115,11 @@ internal object CoverLookup {
                         .firstOrNull { validHighResolution(it) }
                 } ?: runCatching { musicBrainz(artist, title) }.getOrNull()
                     ?.takeIf { validHighResolution(it) }
-                cache[key] = found ?: MISSING
+                if (found != null) cache[key] = found
                 prefs.edit().putString(id, found ?: MISSING)
+                    .apply { if (found == null) putLong("tv_miss_" + id,System.currentTimeMillis()) }
                     .putLong("exp_" + id, System.currentTimeMillis() +
-                        if (found == null) NEGATIVE_TTL else POSITIVE_TTL).apply()
+                        if (found != null) POSITIVE_TTL else 60_000L).apply()
                 found ?: original
             } finally {
                 semaphore.release()

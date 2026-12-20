@@ -1,0 +1,41 @@
+name: Export TV signing tools
+on:
+  push:
+    branches: [feature/android-tv-v0.1.0]
+    paths: ['.github/workflows/musicflow-tv-signing-tools.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  tools:
+    if: github.ref_name == 'feature/android-tv-v0.1.0'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Export stock Android build tools for offline TV signing
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          tools="$sdk/build-tools/36.0.0"
+          if [[ ! -f "$tools/lib/apksigner.jar" ]]; then
+            "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" "build-tools;36.0.0"
+          fi
+          mkdir -p tv-signing-tools/lib
+          cp "$tools/lib/apksigner.jar" tv-signing-tools/lib/
+          cp "$tools/zipalign" "$tools/aapt" tv-signing-tools/
+          java -jar tv-signing-tools/lib/apksigner.jar version
+          if [[ -d "$tools/lib64" ]]; then cp -a "$tools/lib64" tv-signing-tools/; fi
+          if [[ -d "$tools/lib" ]]; then cp -a "$tools/lib/." tv-signing-tools/lib/; fi
+          cd tv-signing-tools
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicFlow-TV-signing-tools
+          path: tv-signing-tools/
+          if-no-files-found: error
+          retention-days: 7

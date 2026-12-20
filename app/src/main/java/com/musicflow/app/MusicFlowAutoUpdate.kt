@@ -122,6 +122,7 @@ internal fun MusicFlowAutoUpdate() {
             transfer.phase == MusicFlowBackgroundUpdates.Phase.FAILED) transfer.error else null
 
         AlertDialog(
+        modifier = androidx.compose.ui.Modifier.tvFocusRing(),
             onDismissRequest = {
                 if (!working) later(update)
             },

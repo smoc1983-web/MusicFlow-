@@ -33,6 +33,7 @@ internal fun MusicFlowSleepTimerDialog(onDismiss: () -> Unit) {
     } else "Таймер не включён"
 
     AlertDialog(
+        modifier = androidx.compose.ui.Modifier.tvFocusRing(),
         onDismissRequest = onDismiss,
         title = { Text("Таймер сна") },
         shape = RoundedCornerShape(24.dp),

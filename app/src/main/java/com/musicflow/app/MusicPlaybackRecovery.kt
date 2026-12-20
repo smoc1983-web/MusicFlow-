@@ -22,7 +22,9 @@ import java.net.UnknownHostException
 internal class MusicPlaybackRecovery(
     private val player: ExoPlayer,
     private val scope: CoroutineScope,
-    private val context: Context? = null
+    private val context: Context? = null,
+    private val songs: TvSongLookup? = null,
+    private val fallback: suspend (Context,String,String) -> Track? = ChartClipSource::fallback
 ) : Player.Listener {
     companion object {
         private val recoveryStatus = MutableStateFlow<String?>(null)
@@ -156,7 +158,8 @@ internal class MusicPlaybackRecovery(
         pending?.cancel()
         recoveryStatus.value = "Поиск доступного потока…"
         pending = scope.launch {
-            if (!retriedCurrent && (temporary || refreshZaycev)) {
+            val noAudio = causes.any { it is TvNoAudio }
+            if (!noAudio && !retriedCurrent && (temporary || refreshZaycev)) {
                 retriedCurrent = true
                 recoveryStatus.value = "Повторное подключение…"
                 delay(850)
@@ -178,7 +181,22 @@ internal class MusicPlaybackRecovery(
                 val seconds = extras.getLong(MUSIC_DURATION_SECONDS)
                 val cached = AlbumAlternatives.matching(artist, title, seconds)
                     .filter { it.stream !in attempted && it.id.substringBefore(':') !in blockedSources }
-                val matches = cached.ifEmpty { findRecording(artist, title, seconds) }
+                val matches = when {
+                    noAudio -> emptyList()
+                    songs == null -> cached.ifEmpty { findRecording(artist, title, seconds) }
+                    uri.scheme == "chart" -> {
+                        // The loader already tried the first hit for this placeholder.
+                        val lookup = ChartPlaylistQueue.parse(uri.toString())
+                        if (lookup == null) emptyList() else songs.afterPrimary(lookup)
+                    }
+                    cached.isNotEmpty() -> cached
+                    else -> {
+                        val key = ChartPlaylistQueue.Lookup(artist,title,
+                            if (extras.getBoolean(MUSIC_CHART_PLAYLIST)) 0 else seconds)
+                        songs.first(key)
+                        songs.remaining(key,attempted)
+                    }
+                }
                 val refreshed = matches.flatMap { it.streams() }
                     .filter { it.source !in blockedSources }
                 available = (streams + refreshed).distinctBy { it.uri }
@@ -186,7 +204,8 @@ internal class MusicPlaybackRecovery(
             }
             if (!stillCurrent()) return@launch
             if (candidate == null && context != null && extras.getBoolean(MUSIC_CHART_PLAYLIST, false)) {
-                val clip = ChartClipSource.fallback(context,
+                recoveryStatus.value = "Аудио недоступно. Проверка клипа…"
+                val clip = fallback(context,
                     failed.mediaMetadata.artist?.toString().orEmpty(),
                     failed.mediaMetadata.title?.toString().orEmpty())
                 if (!stillCurrent()) return@launch

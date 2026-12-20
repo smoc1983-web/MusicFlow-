@@ -196,7 +196,7 @@ internal fun FullPlayerDialog(
         scope.launch {
             try {
                 val track = resolvePlayableAlbumTrack(
-                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000, scope
+                    song.artist.ifBlank { album.artist }, song.title, availableTracks, song.durationMs / 1000, scope, PlaybackService.tvSongs
                 )
                 if (player.currentMediaItem?.mediaId != originalId) return@launch
                 if (track != null) {
@@ -256,7 +256,7 @@ internal fun FullPlayerDialog(
                         else "Это первая композиция альбома."
                     } else {
                         val track = resolvePlayableAlbumTrack(
-                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000, scope
+                            target.artist.ifBlank { album.artist }, target.title, availableTracks, target.durationMs / 1000, scope, PlaybackService.tvSongs
                         )
                         if (player.currentMediaItem?.mediaId != originalId) return@launch
                         if (track == null) albumMessage =
@@ -332,7 +332,7 @@ internal fun FullPlayerDialog(
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 listOf(palette.gradientTop, palette.background, palette.gradientBottom)
             ))) {
-                if (palette.isFestive && !immersive) ChristmasRoomBackground()
+                if (!immersive) MobileBackdrop()
                 if (immersive && page == PlayerPage.NOW_PLAYING) {
                     if (!resolvedArtwork.isNullOrBlank()) {
                         Image(
@@ -567,7 +567,7 @@ internal fun FullPlayerDialog(
                                     ) {
                                         if (maxHeight > 0.dp) {
                                             ChartClipArtwork(player, clipUi, resolvedArtwork, vinylAngle,
-                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive)
+                                                minOf(maxWidth * 0.96f / VINYL_WIDTH, maxHeight), immersive, artist, title, artwork)
                                         }
                                     }
                                     ChartClipToggle(clipUi, ChartClipPlayback::toggle)

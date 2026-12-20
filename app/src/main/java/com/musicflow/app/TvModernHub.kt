@@ -71,7 +71,6 @@ internal fun TvModernHub(
     onPlay: (TvChannel) -> Unit,
     onSource: (String) -> Unit,
     onAddPlaylist: () -> Unit,
-    onAddPlugin: () -> Unit,
     onImportFile: () -> Unit,
     onRemoveSource: () -> Unit,
     onRefresh: () -> Unit,
@@ -82,7 +81,7 @@ internal fun TvModernHub(
     val palette = LocalMusicFlowPalette.current
     val liveSearch = rememberLiveSearch(SearchSection.TV)
     var query by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf("Все") }
+    var genre by remember(sourceId) { mutableStateOf("Все") }
     var favorites by remember { mutableStateOf(TvHubLibrary.getKeys(context, "favorites")) }
     var later by remember { mutableStateOf(TvHubLibrary.getKeys(context, "later")) }
     var recently by remember { mutableStateOf(TvHubLibrary.recent(context)) }
@@ -109,8 +108,14 @@ internal fun TvModernHub(
     }
     val current = selected?.takeIf { active -> channels.any { it.id == active.id } }
     val hero = current ?: channels.firstOrNull()
+    val customGroups = remember(channels, sourceId) {
+        if (sourceId == "ruvideohub") emptyList() else
+            channels.map { it.group }.distinct().filterNot { it == "Все" }.sorted()
+    }
+    val filterGenres = if (customGroups.isEmpty())
+        listOf("Все", "Новости", "Спорт", "Музыка", "Детям") else listOf("Все") + customGroups
     val filtered = channels.filter {
-        TvHubLibrary.channelMatchesGenre(it, genre) &&
+        (if (genre in customGroups) it.group == genre else TvHubLibrary.channelMatchesGenre(it, genre)) &&
             (query.isBlank() || it.title.contains(query.trim(), true) ||
                 it.group.contains(query.trim(), true))
     }
@@ -153,9 +158,8 @@ internal fun TvModernHub(
                 }
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                    OutlinedButton(onClick = onAddPlaylist) { Text("+ IPTV") }
-                    OutlinedButton(onClick = onAddPlugin) { Text("+ Плагин") }
-                    OutlinedButton(onClick = onImportFile) { Text("+ M3U-файл") }
+                    OutlinedButton(onClick = onAddPlaylist) { Text("Ссылка M3U") }
+                    OutlinedButton(onClick = onImportFile) { Text("Файл M3U") }
                     if (sourceId != "ruvideohub") {
                         OutlinedButton(onClick = onRemoveSource) { Text("Удалить источник") }
                     }
@@ -173,7 +177,7 @@ internal fun TvModernHub(
                 )
                 Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Все", "Новости", "Спорт", "Музыка", "Детям").forEach { candidate ->
+                    filterGenres.forEach { candidate ->
                         FilterChip(selected = genre == candidate,
                             onClick = { genre = candidate },
                             label = { Text(candidate) })
@@ -313,7 +317,7 @@ private fun TvCount(
     label: String, count: Int, modifier: Modifier, onClick: () -> Unit
 ) {
     Surface(
-        modifier = modifier.seasonalGlass(14.dp).clickable(onClick = onClick),
+        modifier = modifier.seasonalGlass(14.dp).tvHighlight().clickable(onClick = onClick),
         color = seasonalColor(TvAccentPanel, Color.Transparent),
         shape = RoundedCornerShape(14.dp)
     ) {
@@ -397,7 +401,7 @@ private fun TvCarousel(
             Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 channels.take(30).forEach { channel ->
-                    Surface(Modifier.width(120.dp).clickable { onPlay(channel) },
+                    Surface(Modifier.width(120.dp).tvHighlight().clickable { onPlay(channel) },
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(15.dp)) {
                         Column(Modifier.padding(9.dp),
@@ -409,7 +413,7 @@ private fun TvCarousel(
                                     if (isFavorite(channel)) Icons.Filled.Favorite
                                     else Icons.Filled.FavoriteBorder,
                                     contentDescription = "Избранное", tint = TvAccent,
-                                    modifier = Modifier.size(22.dp).clickable { onFavorite(channel) })
+                                    modifier = Modifier.size(22.dp).tvHighlight().clickable { onFavorite(channel) })
                             }
                             Text(channel.title, minLines = 2, maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
@@ -438,7 +442,7 @@ private fun TvRow(
     isSaved: Boolean
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth().seasonalGlass(14.dp, isCurrent).clickable(onClick = onPlay),
+        modifier = Modifier.fillMaxWidth().seasonalGlass(14.dp, isCurrent).tvHighlight().clickable(onClick = onPlay),
         shape = RoundedCornerShape(14.dp),
         color = seasonalColor(if (isCurrent) TvAccentPanel else MaterialTheme.colorScheme.surfaceContainer, Color.Transparent)
     ) {
@@ -468,15 +472,11 @@ private fun TvRow(
 }
 
 @Composable
-private fun TvLogo(channel: TvChannel, size: Dp) {
+internal fun TvLogo(channel: TvChannel, size: Dp) {
     Box(Modifier.size(size).clip(RoundedCornerShape(10.dp))
         .background(seasonalColor(Color(0xFF282532), Color(0xFF30211A))), contentAlignment = Alignment.Center) {
-        if (channel.logo.isNullOrBlank()) {
+        TvNetworkImage(channel.logo,channel.title,ContentScale.Fit,TvArt.Channels) {
             Icon(Icons.Filled.Tv, contentDescription = null, tint = TvAccent)
-        } else {
-            Image(rememberAsyncImagePainter(channel.logo), contentDescription = null,
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize().padding(4.dp))
         }
     }
 }
@@ -506,7 +506,7 @@ private fun TvGuide(
                     Row(Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .background(MaterialTheme.colorScheme.surfaceContainer)
-                        .clickable { onPlay(channel) }.padding(9.dp),
+                        .tvHighlight().clickable { onPlay(channel) }.padding(9.dp),
                         verticalAlignment = Alignment.CenterVertically) {
                         TvLogo(channel, 38.dp)
                         Spacer(Modifier.width(8.dp))

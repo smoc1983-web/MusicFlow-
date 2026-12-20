@@ -28,12 +28,17 @@ import androidx.media3.session.MediaSessionService
 
 @OptIn(UnstableApi::class)
 class PlaybackService : MediaSessionService() {
+    companion object {
+        internal var tvSongs: TvSongLookup? = null
+            private set
+    }
     private val recoveryScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private var session: MediaSession? = null
     private var audioEqualizer: PcmEqAudioProcessor? = null
     private var eqPreferences: SharedPreferences? = null
     private var eqPreferenceListener: SharedPreferences.OnSharedPreferenceChangeListener? = null
     private var musicRecovery: MusicPlaybackRecovery? = null
+    private var livePlayback: MobileLivePlayback? = null
     private var journal: PlaybackJournal? = null
     private var chartClips: ChartClipPlayback? = null
 
@@ -43,7 +48,31 @@ class PlaybackService : MediaSessionService() {
         AppDiagnostics.info("PlaybackService", "service started")
         // HLS segments from slow IPTV providers need longer connect/read windows.
         // DefaultDataSource retains Android local/content asset support.
-        val mediaSourceFactory = musicPlaybackSourceFactory(this, recoveryScope)
+        val songs = TvSongLookup(recoveryScope) { request, emit ->
+            val start = android.os.SystemClock.elapsedRealtime()
+            var first = true
+            var failed = false
+            searchMusic(
+                "${request.artist} ${request.title}",alternateQuery = request.title,
+                accept = { recordingMatches(it,request.artist,request.title,request.durationSec) },
+                tvPlayback = true
+            ) { source, matches, error ->
+                if (error != null) {
+                    failed = true
+                    AppDiagnostics.failure("TV Music","lookup source=$source",error)
+                }
+                if (!matches.isNullOrEmpty()) {
+                    if (first) AppDiagnostics.info("TV Music","audio match ms=" +
+                        (android.os.SystemClock.elapsedRealtime() - start))
+                    first = false
+                    emit(matches)
+                }
+            }
+            // Only reuse a negative result if both services actually answered.
+            if (first && failed) throw java.io.IOException("Incomplete audio search")
+        }
+        tvSongs = songs
+        val mediaSourceFactory = musicPlaybackSourceFactory(this, recoveryScope, songs)
         val pcmEq = PcmEqAudioProcessor(AudioEqSettings.load(this))
         audioEqualizer = pcmEq
         val renderers = object : DefaultRenderersFactory(this) {
@@ -68,18 +97,9 @@ class PlaybackService : MediaSessionService() {
         eqPrefs.registerOnSharedPreferenceChangeListener(eqListener)
         eqPreferences = eqPrefs
         eqPreferenceListener = eqListener
-        val streamingLoadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(
-                TvPlaybackTuning.MIN_BUFFER_MS,
-                TvPlaybackTuning.MAX_BUFFER_MS,
-                TvPlaybackTuning.START_BUFFER_MS,
-                TvPlaybackTuning.REBUFFER_MS
-            )
-            .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES)
-            .build()
         val player = ExoPlayer.Builder(this, renderers)
             .setMediaSourceFactory(mediaSourceFactory)
-            .setLoadControl(streamingLoadControl)
+            .setLoadControl(musicLoadControl(true))
             .build().apply {
             setAudioAttributes(
                 AudioAttributes.Builder()
@@ -104,6 +124,7 @@ class PlaybackService : MediaSessionService() {
             setWakeMode(C.WAKE_MODE_NETWORK)
             setHandleAudioBecomingNoisy(true)
         }
+        TvOwnership.audio(player)
         val playbackJournal = PlaybackJournal(this, player)
         journal = playbackJournal
         playbackJournal.restore()
@@ -127,11 +148,13 @@ class PlaybackService : MediaSessionService() {
                 delay(1_000L)
             }
         }
-        val recovery = MusicPlaybackRecovery(player, recoveryScope, this)
+        player.addListener(TvMusicQueue(recoveryScope,songs))
+        val recovery = MusicPlaybackRecovery(player, recoveryScope, this, songs)
         musicRecovery = recovery
         player.addListener(recovery)
         // Live TV needs its own bounded recovery; audio/music rules are unrelated.
-        player.addListener(TvStreamRecovery(player, recoveryScope))
+        if (isMusicFlowTv) player.addListener(TvStreamRecovery(player, recoveryScope))
+        else livePlayback = MobileLivePlayback(this, player, recoveryScope).also { player.addListener(it) }
         player.addListener(object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 val kind = player.currentMediaItem?.let(::playbackSource) ?: "other"
@@ -181,12 +204,15 @@ class PlaybackService : MediaSessionService() {
         journal = null
         musicRecovery?.cancelRecovery()
         musicRecovery = null
+        tvSongs = null
         recoveryScope.cancel()
         eqPreferenceListener?.let { eqPreferences?.unregisterOnSharedPreferenceChangeListener(it) }
         eqPreferenceListener = null
         eqPreferences = null
         audioEqualizer = null
+        livePlayback?.close()
         session?.let {
+            TvOwnership.release(it.player)
             it.player.release()
             it.release()
         }
@@ -195,3 +221,16 @@ class PlaybackService : MediaSessionService() {
         super.onDestroy()
     }
 }
+
+@OptIn(UnstableApi::class)
+internal fun musicLoadControl(fastStart: Boolean) = DefaultLoadControl.Builder()
+    .setBufferDurationsMs(
+        TvPlaybackTuning.MIN_BUFFER_MS,
+        TvPlaybackTuning.MAX_BUFFER_MS,
+        // TV video and IPTV use their own players. Keep the larger
+        // rebuffer threshold if playback actually stalls.
+        if (fastStart) 1_200 else TvPlaybackTuning.START_BUFFER_MS,
+        TvPlaybackTuning.REBUFFER_MS
+    )
+    .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES)
+    .build()

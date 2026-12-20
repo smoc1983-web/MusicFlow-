@@ -66,24 +66,20 @@ internal data class TvChannel(
             title.contains("радио", ignoreCase = true) ||
             title.contains("music", ignoreCase = true) ||
             title.contains("хит", ignoreCase = true)
-    val isExpired: Boolean
-        get() {
-            val link = Uri.parse(streamUrl)
-            val expires = link.getQueryParameter("expire")
-                ?: link.getQueryParameter("e")
-                ?: return false
-            val timestamp = expires.toLongOrNull() ?: return false
-            return timestamp in 1..(System.currentTimeMillis() / 1000L)
-        }
+    val isExpired: Boolean get() = tvLinkExpired(streamUrl)
 }
 
-internal suspend fun retrieveChannels(): List<TvChannel> = withContext(Dispatchers.IO) {
+internal suspend fun retrieveChannels(replacing: TvChannel? = null): List<TvChannel> = withContext(Dispatchers.IO) {
     val failures = mutableListOf<String>()
     for (url in listOf(PLAYLIST_URL, PLAYLIST_FALLBACK)) {
         try {
             val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12_000
-                readTimeout = 15_000
+                connectTimeout = if (replacing == null) 12_000 else 3_000
+                readTimeout = if (replacing == null) 15_000 else 4_000
+                if (replacing != null) {
+                    useCaches = false
+                    setRequestProperty("Cache-Control", "no-cache")
+                }
                 instanceFollowRedirects = true
                 setRequestProperty("Accept", "text/plain, application/vnd.apple.mpegurl")
                 setRequestProperty("User-Agent", "MusicFlowAndroid/0.5.0")
@@ -98,12 +94,20 @@ internal suspend fun retrieveChannels(): List<TvChannel> = withContext(Dispatche
                 connection.disconnect()
             }
             val channels = parseRuVideoHubPlaylist(raw)
-            if (channels.isNotEmpty()) return@withContext channels
+            if (replacing != null) {
+                val matching = channels.filter {
+                    it.id == replacing.id && it.streamUrl != replacing.streamUrl && !it.isExpired &&
+                        tvSameChannel(replacing.title,replacing.epgId,it.title,it.epgId)
+                }
+                if (matching.isNotEmpty()) return@withContext matching
+            } else if (channels.isNotEmpty()) return@withContext channels
             failures.add("Плейлист не содержит доступных HTTPS-потоков")
-        } catch (e: Exception) {
+        } catch (cancel: kotlinx.coroutines.CancellationException) { throw cancel }
+        catch (e: Exception) {
             failures.add(e.message ?: "Ошибка соединения")
         }
     }
+    if (replacing != null) return@withContext emptyList()
     error("Не удалось получить IPTV-плейлист. " + failures.take(2).joinToString(" / "))
 }
 
@@ -170,13 +174,11 @@ internal fun RuVideoHubTvScreen(
     var query by remember { mutableStateOf("") }
     var group by remember { mutableStateOf("Все") }
     var selected by remember { mutableStateOf<TvChannel?>(null) }
-    var streamRefreshing by remember { mutableStateOf(false) }
-    var streamRefreshError by remember { mutableStateOf<String?>(null) }
     val userSources = remember(context) {
         IptvStorage.initialize(context)
         mutableStateListOf<IptvSource>().also { it.addAll(loadIptvSources(context)) }
     }
-    var activeSourceId by remember { mutableStateOf("ruvideohub") }
+    var activeSourceId by remember(context) { mutableStateOf(selectedIptvSource(context, userSources)) }
     val loadSequence = remember { AtomicInteger(0) }
     var showAddSource by remember { mutableStateOf(false) }
     var showDeleteSource by remember { mutableStateOf(false) }
@@ -184,6 +186,9 @@ internal fun RuVideoHubTvScreen(
     var addUrl by remember { mutableStateOf("") }
     var addKind by remember { mutableStateOf(IptvSourceKind.PLAYLIST) }
     var sourceInputError by remember { mutableStateOf<String?>(null) }
+    var checkingPlaylist by remember { mutableStateOf(false) }
+
+    LaunchedEffect(activeSourceId) { saveSelectedIptvSource(context, activeSourceId) }
 
 
     fun refresh(sourceId: String = activeSourceId) {
@@ -247,6 +252,7 @@ internal fun RuVideoHubTvScreen(
                         if (userSources.size >= 40) {
                             deleteLocalIptvSource(context, src)
                             sourceInputError = "Максимум 40 источников."
+                            if (!showAddSource) error = sourceInputError
                         } else {
                             userSources.add(src)
                             saveIptvSources(context, userSources.toList())
@@ -257,7 +263,7 @@ internal fun RuVideoHubTvScreen(
                         }
                     }.onFailure { e ->
                         sourceInputError = e.message ?: "Не удалось прочитать IPTV-файл"
-                        AppDiagnostics.failure("IPTV", "file import", e)
+                        if (!showAddSource) error = sourceInputError
                     }
             }
         }
@@ -278,14 +284,19 @@ internal fun RuVideoHubTvScreen(
                 channel.group.contains(query.trim(), ignoreCase = true))
     }
 
+    val tvStopAudio = LocalTvStopAudio.current
     fun playChannel(channel: TvChannel) {
+        if (context.isMusicFlowTv) {
+            selected = channel
+            return
+        }
         val controller = player
         if (controller == null) {
             error = "Плеер пока подключается. Попробуйте ещё раз."
             AppDiagnostics.warning("IPTV", "play requested before connection")
             return
         }
-        streamRefreshError = null
+        tvStopAudio()
         AppDiagnostics.info("IPTV", "channel selected; source=" +
             (if (activeSourceId == "ruvideohub") "RuVideoHub" else "custom"))
         selected = channel
@@ -307,37 +318,27 @@ internal fun RuVideoHubTvScreen(
                     .build()
             ).build()
         controller.setMediaItem(media)
-        controller.prepare()
-        controller.play()
-        // The inline TV player stays visible. Tap it or rotate for fullscreen.
+        if (!channel.isExpired) {
+            controller.prepare()
+            controller.play()
+        }
     }
 
-    fun refreshPlayingChannel() {
-        val channel = selected ?: return
-        scope.launch {
-            streamRefreshing = true
-            streamRefreshError = null
-            try {
-                val reloaded = if (activeSourceId == "ruvideohub") retrieveChannels()
-                    else {
-                        val custom = userSources.firstOrNull { it.id == activeSourceId }
-                            ?: throw IllegalStateException("Источник удалён")
-                        fetchIptvSource(custom)
+    if (context.isMusicFlowTv) selected?.let { channel ->
+        key(channel.id, channel.streamUrl) {
+            val live = remember {
+                val builtIn = activeSourceId == "ruvideohub"
+                TvLiveSession(channel, channels, change = { selected = it }, close = { selected = null }, builtIn = builtIn) {
+                    if (builtIn) {
+                        val fresh = refreshTvChannel(channel)
+                        if (fresh != null) channels = channels.map { if (it.id == channel.id) fresh else it }
+                        listOfNotNull(fresh)
                     }
-                channels = reloaded
-                AppDiagnostics.info("IPTV", "stream refresh; channels=" + reloaded.size)
-                val replacement = reloaded.firstOrNull { it.id == channel.id }
-                if (replacement == null) {
-                    streamRefreshError = "Канал исчез из обновлённого плейлиста."
-                } else {
-                    playChannel(replacement)
+                    else userSources.firstOrNull { it.id == activeSourceId }?.let { fetchIptvSource(it) }.orEmpty()
                 }
-            } catch (e: Exception) {
-                streamRefreshError = "Не удалось обновить эфир: " + (e.message ?: "ошибка сети")
-                AppDiagnostics.failure("IPTV", "stream refresh", e)
-            } finally {
-                streamRefreshing = false
             }
+            CinemaNativeInlinePlayer(title = channel.title, sourceKey = "tv:" + channel.id,
+                streamUrl = channel.streamUrl, tvLive = live, onClose = live.close)
         }
     }
 
@@ -375,18 +376,11 @@ internal fun RuVideoHubTvScreen(
                     addKind = IptvSourceKind.PLAYLIST
                     showAddSource = true
                 },
-                onAddPlugin = {
-                    sourceInputError = null
-                    addName = ""
-                    addUrl = ""
-                    addKind = IptvSourceKind.PLUGIN
-                    showAddSource = true
-                },
                 onImportFile = { importFile.launch(arrayOf("*/*")) },
                 onRemoveSource = { showDeleteSource = true },
                 onRefresh = { refresh() },
                 onExternal = { channel ->
-                    player?.pause()
+                    tvStopAudio()
                     openTvExternal(context, channel)?.let { error = it }
                 },
                 modifier = Modifier.weight(1f)
@@ -406,11 +400,11 @@ internal fun RuVideoHubTvScreen(
                 addUrl = ""
                 addKind = IptvSourceKind.PLAYLIST
                 showAddSource = true
-            }) { Text("+ Добавить") }
+            }) { Text("Ссылка M3U") }
             TextButton(onClick = {
                 sourceInputError = null
                 importFile.launch(arrayOf("*/*"))
-            }) { Text("+ Файл") }
+            }) { Text("Файл M3U") }
             if (activeSourceId != "ruvideohub") {
                 TextButton(onClick = { showDeleteSource = true }) { Text("Удалить") }
             }
@@ -485,18 +479,11 @@ internal fun RuVideoHubTvScreen(
                 Row(
                     modifier = Modifier.fillMaxWidth()
                         .musicFlowGlass(palette, 12.dp)
-                        .clickable { liveSearch.finish(); playChannel(channel) }
+                        .tvHighlight().clickable { liveSearch.finish(); playChannel(channel) }
                         .padding(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Image(
-                        painter = rememberAsyncImagePainter(channel.logo),
-                        contentDescription = channel.title,
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier.size(54.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(Color(0xFF312A3B))
-                    )
+                    TvLogo(channel,54.dp)
                     Spacer(Modifier.width(11.dp))
                     Column(Modifier.weight(1f)) {
                         Text(channel.title, maxLines = 1,
@@ -512,7 +499,7 @@ internal fun RuVideoHubTvScreen(
                     }
                     Text("▶", color = palette.accent, style = MaterialTheme.typography.titleLarge)
                     TextButton(onClick = {
-                        player?.pause()
+                        tvStopAudio()
                         openTvExternal(context, channel)?.let { error = it }
                     }) { Text("Внешний") }
                 }
@@ -540,13 +527,13 @@ internal fun RuVideoHubTvScreen(
 
     if (showAddSource) {
         AlertDialog(
-            onDismissRequest = { showAddSource = false },
+            onDismissRequest = { if (!checkingPlaylist) showAddSource = false },
             title = { Text("Добавить IPTV") },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("Добавьте URL или выберите M3U/M3U8 на телефоне:",
                         style = MaterialTheme.typography.bodySmall)
-                    TextButton(onClick = { importFile.launch(arrayOf("*/*")) }) {
+                    TextButton(enabled = !checkingPlaylist, onClick = { importFile.launch(arrayOf("*/*")) }) {
                         Text("Выбрать файл M3U / M3U8")
                     }
                     Text("Тип ссылки:", style = MaterialTheme.typography.bodySmall)
@@ -554,42 +541,38 @@ internal fun RuVideoHubTvScreen(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         FilterChip(
                             selected = addKind == IptvSourceKind.PLAYLIST,
+                            enabled = !checkingPlaylist,
                             onClick = { addKind = IptvSourceKind.PLAYLIST },
                             label = { Text("M3U-плейлист") }
                         )
                         FilterChip(
                             selected = addKind == IptvSourceKind.CHANNEL,
+                            enabled = !checkingPlaylist,
                             onClick = { addKind = IptvSourceKind.CHANNEL },
                             label = { Text("Один канал") }
                         )
-                        FilterChip(
-                            selected = addKind == IptvSourceKind.PLUGIN,
-                            onClick = { addKind = IptvSourceKind.PLUGIN },
-                            label = { Text("Плагин JSON") }
-                        )
                     }
-                    OutlinedTextField(
+                    CatalogField(
+                        enabled = !checkingPlaylist,
                         value = addName,
                         onValueChange = { addName = it },
                         label = { Text("Название") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    OutlinedTextField(
+                    CatalogField(
+                        enabled = !checkingPlaylist,
                         value = addUrl,
                         onValueChange = { addUrl = it },
                         label = { Text(when (addKind) {
                             IptvSourceKind.CHANNEL -> "Ссылка на поток M3U8 / MP4 / TS"
-                            IptvSourceKind.PLUGIN -> "HTTPS URL манифеста musicflow.tv-plugin.v1"
                             else -> "Прямая ссылка на M3U"
                         }) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
                     Text(
-                        if (addKind == IptvSourceKind.PLUGIN)
-                            "Безопасный формат: JSON с playlist_url и, при желании, epg_url. Чужой код не выполняется."
-                        else "HTTP не защищён шифрованием. Ссылки с токенами хранятся на устройстве.",
+                        "Добавляйте только плейлисты, к которым у вас есть доступ. HTTPS предпочтительнее HTTP.",
                         color = palette.muted,
                         style = MaterialTheme.typography.labelSmall
                     )
@@ -600,22 +583,48 @@ internal fun RuVideoHubTvScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
-                    val attempt = runCatching { newIptvSource(addName, addUrl, addKind) }
-                    attempt.onSuccess { item ->
-                        if (userSources.size >= 40) {
-                            sourceInputError = "Максимум 40 источников."
-                        } else {
-                            userSources.add(item)
-                            saveIptvSources(context, userSources.toList())
-                            activeSourceId = item.id
-                            showAddSource = false
-                            refresh(item.id)
-                        }
-                    }.onFailure { sourceInputError = it.message ?: "Неверная ссылка" }
-                }) { Text("Сохранить") }
+                TextButton(enabled = !checkingPlaylist, onClick = {
+                    if (userSources.size >= 40) {
+                        sourceInputError = "Максимум 40 источников."
+                    } else {
+                        val attempt = runCatching { newIptvSource(addName, addUrl, addKind) }
+                        attempt.onSuccess { item ->
+                            sourceInputError = null
+                            checkingPlaylist = true
+                            scope.launch {
+                                try {
+                                    val imported = fetchIptvSource(item)
+                                    loadSequence.incrementAndGet()
+                                    userSources.add(item)
+                                    saveIptvSources(context, userSources.toList())
+                                    activeSourceId = item.id
+                                    selected = null
+                                    programmes = emptyList()
+                                    channels = imported
+                                    group = "Все"
+                                    error = null
+                                    loading = false
+                                    showAddSource = false
+                                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                                    throw cancelled
+                                } catch (failure: Exception) {
+                                    sourceInputError = if (failure is IllegalArgumentException ||
+                                        failure is IllegalStateException)
+                                        failure.message ?: "Не удалось открыть список"
+                                    else "Не удалось загрузить M3U. Проверьте ссылку и подключение."
+                                } finally {
+                                    checkingPlaylist = false
+                                }
+                            }
+                        }.onFailure { sourceInputError = it.message ?: "Неверная ссылка" }
+                    }
+                }) { Text(if (checkingPlaylist) "Проверяем…" else "Добавить") }
             },
-            dismissButton = { TextButton(onClick = { showAddSource = false }) { Text("Отмена") } }
+            dismissButton = {
+                TextButton(enabled = !checkingPlaylist, onClick = { showAddSource = false }) {
+                    Text("Отмена")
+                }
+            }
         )
     }
     if (showDeleteSource) {

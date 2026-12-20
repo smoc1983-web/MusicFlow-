@@ -134,9 +134,11 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
         finally { loading = false }
     }
 
+    val stopAudio = LocalTvStopAudio.current
     LaunchedEffect(catalog, selected) {
         val current = catalog ?: return@LaunchedEffect
         val file = selected ?: return@LaunchedEffect
+        stopAudio()
         if (file.kind == TorrentMediaKind.AUDIO) {
             try {
                 TorrentAudioPlayback.start(context, current, file)
@@ -165,7 +167,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
 
     @Composable
     fun SiteSearchField(label: String) {
-        OutlinedTextField(homeQuery, { homeQuery = it.take(100) },
+        CatalogField(homeQuery, { homeQuery = it.take(100) },
             singleLine = true, label = { Text(label) }, modifier = Modifier.fillMaxWidth(),
             trailingIcon = {
                 SearchHistoryButton(SearchSection.TORRENTS) {
@@ -195,7 +197,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
     @Composable fun Content() {
         Surface(modifier = Modifier.fillMaxSize(), color = seasonalColor(MaterialTheme.colorScheme.background, androidx.compose.ui.graphics.Color.Transparent)) {
             Column(Modifier.fillMaxSize().padding(horizontal = 4.dp,
-                vertical = if (selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
+                vertical = if (!context.isMusicFlowTv && selected?.kind == TorrentMediaKind.VIDEO) 0.dp else 6.dp)) {
                 val current = catalog
                 val video = selected?.takeIf { it.kind == TorrentMediaKind.VIDEO }
                 if (video != null && current != null && consent) {
@@ -203,7 +205,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                         onSelect = { selected = it }, onCatalog = { selected = null },
                         onDownload = if (canDownload) ({ requestDownload(current, listOf(video)) }) else null,
                         modifier = Modifier.weight(1f))
-                    return@Column
+                    if (!context.isMusicFlowTv) return@Column
                 }
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                     Text("Торренты", modifier = Modifier.weight(1f), style = MaterialTheme.typography.titleLarge)
@@ -254,7 +256,7 @@ internal fun TorrentStreamLab(onDismiss: () -> Unit, modifier: Modifier = Modifi
                                 if (list.files.size > 1) TextButton(enabled = canDownload, onClick = {
                                     requestDownload(list, list.files)
                                 }) { Text("Скачать все медиафайлы") }
-                                OutlinedTextField(query, { query = it.take(100) }, singleLine = true,
+                                CatalogField(query, { query = it.take(100) }, singleLine = true,
                                     label = { Text("Фильтр файлов этой раздачи") }, modifier = Modifier.fillMaxWidth())
                                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                     FilterChip(kind == null, { kind = null }, label = { Text("Все") })

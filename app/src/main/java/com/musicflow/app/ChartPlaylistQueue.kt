@@ -4,7 +4,6 @@ import java.net.URI
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
-import java.util.Locale
 
 /**
  * Chart entries are metadata, never trusted audio URLs. Defer resolving each
@@ -26,12 +25,13 @@ internal object ChartPlaylistQueue {
     internal fun parse(raw: String): Lookup? = runCatching {
         val parsed = URI(raw)
         if (parsed.scheme != "chart" || parsed.host != "track" ||
-            parsed.path.orEmpty().isNotEmpty() || parsed.fragment != null) return@runCatching null
-        val parts = parsed.rawQuery.orEmpty().split('&')
-            .filter { it.contains('=') }
-            .associate { it.substringBefore('=') to
+            parsed.path.orEmpty().isNotEmpty() || parsed.fragment != null ||
+            parsed.userInfo != null || parsed.port != -1) return@runCatching null
+        val pairs = parsed.rawQuery.orEmpty().split('&')
+        if (pairs.size !in 2..3 || pairs.any { '=' !in it }) return@runCatching null
+        val parts = pairs.associate { it.substringBefore('=') to
                 URLDecoder.decode(it.substringAfter('='), StandardCharsets.UTF_8.name()) }
-        if (parts.keys - "duration" != setOf("artist", "title")) return@runCatching null
+        if (parts.size != pairs.size || parts.keys - "duration" != setOf("artist", "title")) return@runCatching null
         val seconds = parts["duration"]?.let {
             it.toLongOrNull()?.takeIf { value -> value > 0 } ?: return@runCatching null
         } ?: 0L
@@ -50,11 +50,14 @@ internal object ChartPlaylistQueue {
         if (selectedPlayable == null ||
             !recordingMatches(selectedPlayable, selected.artist, selected.title)) return null
 
-        val ordered = (if (chartSection.any { key(it) == key(selected) }) chartSection
+        val unique = (if (chartSection.any { key(it) == key(selected) }) chartSection
             else listOf(selected) + chartSection)
             .distinctBy(::key)
-            .take(100)
         val selectedKey = key(selected)
+        val selectedPosition = unique.indexOfFirst { key(it) == selectedKey }
+        // Bound memory without dropping a selected song or its neighbors.
+        val start = (selectedPosition - 50).coerceIn(0, (unique.size - 100).coerceAtLeast(0))
+        val ordered = unique.drop(start).take(100)
         var index = -1
         val entries = ordered.mapIndexed { position, song ->
             if (key(song) == selectedKey) {

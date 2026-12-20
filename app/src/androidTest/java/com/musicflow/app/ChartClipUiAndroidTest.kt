@@ -86,6 +86,8 @@ class ChartClipUiAndroidTest {
                 mode.value = ChartClipUi()
             }
             ui.onNodeWithTag("chart-clip-toggle").assertDoesNotExist()
+            ui.runOnIdle { mode.value = ChartClipUi(canSearch = true) }
+            ui.onNodeWithTag("chart-clip-toggle").assertIsOff()
         } finally {
             // The composable owns the player. Release it before deleting fixtures.
             ui.runOnIdle { playerRef.get()?.stop() }

@@ -158,13 +158,6 @@ internal fun TopSongHomeRow(
 ) {
     val palette = LocalMusicFlowPalette.current
     val numberFormat = NumberFormat.getIntegerInstance(Locale.forLanguageTag("ru-RU"))
-    // Only WORLD rows require metadata lookup. LazyColumn composes visible rows
-    // and CoverLookup already bounds requests, caches results and validates images.
-    val lookedUpCover = if (isRussia) null else
-        rememberCoverArt(song.artist, song.title, song.artwork).value
-    val visibleCover = ChartArtworkPolicy.displayUrl(
-        isRussia = isRussia, provided = song.artwork, lookup = lookedUpCover
-    )
     Surface(
         color = palette.surface, shape = RoundedCornerShape(13.dp),
         modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
@@ -176,15 +169,7 @@ internal fun TopSongHomeRow(
         ) {
             Text((index + 1).toString(), modifier = Modifier.width(30.dp),
                 color = palette.accent, fontWeight = FontWeight.Bold)
-            if (!visibleCover.isNullOrBlank()) {
-                Image(rememberAsyncImagePainter(visibleCover), contentDescription = "Обложка: " +
-                    song.artist + " — " + song.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(46.dp).clip(RoundedCornerShape(9.dp)))
-            } else {
-                Icon(Icons.Filled.MusicNote, contentDescription = null,
-                    tint = palette.accent, modifier = Modifier.size(42.dp))
-            }
+            TvCover("chart", song.artist, song.title, song.artwork, 46.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Text(song.title, maxLines = 1, overflow = TextOverflow.Ellipsis,

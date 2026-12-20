@@ -53,6 +53,15 @@ class CinemaRutubeCatalogTest {
         assertTrue(page.next?.contains("page=2") == true)
     }
 
+    @Test fun retainSecondPosterForSameFilmAndRejectPrivateSources() {
+        val data = """{"results":[{"id":"$videoId","title":"Тестовый фильм",
+            "thumbnail_url":"//pic.example.org/a.jpg","picture_url":"https://pic.example.org/b.jpg",
+            "poster_url":"https://127.0.0.1/a.jpg","vertical_poster_url":"https://pic.example.org/b.jpg"}]}"""
+        val film = CinemaRutubeCatalog.parseVideos(data,"source","genre").films.single()
+        assertEquals("https://pic.example.org/a.jpg",film.poster)
+        assertEquals("https://pic.example.org/b.jpg",film.alternatePoster)
+    }
+
     @Test fun tvShowSeasonAndEpisodeMetadataAreExtracted() {
         val rel = """{"tv":{"id":28,"name":"Интерны","type_id":3},"season":1,"episode":3}"""
         assertEquals(28, CinemaRutubeSeries.showIdFromRelation(rel))

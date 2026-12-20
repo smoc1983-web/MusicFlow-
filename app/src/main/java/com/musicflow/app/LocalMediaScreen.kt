@@ -103,8 +103,12 @@ internal fun LocalMediaScreen(kind: LocalMediaKind, modifier: Modifier = Modifie
                 ListItem(headlineContent={ Text(entry.name) },
                     supportingContent={ Text(listOf(entry.artist,entry.album,entry.folder,
                         if (entry.downloaded) "Скачано" else "").filter { it.isNotBlank() }.distinct().joinToString(" · ")) },
-                    leadingContent={ Icon(Icons.Filled.PlayArrow,contentDescription=null) },
-                    modifier=Modifier.clickable {
+                    leadingContent={
+                        if (kind == LocalMediaKind.AUDIO)
+                            TvCover("local:" + entry.uri,entry.artist,entry.name,entry.artwork)
+                        else Icon(Icons.Filled.PlayArrow,contentDescription=null)
+                    },
+                    modifier=Modifier.tvHighlight().clickable {
                         liveSearch.finish()
                         val queue = if (group.isBlank()) shown else rows
                         onPlay(queue,queue.indexOf(entry))

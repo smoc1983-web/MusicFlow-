@@ -24,10 +24,11 @@ assert styles == ["OBSIDIAN_GLASS", "ARCTIC_CRYSTAL", "PEARL_VISION", "EMERALD_F
 require("MusicFlowAppearance.kt", "firstLaunchStyle(", "if (seasonalApplied) fromSaved(saved) else CHRISTMAS_FIREPLACE")
 require("MainActivity.kt", 'getBoolean("christmas_fireplace_789_applied", false)',
         'putBoolean("christmas_fireplace_789_applied", true)', 'putString("ui_theme", selected.name)',
-        "LocalMusicFlowPalette provides palette", "MusicFlowStyle.entries", "ChristmasRoomBackground()",
+        "LocalMusicFlowPalette provides palette", "MobileThemePicker(", "MobileBackdrop()",
         "RussianRadioScreen(", "CinemaLabScreen(", "RuVideoHubTvScreen(", "TorrentStreamLab(",
         "LocalMediaKind.AUDIO", "LocalMediaKind.VIDEO", "MusicFlowAutoUpdate()",
         "TrackResumeSettings.select", "TvMiniPlayer(")
+require("MobileAppearance.kt", "MusicFlowStyle.entries", "ChristmasRoomBackground()", "rememberTvScene(")
 require("MusicFlowChristmas.kt", "christmasGlass(", "ChristmasGarland(", "ChristmasBackdrop(")
 for name in ("header", "garland", "icon"):
     asset = Path(f"app/src/main/res/drawable-nodpi/musicflow_christmas_{name}.webp")

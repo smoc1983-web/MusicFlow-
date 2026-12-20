@@ -4,6 +4,7 @@ import android.content.Context
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.net.URI
 import java.net.URLDecoder
@@ -78,7 +79,7 @@ internal object ChartClipSource {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<Candidate, Recent>?) = size > 32
     }
 
-    suspend fun resolve(candidate: Candidate, refresh: Boolean = false): String? = withContext(Dispatchers.IO) {
+    suspend fun resolve(candidate: Candidate, refresh: Boolean = false, tv: Boolean = false): String? = withContext(Dispatchers.IO) {
         val now = System.nanoTime()
         if (!refresh) {
             val cached = synchronized(recent) { recent[candidate] }
@@ -87,8 +88,10 @@ internal object ChartClipSource {
             }
         }
         try {
-            val meta = CinemaRutubeCatalog.get("https://rutube.ru/api/video/${candidate.id}/?format=json")
-            val options = CinemaRutubeCatalog.get(CinemaRutubeSource.apiUrl(candidate.id))
+            suspend fun load(url: String) = if (tv) TvSongHttp.clip(url) else CinemaRutubeCatalog.get(url)
+            val meta = load("https://rutube.ru/api/video/${candidate.id}/?format=json")
+            if (!matches(candidate,JSONObject(meta).optString("title"))) return@withContext null
+            val options = load(CinemaRutubeSource.apiUrl(candidate.id))
             val stream = validatedStream(candidate, meta, options)
             synchronized(recent) {
                 if (stream == null) recent.remove(candidate)
@@ -104,12 +107,12 @@ internal object ChartClipSource {
     }
 
     /** Test one explicitly supplied candidate first, then at most three exact public search hits. */
-    suspend fun discover(artist: String, title: String, accept: suspend (Candidate) -> Boolean): Candidate? {
+    suspend fun discover(artist: String, title: String, tv: Boolean = false, accept: suspend (Candidate) -> Boolean): Candidate? {
         if (!validTerm(artist, 200) || !validTerm(title, 240) ||
             musicKey(artist).isBlank() || musicKey(title).isBlank()) return null
         val preferred = candidate(artist, title)
         if (preferred != null && accept(preferred)) return preferred
-        val search = CinemaRutubeCatalog.searchEpisodesPages("$artist - $title", "rutube-chart", 1)
+        val search = CinemaRutubeCatalog.searchEpisodesPages("$artist - $title", "rutube-chart", 1, tvClip = tv)
         for (result in search.asSequence()
             .map { Candidate(it.id, artist, title) to it.title }
             .filter { (clip, name) -> clip.id != preferred?.id && matches(clip, name) }
@@ -119,8 +122,18 @@ internal object ChartClipSource {
         return null
     }
 
+    suspend fun tvClip(context: Context, artist: String, title: String, durationMs: Long = 0): Candidate? {
+        val start = android.os.SystemClock.elapsedRealtime()
+        val result = withTimeoutOrNull(9_000L) {
+            discover(artist,title,tv = true) { ChartClipVerifier.ready(context,it,durationMs) }
+        }
+        AppDiagnostics.info("TV Music","clip ready=" + (result != null) +
+            " ms=" + (android.os.SystemClock.elapsedRealtime() - start))
+        return result
+    }
+
     suspend fun fallback(context: Context, artist: String, title: String): Track? {
-        val candidate = discover(artist, title) { ChartClipVerifier.ready(context, it) } ?: return null
+        val candidate = tvClip(context,artist,title) ?: return null
         // Require a prepared audio + video stream, not just an API result.
         return Track("chart:rutube:" + candidate.id, title, artist, null,
             candidate.uri, 0L, "ТОП песен")

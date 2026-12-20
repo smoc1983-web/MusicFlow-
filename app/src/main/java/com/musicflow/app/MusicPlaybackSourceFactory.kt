@@ -15,7 +15,8 @@ import kotlinx.coroutines.runBlocking
 @OptIn(UnstableApi::class)
 internal fun musicPlaybackSourceFactory(
     context: Context,
-    owner: CoroutineScope? = null
+    owner: CoroutineScope? = null,
+    songs: TvSongLookup? = null
 ): DefaultMediaSourceFactory {
     val http = DefaultHttpDataSource.Factory()
         .setConnectTimeoutMs(TvPlaybackTuning.CONNECT_TIMEOUT_MS)
@@ -27,7 +28,7 @@ internal fun musicPlaybackSourceFactory(
             val candidate = ChartClipSource.fromUri(spec.uri.toString())
                 ?: throw java.io.IOException("Invalid RUTUBE chart clip")
             val stream = try {
-                runBlocking { ChartClipSource.resolve(candidate) }
+                runBlocking { ChartClipSource.resolve(candidate, tv = songs != null) }
             } catch (_: InterruptedException) {
                 throw java.io.InterruptedIOException("RUTUBE clip lookup cancelled")
             } ?: throw java.io.IOException("Unavailable RUTUBE chart clip")
@@ -40,7 +41,8 @@ internal fun musicPlaybackSourceFactory(
                 ?: throw java.io.IOException("Invalid chart track")
             val track = try {
                 runBlocking {
-                    resolvePlayableAlbumTrack(request.artist, request.title,
+                    if (songs != null) songs.first(request) ?: throw TvNoAudio()
+                    else resolvePlayableAlbumTrack(request.artist, request.title,
                         AlbumAlternatives.matching(request.artist, request.title, request.durationSec),
                         request.durationSec, owner)
                 }
@@ -52,7 +54,7 @@ internal fun musicPlaybackSourceFactory(
                 "zaycev" -> {
                     if (!Regex("""zaycev://track/\d{1,16}""").matches(track.stream))
                         throw java.io.IOException("Invalid Zaycev chart stream")
-                    ZaycevStreamResolver.resolve(chosen)
+                    ZaycevStreamResolver.resolve(chosen,tv = songs != null)
                 }
                 "https", "http" -> {
                     if (!RussianRadioDirectory.isPublicStream(track.stream))
@@ -71,7 +73,7 @@ internal fun musicPlaybackSourceFactory(
             }
             spec.withUri(playbackUri).withAdditionalHeaders(headers)
         } else if (spec.uri.scheme == "zaycev") {
-            val real = ZaycevStreamResolver.resolve(spec.uri)
+            val real = ZaycevStreamResolver.resolve(spec.uri,tv = songs != null)
             spec.withUri(real).withAdditionalHeaders(
                 mapOf(
                     "Referer" to "https://zaycev.net/",
@@ -95,5 +97,7 @@ internal fun musicPlaybackSourceFactory(
             )
         } else spec
     }
-    return DefaultMediaSourceFactory(resolvedDataSource)
+    return DefaultMediaSourceFactory(resolvedDataSource).apply {
+        if (songs != null) setLoadErrorHandlingPolicy(TvMusicLoadPolicy())
+    }
 }

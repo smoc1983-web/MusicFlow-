@@ -91,15 +91,6 @@ internal fun RadioStationArtwork(
         )
     }
     Box(modifier.clip(shape)) {
-        if (logo.isNullOrBlank()) placeholder()
-        else SubcomposeAsyncImage(
-            model = logo,
-            contentDescription = "Логотип станции: " + name,
-            contentScale = ContentScale.Fit,
-            modifier = Modifier.fillMaxSize(),
-            loading = { placeholder() },
-            error = { placeholder() },
-            success = { SubcomposeAsyncImageContent() }
-        )
+        TvNetworkImage(logo,"Логотип станции: " + name,ContentScale.Fit,TvArt.Radio,fallback = placeholder)
     }
 }

@@ -40,11 +40,12 @@ internal object MusicFlowUpdates {
     private const val OFFICIAL_PACKAGE = "com.musicflow.preview"
     private const val STABLE_TEST_PACKAGE = "com.musicflow.preview.dev"
 
-    internal enum class UpdateChannel { OFFICIAL, TEST, UNSUPPORTED }
+    internal enum class UpdateChannel { OFFICIAL, TEST, TV, UNSUPPORTED }
 
     internal fun channelForPackage(packageName: String): UpdateChannel = when (packageName) {
         OFFICIAL_PACKAGE -> UpdateChannel.OFFICIAL
         STABLE_TEST_PACKAGE -> UpdateChannel.TEST
+        TvUpdateChannel.PACKAGE -> UpdateChannel.TV
         else -> UpdateChannel.UNSUPPORTED
     }
 
@@ -61,6 +62,7 @@ internal object MusicFlowUpdates {
             "Тестовый канал MusicFlow · проверка обновлений включена. " +
                 "Установка возможна только поверх той же тестовой версии с тем же сертификатом. " +
                 "Нельзя устанавливать официальный APK или тесты с другим ключом."
+        UpdateChannel.TV -> "Канал MusicFlow TV · отдельные обновления и постоянный TV-сертификат."
         UpdateChannel.UNSUPPORTED ->
             "Эта старая тестовая сборка (${context.packageName}) имеет отдельный пакет. " +
                 "Она не совместима с новым тестовым каналом $STABLE_TEST_PACKAGE " +
@@ -111,6 +113,7 @@ internal object MusicFlowUpdates {
         when (channelForPackage(context.packageName)) {
             UpdateChannel.OFFICIAL -> isOfficialSavedRelease(tag, url)
             UpdateChannel.TEST -> isTestSavedRelease(tag, url)
+            UpdateChannel.TV -> TvUpdateChannel.acceptsUrl(tag, url)
             UpdateChannel.UNSUPPORTED -> false
         }
 
@@ -180,6 +183,28 @@ internal object MusicFlowUpdates {
         return options.maxByOrNull { it.versionCode }
     }
 
+    /** TV releases are separate prereleases, not phone or phone TEST packages. */
+    internal fun parseTvReleases(response: String): MusicFlowUpdate? {
+        val releases = JSONArray(response)
+        val options = mutableListOf<MusicFlowUpdate>()
+        for (i in 0 until releases.length()) {
+            val release = releases.optJSONObject(i) ?: continue
+            if (release.optBoolean("draft", true) || !release.optBoolean("prerelease", false)) continue
+            val tag = release.optString("tag_name")
+            val code = TvUpdateChannel.versionCode(tag) ?: continue
+            val assets = release.optJSONArray("assets") ?: continue
+            for (j in 0 until assets.length()) {
+                val asset = assets.optJSONObject(j) ?: continue
+                val url = asset.optString("browser_download_url")
+                val size = asset.optLong("size", 0L)
+                if (asset.optString("name") != TvUpdateChannel.assetName(tag) ||
+                    size !in 1_000_000L..MAX_SIZE || !TvUpdateChannel.acceptsUrl(tag, url)) continue
+                options += MusicFlowUpdate(tag, code, url, size, release.optString("body").take(600))
+            }
+        }
+        return options.maxByOrNull { it.versionCode }
+    }
+
     /** The installed package chooses the feed. Never offer another package's APK. */
     suspend fun latestRelease(context: Context): MusicFlowUpdate? = withContext(Dispatchers.IO) {
         if (!supportsUpdates(context)) return@withContext null
@@ -197,6 +222,7 @@ internal object MusicFlowUpdates {
             when (channelForPackage(context.packageName)) {
                 UpdateChannel.OFFICIAL -> parseOfficialReleases(response)
                 UpdateChannel.TEST -> parseTestReleases(response)
+                UpdateChannel.TV -> parseTvReleases(response)
                 UpdateChannel.UNSUPPORTED -> null
             }
         } finally {
@@ -320,6 +346,11 @@ internal object MusicFlowUpdates {
             }.toSet()
         }
         val currentSigners = signatures(current)
+        val incomingSigners = signatures(incoming)
+        if (channelForPackage(context.packageName) == UpdateChannel.TV &&
+            !TvUpdateChannel.acceptsSigners(currentSigners, incomingSigners)) {
+            throw IOException("Требуется постоянная подпись MusicFlow TV. Старый debug APK обновить этим ключом нельзя.")
+        }
         if (currentSigners.isEmpty() ||
             currentSigners.intersect(signatures(incoming)).isEmpty()) {
             throw IOException(

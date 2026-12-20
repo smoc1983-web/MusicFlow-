@@ -31,7 +31,8 @@ internal data class CinemaTitle(
     val playbackDiagnostic: String? = null,
     val tvShowId: Int? = null,
     val seasonNumber: Int? = null,
-    val episodeNumber: Int? = null
+    val episodeNumber: Int? = null,
+    val alternatePoster: String? = null
 ) {
     val key: String get() = sourceId + ":" + id
     val hasPlayback: Boolean get() = streamUrl != null || episodes.isNotEmpty()
