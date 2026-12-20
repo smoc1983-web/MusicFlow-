@@ -195,6 +195,14 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
     val player = now.controller
     val radio = now.id.startsWith("radio:")
     val live = radio || player?.isCurrentMediaItemLive == true
+    val bookmark = remember(now.id, now.artist, now.title) { musicBookmarkKey(now.id, now.artist, now.title) }
+    var showBookmark by remember(bookmark) { mutableStateOf(false) }
+    if (showBookmark && bookmark != null && player != null) {
+        MusicBookmarkDialog(player, bookmark, onSeek = {
+            now.steps.clear()
+            player.seekTo(it)
+        }) { showBookmark = false }
+    }
     val buffered = musicBufferFraction(now.bufferedMs, now.duration, now.position, now.id.startsWith("local:"), live)
     var shuffle by remember(player) { mutableStateOf(player?.shuffleModeEnabled == true) }
     var mode by remember(player) { mutableIntStateOf(player?.repeatMode ?: Player.REPEAT_MODE_OFF) }
@@ -273,6 +281,9 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                     Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
                     else -> Player.REPEAT_MODE_OFF
                 }
+            }
+            if (bookmark != null && !live && now.duration > 0 && player?.isCurrentMediaItemSeekable == true) {
+                TvControl("Закладка трека", icon = Icons.Default.Bookmark, iconOnly = true) { showBookmark = true }
             }
             if (!radio && (now.clipMode.canRequest || clip.enabled) && (clip.canSearch || clip.available)) {
                 val label = when {

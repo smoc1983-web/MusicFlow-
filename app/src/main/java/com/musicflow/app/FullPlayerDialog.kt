@@ -131,6 +131,19 @@ internal fun FullPlayerDialog(
     var sliderDragging by remember { mutableStateOf(false) }
     var seekPending by remember { mutableStateOf(false) }
     var sliderPositionMs by remember { mutableLongStateOf(positionMs.coerceAtLeast(0L)) }
+    val bookmark = remember(player.currentMediaItem?.mediaId, artist, title) {
+        musicBookmarkKey(player.currentMediaItem?.mediaId.orEmpty(), artist, title)
+    }
+    var showBookmark by remember(bookmark) { mutableStateOf(false) }
+    if (showBookmark && bookmark != null) {
+        MusicBookmarkDialog(player, bookmark, onSeek = {
+            steps.clear()
+            sliderDragging = false
+            seekPending = false
+            sliderPositionMs = it
+            player.seekTo(it)
+        }) { showBookmark = false }
+    }
     LaunchedEffect(isRadio) {
         if (isRadio) {
             page = PlayerPage.NOW_PLAYING
@@ -410,6 +423,11 @@ internal fun FullPlayerDialog(
                                         playerActionsMenu = false
                                         page = PlayerPage.ALBUM
                                     })
+                                    if (bookmark != null && durationMs > 0 && player.isCurrentMediaItemSeekable &&
+                                        !player.isCurrentMediaItemLive) DropdownMenuItem(text = { Text("Закладка трека") }, onClick = {
+                                            playerActionsMenu = false
+                                            showBookmark = true
+                                        })
                                     DropdownMenuItem(text = { Text("Начало воспроизведения") }, onClick = {
                                         playerActionsMenu = false
                                         showTrackResumeDialog = true

@@ -29,7 +29,7 @@ private fun encodedMailParam(value: String): String = URLEncoder.encode(value, "
  */
 internal suspend fun mailRuTracks(query: String): List<Track> = mailRuTracks(query,false)
 
-internal suspend fun mailRuTracks(query: String, tv: Boolean): List<Track> = withContext(Dispatchers.IO) {
+internal suspend fun mailRuTracks(query: String, tv: Boolean, onPreview: (() -> Unit)? = null): List<Track> = withContext(Dispatchers.IO) {
     val requested = query.trim()
     if (requested.isBlank()) return@withContext emptyList()
 
@@ -59,7 +59,7 @@ internal suspend fun mailRuTracks(query: String, tv: Boolean): List<Track> = wit
         "Accept" to "application/json, text/plain, */*"
     )
     val url = "$MAILRU_API?$queryString"
-    if (tv) return@withContext parseMailRuSearchJson(TvSongHttp.get(url,headers,1_500_000))
+    if (tv) return@withContext parseMailRuSearchJson(TvSongHttp.get(url,headers,1_500_000), onPreview)
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 10_000
         readTimeout = 16_000
@@ -83,10 +83,10 @@ internal suspend fun mailRuTracks(query: String, tv: Boolean): List<Track> = wit
     } finally {
         connection.disconnect()
     }
-    parseMailRuSearchJson(text)
+    parseMailRuSearchJson(text, onPreview)
 }
 
-internal fun parseMailRuSearchJson(content: String): List<Track> {
+internal fun parseMailRuSearchJson(content: String, onPreview: (() -> Unit)? = null): List<Track> {
     val root = try {
         JSONTokener(content.trimStart('\uFEFF', ' ', '\r', '\n')).nextValue()
     } catch (e: Exception) {
@@ -104,7 +104,7 @@ internal fun parseMailRuSearchJson(content: String): List<Track> {
     val tracks = ArrayList<Track>(minOf(items.length(), 50))
     for (i in 0 until minOf(items.length(), 50)) {
         val item = items.optJSONObject(i) ?: continue
-        if (item.hasMusicFlag("IsRestricted") || item.hasMusicFlag("IsPreview")) continue
+        if (!musicSourcePlayable(!item.hasMusicFlag("IsRestricted"), item.hasMusicFlag("IsPreview"), onPreview)) continue
         val id = item.optString("File").trim()
         val rawStream = item.optString("URL").trim()
         if (id.isBlank() || rawStream.isBlank()) continue

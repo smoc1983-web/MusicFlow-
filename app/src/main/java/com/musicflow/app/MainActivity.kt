@@ -319,6 +319,7 @@ private fun MusicScreen(
     var showTrackResumeDialog by remember { mutableStateOf(false) }
     var showThemePicker by remember { mutableStateOf(false) }
     var busy by remember { mutableStateOf(false) }
+    var previewNote by remember { mutableStateOf<String?>(null) }
     var problem by remember { mutableStateOf<String?>(null) }
     var expandedPlayer by remember { mutableStateOf(false) }
     var queueCatalog by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -364,6 +365,7 @@ private fun MusicScreen(
             if (tab == 1) resultListState.requestScrollToItem(0)
             tracks = emptyList()
             failedSources = emptyMap()
+            previewNote = null
             appliedSearch = requested
         }
         problem = null
@@ -374,7 +376,8 @@ private fun MusicScreen(
             val failures = failedSources.toMutableMap()
             var receivedTracks = false
             AppDiagnostics.info("Search", if (retry) "retry sources=" + only?.size else "request started")
-            searchMusic(requested, only = only) { source, found, error ->
+            val skippedPreview = java.util.concurrent.atomic.AtomicBoolean()
+            searchMusic(requested, onPreview = { skippedPreview.set(true) }, only = only) { source, found, error ->
                 if (error != null) {
                     failures[source] = retryableMusicFailure(error)
                     AppDiagnostics.failure("Search", "source=$source", error)
@@ -388,6 +391,7 @@ private fun MusicScreen(
                 }
             }
             ensureActive()
+            if (skippedPreview.get()) previewNote = "Ознакомительные фрагменты скрыты"
             failedSources = failures
             busy = false
             if (failures.isNotEmpty()) {
@@ -481,6 +485,7 @@ private fun MusicScreen(
         trackArtist = item?.mediaMetadata?.artist?.toString().orEmpty()
     }
 
+    val connected by rememberUpdatedState(rememberMusicNetwork())
     fun syncPlaybackState(active: androidx.media3.common.Player) {
         playing = active.isPlaying
         canPause = active.playWhenReady && active.playbackState != androidx.media3.common.Player.STATE_ENDED &&
@@ -490,13 +495,13 @@ private fun MusicScreen(
             active.playbackState == androidx.media3.common.Player.STATE_ENDED -> "Воспроизведение завершено"
             !active.playWhenReady -> "На паузе"
             active.playbackState == androidx.media3.common.Player.STATE_BUFFERING ->
-                if (active.currentPosition > 0L) "Буферизация…" else "Подключение…"
+                musicLoadingHint(currentMediaId.startsWith("local:"), connected, active.currentPosition)
             active.isPlaying -> "Сейчас играет"
             else -> null
         }
     }
 
-    LaunchedEffect(player, recoveryMessage) {
+    LaunchedEffect(player, recoveryMessage, connected) {
         player?.let { syncPlaybackState(it) }
     }
     DisposableEffect(player) {
@@ -834,7 +839,7 @@ private fun MusicScreen(
                 combineMusicTracks(queueCatalog, tracks + favorites.toList())
             },
             tracks = tracks, favorites = favorites.toList(), busy = busy,
-            notice = homePlaybackMessage ?: problem ?: if (!busy && appliedSearch.isNotBlank() && tracks.isEmpty())
+            notice = homePlaybackMessage ?: problem ?: previewNote ?: if (!busy && appliedSearch.isNotBlank() && tracks.isEmpty())
                 "По этому запросу ничего не найдено" else null,
             torrentReturn = torrentReturn
         )
@@ -1116,6 +1121,7 @@ private fun MusicScreen(
         Spacer(Modifier.height(12.dp))
 
         if (busy && tab != 2) LinearProgressIndicator(Modifier.fillMaxWidth())
+        if (tab == 1) previewNote?.let { Text(it, color = palette.muted) }
         problem?.let {
             Text(it, color = Color(0xFFFFB3A8), modifier = Modifier.padding(vertical = 10.dp))
             val retryCount = failedSources.count { it.value }

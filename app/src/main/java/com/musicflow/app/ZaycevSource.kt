@@ -24,7 +24,7 @@ private const val ZAYCEV_AGENT =
  */
 internal suspend fun zaycevTracks(query: String): List<Track> = zaycevTracks(query,false)
 
-internal suspend fun zaycevTracks(query: String, tv: Boolean): List<Track> = withContext(Dispatchers.IO) {
+internal suspend fun zaycevTracks(query: String, tv: Boolean, onPreview: (() -> Unit)? = null): List<Track> = withContext(Dispatchers.IO) {
     val term = query.trim()
     if (term.isBlank()) return@withContext emptyList()
     val address = ZAYCEV_API + "pages/search/tracks?q=" +
@@ -46,7 +46,8 @@ internal suspend fun zaycevTracks(query: String, tv: Boolean): List<Track> = wit
         val id = trackIds.optLong(index, -1L)
         if (id <= 0L) continue
         val metadata = info.optJSONObject(id.toString()) ?: continue
-        if (!metadata.optBoolean("playbackEnabled", false) || metadata.optBoolean("isPreview", false)) continue
+        if (!musicSourcePlayable(metadata.optBoolean("playbackEnabled", false),
+                metadata.optBoolean("isPreview", false) || metadata.optString("isPreview") == "1", onPreview)) continue
         val title = metadata.optString("track").trim()
         val artist = metadata.optString("artistName").trim()
         if (title.isBlank() || artist.isBlank()) continue

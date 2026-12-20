@@ -80,15 +80,14 @@ internal fun retryableMusicFailure(error: Throwable): Boolean = when (error) {
     else -> false
 }
 
-private val providers = mapOf<String, suspend (String) -> List<Track>>(
-    "zaycev" to ::zaycevTracks,
-    "mailru" to ::mailRuTracks
-)
+private fun musicProviders(tv: Boolean, onPreview: (() -> Unit)? = null) =
+    mapOf<String, suspend (String) -> List<Track>>(
+        "zaycev" to { zaycevTracks(it, tv, onPreview) },
+        "mailru" to { mailRuTracks(it, tv, onPreview) }
+    )
 
-private val tvPlaybackProviders = mapOf<String, suspend (String) -> List<Track>>(
-    "zaycev" to { zaycevTracks(it,true) },
-    "mailru" to { mailRuTracks(it,true) }
-)
+private val providers = musicProviders(false)
+private val tvPlaybackProviders = musicProviders(true)
 
 internal val diagnosticMusicSources: List<String> get() = providers.keys.toList()
 
@@ -102,10 +101,15 @@ internal suspend fun searchMusic(
     alternateQuery: String? = null,
     accept: (Track) -> Boolean = { true },
     tvPlayback: Boolean = false,
+    onPreview: (() -> Unit)? = null,
     only: Set<String>? = null,
     onResult: (String, List<Track>?, Throwable?) -> Unit
 ) = searchMusicProviders(
-    if (tvPlayback) tvPlaybackProviders else providers, query, alternateQuery, accept, only, onResult
+    when {
+        onPreview != null -> musicProviders(tvPlayback, onPreview)
+        tvPlayback -> tvPlaybackProviders
+        else -> providers
+    }, query, alternateQuery, accept, only, onResult
 )
 
 internal suspend fun searchMusicProviders(
