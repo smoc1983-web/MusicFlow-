@@ -16,9 +16,11 @@ class ChartClipPolicyTest {
         assertTrue(ChartClipPolicy.read("AUTO",false).automatic)
         assertFalse(ChartClipPolicy.read("AUDIO",false).canRequest)
         assertFalse(ChartClipPolicy.read("AUDIO",false).automatic)
-        for (stored in listOf(null,"MANUAL","AUDIO")) {
-            assertTrue(ChartClipPolicy.read(stored,true).automatic)
-        }
+        assertTrue(ChartClipPolicy.read(null, true).automatic)
+        assertTrue(ChartClipPolicy.read("unknown", true).automatic)
+        assertFalse(ChartClipPolicy.read("MANUAL", true).automatic)
+        assertTrue(ChartClipPolicy.read("MANUAL", true).canRequest)
+        assertFalse(ChartClipPolicy.read("AUDIO", true).canRequest)
     }
 
     @Test fun bufferIsClippedToCurrentRecordingAndHiddenForLocalAndLive() {

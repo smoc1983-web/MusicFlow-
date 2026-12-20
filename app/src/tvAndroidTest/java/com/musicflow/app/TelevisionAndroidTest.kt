@@ -35,6 +35,36 @@ import org.junit.Test
 import kotlinx.coroutines.cancel
 
 class TelevisionAndroidTest {
+    @Test fun selectClipModeWithRemoteAndKeepItAcrossNavigation() {
+        val prefs = app.getSharedPreferences("musicflow", 0)
+        val old = prefs.getString("chart_clip_mode", null)
+        val labels = mapOf(ChartClipPolicy.AUTO to "Автоматически",
+            ChartClipPolicy.MANUAL to "Вручную", ChartClipPolicy.AUDIO to "Только аудио")
+        fun settings() {
+            ui.onNodeWithTag("rail-Settings").performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            ui.waitForIdle()
+        }
+        try {
+            settings()
+            var mode = app.chartClipMode()
+            repeat(3) {
+                val label = "Клипы в ТОПе · " + labels.getValue(mode)
+                focusText(label)
+                device.pressDPadCenter()
+                mode = ChartClipPolicy.entries[(mode.ordinal + 1) % ChartClipPolicy.entries.size]
+                await { app.chartClipMode() == mode }
+                ui.waitForIdle()
+                ui.onNodeWithText("Клипы в ТОПе · " + labels.getValue(mode)).assertIsFocused()
+                device.pressBack()
+                ui.waitForIdle()
+                settings()
+            }
+        } finally {
+            prefs.edit().putString("chart_clip_mode", old).apply()
+        }
+    }
+
     @Test fun musicAndThemes() {
         ui.onNodeWithTag("rail-Music").performSemanticsAction(SemanticsActions.RequestFocus)
         device.pressDPadCenter()

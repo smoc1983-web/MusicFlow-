@@ -7,7 +7,7 @@ internal enum class ChartClipPolicy(val automatic: Boolean, val canRequest: Bool
 
     companion object {
         fun read(saved: String?, tv: Boolean): ChartClipPolicy =
-            if (tv) AUTO else entries.firstOrNull { it.name == saved } ?: MANUAL
+            entries.firstOrNull { it.name == saved } ?: if (tv) AUTO else MANUAL
     }
 }
 

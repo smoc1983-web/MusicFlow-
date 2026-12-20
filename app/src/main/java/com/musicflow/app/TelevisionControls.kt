@@ -138,7 +138,8 @@ internal fun TvHome(first: FocusRequester, selected: TvPage?, navigate: (TvPage)
 internal data class TvNow(
     val controller: Player?, val id: String, val title: String, val artist: String,
     val art: String?, val playing: Boolean, val canPause: Boolean, val position: Long,
-    val duration: Long, val status: String?, val liked: Boolean, val angle: State<Float>
+    val duration: Long, val status: String?, val liked: Boolean, val angle: State<Float>,
+    val bufferedMs: Long, val clipMode: ChartClipPolicy, val steps: MusicSeekSteps
 ) {
     fun toggle() {
         val p = controller ?: return
@@ -150,7 +151,8 @@ internal data class TvNow(
     }
     fun seek(direction: Int) {
         if (controller?.isCurrentMediaItemSeekable == true) {
-            tvSeek(controller.currentPosition, duration, direction)?.let { controller.seekTo(it) }
+            steps.step(controller.currentPosition, duration, direction, android.os.SystemClock.elapsedRealtime())
+                ?.let { controller.seekTo(it) }
         }
     }
 }
@@ -192,6 +194,8 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
     panel: (TvAudioPage) -> Unit, utility: (TvUtility) -> Unit) {
     val player = now.controller
     val radio = now.id.startsWith("radio:")
+    val live = radio || player?.isCurrentMediaItemLive == true
+    val buffered = musicBufferFraction(now.bufferedMs, now.duration, now.position, now.id.startsWith("local:"), live)
     var shuffle by remember(player) { mutableStateOf(player?.shuffleModeEnabled == true) }
     var mode by remember(player) { mutableIntStateOf(player?.repeatMode ?: Player.REPEAT_MODE_OFF) }
     DisposableEffect(player) {
@@ -226,16 +230,22 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                     maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Text(now.artist, fontSize = 20.sp, color = quiet, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(22.dp))
-                if (now.duration > 0) {
+                if (live) {
+                    Text("В эфире", color = honey, fontWeight = FontWeight.Bold)
+                } else if (now.duration > 0 && player?.isCurrentMediaItemSeekable == true) {
                     var focused by remember { mutableStateOf(false) }
                     Column(Modifier.onFocusChanged { focused = it.isFocused }.onPreviewKeyEvent {
                         if (it.key != Key.DirectionLeft && it.key != Key.DirectionRight) return@onPreviewKeyEvent false
                         if (it.type == KeyEventType.KeyDown) now.seek(if (it.key == Key.DirectionLeft) -1 else 1)
                         true
                     }.focusable().padding(vertical = 8.dp)) {
-                        LinearProgressIndicator(progress = { (now.position.toFloat() / now.duration).coerceIn(0f,1f) },
-                            modifier = Modifier.fillMaxWidth().height(if (focused) 9.dp else 4.dp),
-                            color = if (focused) cream else honey, trackColor = Color.White.copy(.25f))
+                        Box(Modifier.fillMaxWidth().height(if (focused) 10.dp else 6.dp)
+                            .background(Color.White.copy(.25f))) {
+                            if (buffered > 0f) Box(Modifier.fillMaxHeight().fillMaxWidth(buffered)
+                                .background(cream.copy(.55f)))
+                            Box(Modifier.fillMaxHeight().fillMaxWidth((now.position.toFloat() / now.duration).coerceIn(0f,1f))
+                                .background(if (focused) cream else honey))
+                        }
                         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                             Text(tvTime(now.position), color = cream)
                             Text(tvTime(now.duration), color = quiet)
@@ -264,7 +274,7 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                     else -> Player.REPEAT_MODE_OFF
                 }
             }
-            if (!radio && (clip.canSearch || clip.available)) {
+            if (!radio && (now.clipMode.canRequest || clip.enabled) && (clip.canSearch || clip.available)) {
                 val label = when {
                     clip.checking -> "Проверка…"
                     clip.enabled -> "Звук"
@@ -276,7 +286,7 @@ internal fun TvPlaying(now: TvNow, first: FocusRequester, favorite: () -> Unit, 
                 }
             }
             Spacer(Modifier.weight(1f))
-            Text(if (now.duration > 0) "На шкале   ←  −10 с     →  +10 с        ОК   Выбор" else "ОК   Выбор",
+            Text(if (!live && now.duration > 0 && player?.isCurrentMediaItemSeekable == true) "На шкале   ←  −10 с     →  +10 с        ОК   Выбор" else "ОК   Выбор",
                 color = quiet, fontSize = 13.sp)
         }
     }

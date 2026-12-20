@@ -1,5 +1,7 @@
 package com.musicflow.app
 
+import androidx.compose.material.icons.filled.Share
+
 import android.view.WindowManager
 import android.os.Bundle
 import androidx.compose.foundation.Image
@@ -112,6 +114,7 @@ internal fun FullPlayerDialog(
     val albumHint = player.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     val scope = rememberCoroutineScope()
     val clipUi by ChartClipPlayback.ui.collectAsState()
+    val steps = remember(player, player.currentMediaItem?.mediaId, player.currentMediaItemIndex) { MusicSeekSteps() }
     val showClipSwitch = remember(context) { context.chartClipMode().canRequest }
     var page by remember { mutableStateOf(PlayerPage.NOW_PLAYING) }
     var playerActionsMenu by remember { mutableStateOf(false) }
@@ -470,9 +473,15 @@ internal fun FullPlayerDialog(
                                             modifier = Modifier.size(64.dp).clip(RoundedCornerShape(8.dp))
                                         )
                                     }
-                                    Text(listing.title, color = palette.foreground,
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.titleLarge)
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text(listing.title, modifier = Modifier.weight(1f), color = palette.foreground,
+                                            fontWeight = FontWeight.Bold, style = MaterialTheme.typography.titleLarge)
+                                        if (albumPublicPage(listing.releaseId) != null) {
+                                            IconButton(onClick = { shareAlbum(context, listing) }) {
+                                                Icon(Icons.Filled.Share, "Поделиться альбомом", tint = palette.accent)
+                                            }
+                                        }
+                                    }
                                     Text(listOfNotNull(listing.artist, listing.year, "${listing.tracks.size} композиций")
                                         .joinToString(" · "), color = palette.muted)
                                     Spacer(Modifier.height(8.dp))
@@ -675,6 +684,7 @@ internal fun FullPlayerDialog(
                                 if (sliderDragging && durationMs > 0) {
                                     sliderDragging = false
                                     seekPending = true
+                                    steps.clear()
                                     player.seekTo(sliderPositionMs.coerceIn(0, end))
                                 } else sliderDragging = false
                             },
@@ -718,7 +728,7 @@ internal fun FullPlayerDialog(
                                     tint = palette.foreground)
                             }
                             IconButton(onClick = {
-                                player.seekTo((player.currentPosition - 10_000L).coerceAtLeast(0L))
+                                steps.step(player.currentPosition, durationMs, -1, android.os.SystemClock.elapsedRealtime())?.let { player.seekTo(it) }
                             }, enabled = durationMs > 0L &&
                                 player.isCurrentMediaItemSeekable) {
                                 Icon(Icons.Filled.Replay10, "Назад 10 секунд",
@@ -745,8 +755,7 @@ internal fun FullPlayerDialog(
                                     modifier = Modifier.size(30.dp))
                             }
                             IconButton(onClick = {
-                                val next = player.currentPosition + 10_000L
-                                player.seekTo(next.coerceAtMost(durationMs))
+                                steps.step(player.currentPosition, durationMs, 1, android.os.SystemClock.elapsedRealtime())?.let { player.seekTo(it) }
                             }, enabled = durationMs > 0L &&
                                 player.isCurrentMediaItemSeekable) {
                                 Icon(Icons.Filled.Forward10, "Вперёд 10 секунд",

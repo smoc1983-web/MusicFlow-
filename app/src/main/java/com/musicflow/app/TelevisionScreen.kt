@@ -17,6 +17,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.*
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -28,6 +29,9 @@ import androidx.media3.session.MediaController
 import kotlinx.coroutines.*
 
 internal data class TvSelection(
+    val retry: () -> Unit, val retryCount: Int, val clipMode: (ChartClipPolicy) -> Unit,
+    val offer: Pair<TopSong, List<TopSong>>?, val closeOffer: () -> Unit, val leaveChart: () -> Unit,
+    val requestClip: (TopSong, List<TopSong>) -> Unit,
     val search: (String) -> Unit, val play: (List<Track>, Int) -> Unit,
     val chart: (TopSong, List<TopSong>) -> Unit, val song: (HomeSong, List<HomeSong>) -> Unit,
     val station: (RussianRadioStation, List<RussianRadioStation>) -> Unit,
@@ -64,6 +68,18 @@ internal fun TelevisionScreen(
     val railFallback = remember { FocusRequester() }
     val chartState = rememberLazyListState()
     val searchState = rememberLazyListState()
+    val favoritesState = rememberLazyListState()
+    val feedLists = remember { mutableMapOf<TvPage, LazyListState>() }
+    var collectionLink by rememberSaveable { mutableStateOf<String?>(null) }
+    val savedRows = remember { mutableMapOf<TvPage, String>() }
+    val rowFocus = remember(page) { TvRowFocus(savedRows[page]) }
+    val leaveChart by rememberUpdatedState(actions.leaveChart)
+    if (page == TvPage.Chart) {
+        DisposableEffect(Unit) { onDispose { leaveChart() } }
+        if (!playerOpen) actions.offer?.let { (song, rows) ->
+            TvClipOffer(song, rows, actions)
+        }
+    }
     var chartPeriod by rememberSaveable { mutableStateOf(TopSongsPeriod.WEEK) }
     var chartRegion by rememberSaveable { mutableStateOf(TopSongsRegion.RUSSIA) }
     val chartCache = remember { mutableMapOf<Pair<TopSongsPeriod,TopSongsRegion>,Pair<Long,List<TopSong>>>() }
@@ -130,7 +146,10 @@ internal fun TelevisionScreen(
             }
         }
         key(page) {
-            Row(Modifier.fillMaxSize().tvFocusRing()) {
+            Row(Modifier.fillMaxSize().tvFocusRing().onPreviewKeyEvent {
+                if (it.type == KeyEventType.KeyDown) rowFocus.interacted()
+                false
+            }) {
                 TvRail(page, railFallback, ::navigate)
                 Column(Modifier.weight(1f).fillMaxHeight().padding(start = 26.dp, end = 32.dp, top = 20.dp, bottom = 10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -144,10 +163,13 @@ internal fun TelevisionScreen(
                         when (page) {
                             TvPage.Home -> TvHome(first, selected[page], ::navigate)
                             TvPage.Chart -> TvChart(first, now, chartPeriod, chartRegion, chartCache, chartState,
-                                { chartPeriod = it }, { chartRegion = it }, actions.chart, ::openPlayer)
+                                { chartPeriod = it; savedRows.remove(TvPage.Chart) },
+                                { chartRegion = it; savedRows.remove(TvPage.Chart) },
+                                actions.chart, ::openPlayer, rowFocus) { savedRows[TvPage.Chart] = it }
                             TvPage.Search -> Column {
                                 fun submit(value: String) {
                                     query = value
+                                    savedRows.remove(TvPage.Search)
                                     searchState.requestScrollToItem(0)
                                     actions.search(value)
                                 }
@@ -164,6 +186,10 @@ internal fun TelevisionScreen(
                                     filterAndSortTracks(tracks, appliedSearch, mode, sort)
                                 }
                                 Row(Modifier.horizontalScroll(rememberScrollState())) {
+                                    if (!busy && actions.retryCount > 0 && query.trim() == appliedSearch) {
+                                        TvControl("Повторить · " + actions.retryCount, icon = Icons.Default.Refresh,
+                                            onClick = actions.retry)
+                                    }
                                     TvControl("Где · " + mode.label, icon = Icons.Default.Search) {
                                         mode = SearchMode.entries[(mode.ordinal + 1) % SearchMode.entries.size]
                                         searchState.requestScrollToItem(0)
@@ -175,22 +201,27 @@ internal fun TelevisionScreen(
                                     Text("Найдено " + visible.size, color = quiet, modifier = Modifier.align(Alignment.CenterVertically))
                                 }
                                 if (tracks.isNotEmpty() && visible.isEmpty()) Text("Нет совпадений, выберите «Везде»",color = quiet)
-                                TvTracks(visible, now, searchState, favorites, toggleTrack, actions.play, ::openPlayer)
+                                TvTracks(visible, now, searchState, favorites, toggleTrack, actions.play, ::openPlayer,
+                                    if (TvPage.Search in savedRows) rowFocus else null) { savedRows[TvPage.Search] = it }
                             }
                             TvPage.Favorites -> Column {
                                 TvControl("Избранные станции", Modifier.focusRequester(first), Icons.Default.Radio) {
                                     navigate(TvPage.Radio)
                                 }
                                 if (favorites.isEmpty()) Text("Добавляйте песни кнопкой с сердцем в плеере", color = quiet)
-                                TvTracks(favorites, now, rememberLazyListState(), favorites, toggleTrack, actions.play, ::openPlayer)
+                                TvTracks(favorites, now, favoritesState, favorites, toggleTrack, actions.play, ::openPlayer,
+                                    rowFocus) { savedRows[TvPage.Favorites] = it }
                             }
                             TvPage.Music -> TvMusicMenu(first, selected[page], ::navigate, { utility = it }) {
                                 showDownloads = true
                             }
                             TvPage.Themes -> TvThemes(first, theme, chooseTheme)
                             TvPage.Collections, TvPage.Fresh, TvPage.Popular ->
-                                TvFeed(page, first, now, actions.song, ::openPlayer)
-                            TvPage.Genres -> TvGenres(first,genre,{ genre = it },now,actions.song,::openPlayer)
+                                TvFeed(page, first, now, actions.song, ::openPlayer,
+                                    feedLists.getOrPut(page) { LazyListState() }, rowFocus, collectionLink,
+                                    { collectionLink = it }, { savedRows[page] = it })
+                            TvPage.Genres -> TvGenres(first,genre,{ genre = it },now,actions.song,::openPlayer,
+                                rowFocus) { savedRows[TvPage.Genres] = it }
                             TvPage.Settings -> {
                                 val restore = selected[page]?.takeIf { it in listOf(TvPage.History,TvPage.Diagnostics,TvPage.Themes) }
                                 fun anchor(target: TvPage?) = if (restore == target) Modifier.focusRequester(first) else Modifier
@@ -202,6 +233,15 @@ internal fun TelevisionScreen(
                                         anchor(null), Icons.Default.Restore) {
                                         resume = !resume
                                         TrackResumeSettings.setEnabled(context,resume)
+                                    }
+                                    val clipLabel = when (now.clipMode) {
+                                        ChartClipPolicy.MANUAL -> "Вручную"
+                                        ChartClipPolicy.AUTO -> "Автоматически"
+                                        ChartClipPolicy.AUDIO -> "Только аудио"
+                                    }
+                                    TvControl("Клипы в ТОПе · " + clipLabel, icon = Icons.Default.PlayArrow) {
+                                        val modes = ChartClipPolicy.entries
+                                        actions.clipMode(modes[(now.clipMode.ordinal + 1) % modes.size])
                                     }
                                     TvControl("История прослушивания", anchor(TvPage.History), icon = Icons.Default.History) { navigate(TvPage.History) }
                                     TvControl("Диагностика", anchor(TvPage.Diagnostics), icon = Icons.Default.Settings) { navigate(TvPage.Diagnostics) }

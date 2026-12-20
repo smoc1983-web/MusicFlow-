@@ -22,6 +22,7 @@ import kotlinx.coroutines.*
 internal fun TvAlbum(now: TvNow, first: FocusRequester, available: List<Track>,
     play: (List<Track>, Int) -> Unit, close: () -> Unit) {
     val player = now.controller
+    val context = androidx.compose.ui.platform.LocalContext.current
     val hint = player?.currentMediaItem?.mediaMetadata?.albumTitle?.toString()
     var listing by remember(now.id) { mutableStateOf<AlbumListing?>(null) }
     var notice by remember(now.id) { mutableStateOf("Загрузка альбома…") }
@@ -39,8 +40,11 @@ internal fun TvAlbum(now: TvNow, first: FocusRequester, available: List<Track>,
             TvControl("К плееру", Modifier.focusRequester(first), Icons.Default.ArrowBack, onClick = close)
             listing?.let {
                 TvCover(now.id, now.artist, now.title, it.artwork ?: now.art)
-                Text(listOfNotNull(it.title,it.artist,it.year).joinToString(" · "),color = cream,
+                Text(listOfNotNull(it.title,it.artist,it.year).joinToString(" · "),modifier = Modifier.weight(1f),color = cream,
                     fontWeight = FontWeight.Bold,fontSize = 21.sp,maxLines = 2,overflow = TextOverflow.Ellipsis)
+                if (albumPublicPage(it.releaseId) != null) {
+                    TvControl("Поделиться альбомом", icon = Icons.Default.Share, iconOnly = true) { shareAlbum(context, it) }
+                }
             }
         }
         if (notice.isNotBlank()) Text(notice,color = honey)

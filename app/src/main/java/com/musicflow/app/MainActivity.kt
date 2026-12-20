@@ -559,7 +559,7 @@ private fun MusicScreen(
     LaunchedEffect(player) {
         while (player != null) {
             radioShuffleEnabled = player.shuffleModeEnabled
-            if (expandedPlayer) bufferedMs = player.bufferedPosition
+            if (expandedPlayer || context.isMusicFlowTv) bufferedMs = player.bufferedPosition
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             delay(650)
@@ -675,6 +675,19 @@ private fun MusicScreen(
         tvSelection = selection
     }
 
+    fun updateClipMode(choice: ChartClipPolicy) {
+        if (clipMode == choice) return
+        clipMode = choice
+        context.saveChartClipMode(choice)
+        clipOffer = null
+        if (pendingHomeSong?.startsWith("chart:") == true) {
+            homeSequence.incrementAndGet()
+            tvSelection?.cancel()
+            pendingHomeSong = null
+            homePlaybackMessage = null
+        }
+    }
+
     fun playChartSong(song: TopSong, chartSection: List<TopSong>, explicitClip: Boolean = false) {
         clipOffer = null
         val request = homeSequence.incrementAndGet()
@@ -697,7 +710,7 @@ private fun MusicScreen(
             if (candidate == null && !explicitClip && !clipMode.automatic) {
                 pendingHomeSong = null
                 homePlaybackMessage = "Аудио недоступно: " + song.artist + " — " + song.title
-                if (clipMode.canRequest && tab == 0 && !localMusic) clipOffer = song to chartSection
+                if (clipMode.canRequest && (context.isMusicFlowTv || tab == 0 && !localMusic)) clipOffer = song to chartSection
                 return@launch
             }
             if (candidate == null) homePlaybackMessage = "Проверка клипа…"
@@ -786,9 +799,24 @@ private fun MusicScreen(
         TelevisionScreen(
             now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,
                 canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
-                    isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle),
+                    isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle,
+                bufferedMs, clipMode, remember(player, currentMediaId) { MusicSeekSteps() }),
             actions = TvSelection(
-                search = { fetch(it) }, play = { rows, index -> queueAndPlay(rows, index) },
+                search = { fetch(it) }, retry = { fetch(appliedSearch, retry = true) },
+                retryCount = failedSources.count { it.value },
+                clipMode = ::updateClipMode, offer = clipOffer,
+                closeOffer = { clipOffer = null },
+                requestClip = { song, rows -> playChartSong(song, rows, explicitClip = true) },
+                leaveChart = {
+                    clipOffer = null
+                    if (pendingHomeSong?.startsWith("chart:") == true) {
+                        homeSequence.incrementAndGet()
+                        tvSelection?.cancel()
+                        pendingHomeSong = null
+                    }
+                    homePlaybackMessage = null
+                },
+                play = { rows, index -> queueAndPlay(rows, index) },
                 chart = { song, rows -> playChartSong(song, rows) }, song = ::playHomeSong,
                 station = { station, shown ->
                     val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
@@ -1383,18 +1411,7 @@ private fun MusicScreen(
         )
     }
     }
-    if (showClipSettings) ChartClipSettings(clipMode, select = { choice ->
-        if (clipMode != choice) {
-            clipMode = choice
-            context.saveChartClipMode(choice)
-            if (pendingHomeSong?.startsWith("chart:") == true) {
-                homeSequence.incrementAndGet()
-                tvSelection?.cancel()
-                pendingHomeSong = null
-                homePlaybackMessage = null
-            }
-        }
-    }, close = { showClipSettings = false })
+    if (showClipSettings) ChartClipSettings(clipMode, select = ::updateClipMode, close = { showClipSettings = false })
     clipOffer?.let { (song, rows) ->
         val next = ChartPlaylistQueue.next(song, rows)
         AlertDialog(onDismissRequest = { clipOffer = null },

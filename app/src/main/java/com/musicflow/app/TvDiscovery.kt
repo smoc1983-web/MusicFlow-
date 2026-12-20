@@ -22,9 +22,12 @@ import kotlinx.coroutines.*
 internal fun TvChart(first: FocusRequester, now: TvNow, period: TopSongsPeriod, region: TopSongsRegion,
     cache: MutableMap<Pair<TopSongsPeriod,TopSongsRegion>,Pair<Long,List<TopSong>>>, list: LazyListState,
     setPeriod: (TopSongsPeriod) -> Unit, setRegion: (TopSongsRegion) -> Unit,
-    play: (TopSong,List<TopSong>) -> Unit, open: () -> Unit) {
+    play: (TopSong,List<TopSong>) -> Unit, open: () -> Unit, rowFocus: TvRowFocus,
+    focused: (String) -> Unit) {
     val key = period to region
     var rows by remember(key) { mutableStateOf(emptyList<TopSong>()) }
+    val ids = remember(rows) { rows.map { musicKey(it.artist) + "|" + musicKey(it.title) } }
+    val rowAnchor = rememberTvRowAnchor(list, ids, rowFocus)
     var revision by remember(key) { mutableIntStateOf(0) }
     var message by remember(key) { mutableStateOf("") }
     LaunchedEffect(key,revision) {
@@ -66,7 +69,8 @@ internal fun TvChart(first: FocusRequester, now: TvNow, period: TopSongsPeriod, 
                 itemsIndexed(rows) { index, song ->
                     val active = now.title == song.title && now.artist == song.artist
                     TvSongRow(index, song.title, song.artist, song.artwork, active,
-                        detail = "%,d".format(song.listenCount)) {
+                        detail = "%,d".format(song.listenCount),
+                        modifier = rowAnchor(index).onFocusChanged { if (it.isFocused) focused(ids[index]) }) {
                         if (active) open() else play(song,rows)
                     }
                 }
@@ -83,21 +87,23 @@ internal fun TvChart(first: FocusRequester, now: TvNow, period: TopSongsPeriod, 
 
 @Composable
 internal fun TvFeed(page: TvPage, first: FocusRequester, now: TvNow,
-    play: (HomeSong,List<HomeSong>) -> Unit, open: () -> Unit) {
+    play: (HomeSong,List<HomeSong>) -> Unit, open: () -> Unit,
+    list: LazyListState, rowFocus: TvRowFocus, collectionLink: String?,
+    chooseCollection: (String) -> Unit, focused: (String) -> Unit) {
     var revision by remember { mutableIntStateOf(0) }
     var sections by remember { mutableStateOf(emptyList<HomeCollection>()) }
     var selected by remember { mutableStateOf<HomeCollection?>(null) }
     var songs by remember { mutableStateOf(emptyList<HomeSong>()) }
     var notice by remember { mutableStateOf("") }
-    val list = rememberLazyListState()
+    val rowAnchor = rememberTvRowAnchor(list, songs.map { it.id }, rowFocus)
     LaunchedEffect(revision) {
         notice = "Загрузка…"
         songs = emptyList()
-        list.requestScrollToItem(0)
+        if (revision > 0) list.requestScrollToItem(0)
         try {
             if (page == TvPage.Collections && selected == null) {
                 sections = withContext(Dispatchers.IO) { parseCollections(getZaycevPage("https://zaycev.net/")) }
-                selected = sections.firstOrNull()
+                selected = sections.firstOrNull { it.link == collectionLink } ?: sections.firstOrNull()
             }
             val address = when (page) {
                 TvPage.Popular -> "https://zaycev.net/popular/index.html"
@@ -116,20 +122,22 @@ internal fun TvFeed(page: TvPage, first: FocusRequester, now: TvNow,
                 revision++
             }
             sections.forEach { item ->
-                TvControl(item.title,selected = selected == item) { selected = item; revision++ }
+                TvControl(item.title,selected = selected == item) { selected = item; chooseCollection(item.link); revision++ }
             }
         }
         if (notice.isNotBlank()) Text(notice, color = quiet)
-        LazyColumn(state = list) { homeSongs(songs,now,play,open) }
+        LazyColumn(state = list) { homeSongs(songs,now,play,open,rowAnchor,focused) }
     }
 }
 
 private fun LazyListScope.homeSongs(rows: List<HomeSong>, now: TvNow,
-    play: (HomeSong,List<HomeSong>) -> Unit, open: () -> Unit) {
+    play: (HomeSong,List<HomeSong>) -> Unit, open: () -> Unit,
+    anchor: (Int) -> Modifier, focused: (String) -> Unit) {
     itemsIndexed(rows) { index,song ->
         val active = song.artist == now.artist && song.title == now.title
         TvSongRow(index,song.title,song.artist,song.image,active,song.id,
-            if (song.durationSec > 0) formatTrackDuration(song.durationSec) else "") {
+            if (song.durationSec > 0) formatTrackDuration(song.durationSec) else "",
+            modifier = anchor(index).onFocusChanged { if (it.isFocused) focused(song.id) }) {
             if (active) open() else play(song,rows)
         }
     }
@@ -137,7 +145,8 @@ private fun LazyListScope.homeSongs(rows: List<HomeSong>, now: TvNow,
 
 @Composable
 internal fun TvGenres(first: FocusRequester, genre: String, choose: (String) -> Unit, now: TvNow,
-    play: (HomeSong, List<HomeSong>) -> Unit, open: () -> Unit) {
+    play: (HomeSong, List<HomeSong>) -> Unit, open: () -> Unit,
+    rowFocus: TvRowFocus, focused: (String) -> Unit) {
     var refresh by remember { mutableIntStateOf(0) }
     Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         Column(Modifier.width(170.dp).verticalScroll(rememberScrollState())) {
@@ -169,8 +178,10 @@ internal fun TvGenres(first: FocusRequester, genre: String, choose: (String) -> 
                 catch (_: Exception) { message = "Жанр недоступен. Выберите ещё раз." }
                 finally { busy = false }
             }
-            LazyColumn(Modifier.weight(1f)) {
-                homeSongs(rows,now,play,open)
+            val list = rememberLazyListState()
+            val anchor = rememberTvRowAnchor(list, rows.map { it.id }, rowFocus)
+            LazyColumn(Modifier.weight(1f), state = list) {
+                homeSongs(rows, now, play, open, anchor, focused)
                 if (message.isNotBlank()) item { Text(message, color = honey) }
                 if (checked < candidates.size) item {
                     TvControl(if (busy) "Проверяем…" else "Загрузить ещё") {

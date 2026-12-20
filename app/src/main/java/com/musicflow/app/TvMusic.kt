@@ -114,11 +114,11 @@ private fun ThemePreview(style: MusicFlowStyle, applied: Boolean, modifier: Modi
 
 @Composable
 internal fun TvSongRow(index: Int, title: String, artist: String, art: String?, active: Boolean,
-    id: String = "", detail: String = "", choose: () -> Unit) {
+    id: String = "", detail: String = "", modifier: Modifier = Modifier, choose: () -> Unit) {
     var focus by remember { mutableStateOf(false) }
     val ink = if (focus) night else if (active) honey else cream
     val secondary = if (focus) night else quiet
-    Row(Modifier.fillMaxWidth().padding(vertical = 3.dp).height(66.dp).clip(corners)
+    Row(modifier.fillMaxWidth().padding(vertical = 3.dp).height(66.dp).clip(corners)
         .background(if (focus) honey else panelTint)
         .border(3.dp, if (focus) cream else if (active) honey else Color.Transparent, corners)
         .onFocusChanged { focus = it.isFocused }.clickable(onClick = choose).padding(horizontal = 12.dp),
@@ -136,8 +136,19 @@ internal fun TvSongRow(index: Int, title: String, artist: String, art: String?, 
 
 @Composable
 internal fun TvTracks(rows: List<Track>, now: TvNow, list: LazyListState, favorites: List<Track>,
-    toggle: (Track) -> Unit, play: (List<Track>, Int) -> Unit, open: () -> Unit) {
+    toggle: (Track) -> Unit, play: (List<Track>, Int) -> Unit, open: () -> Unit,
+    rowFocus: TvRowFocus?, focused: (String) -> Unit) {
     val groups = remember(rows) { groupTracksByAlbum(rows) }
+    val ids = remember(groups) {
+        buildList {
+            for (group in groups) {
+                if (group.albumTitle != null || groups.size > 1) add("")
+                group.songs.forEach { add(it.id) }
+            }
+        }
+    }
+    val positions = remember(ids) { ids.withIndex().associate { it.value to it.index } }
+    val rowAnchor = rememberTvRowAnchor(list, ids, rowFocus)
     val saved = remember(favorites) { favorites.mapTo(hashSetOf()) { it.id } }
     LazyColumn(state = list) {
         for (group in groups) {
@@ -149,7 +160,10 @@ internal fun TvTracks(rows: List<Track>, now: TvNow, list: LazyListState, favori
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         TvSongRow(index, track.title, track.artist, track.artwork, track.id == now.id, track.id,
-                            if (track.durationSec > 0) formatTrackDuration(track.durationSec) else "") {
+                            if (track.durationSec > 0) formatTrackDuration(track.durationSec) else "",
+                            modifier = rowAnchor(positions.getValue(track.id)).onFocusChanged {
+                                if (it.isFocused) focused(track.id)
+                            }) {
                             val queue = if (group.albumTitle != null && group.songs.size > 1) group.songs else rows
                             if (track.id == now.id) open() else play(queue,queue.indexOf(track))
                         }
@@ -161,5 +175,44 @@ internal fun TvTracks(rows: List<Track>, now: TvNow, list: LazyListState, favori
                 }
             }
         }
+    }
+}
+
+/** Let the section enter first. A D-pad event during loading cancels restoration. */
+@Composable
+internal fun rememberTvRowAnchor(list: LazyListState, ids: List<String>, focus: TvRowFocus?): (Int) -> Modifier {
+    val requester = remember(focus) { FocusRequester() }
+    var target by remember(focus) { mutableIntStateOf(-1) }
+    LaunchedEffect(ids, focus) {
+        if (focus == null || ids.isEmpty()) return@LaunchedEffect
+        withFrameNanos { }
+        withFrameNanos { }
+        val index = focus.initial(ids) ?: return@LaunchedEffect
+        target = index
+        if (list.layoutInfo.visibleItemsInfo.none { it.index == index }) list.scrollToItem(index)
+        withFrameNanos { }
+        if (!focus.moved && list.layoutInfo.visibleItemsInfo.any { it.index == index }) {
+            requester.requestFocus()
+        }
+        target = -1
+    }
+    val row = target
+    return { index -> if (index == row) Modifier.focusRequester(requester) else Modifier }
+}
+
+@Composable
+internal fun TvClipOffer(song: TopSong, rows: List<TopSong>, actions: TvSelection) {
+    val first = remember(song) { FocusRequester() }
+    val next = remember(song, rows) { ChartPlaylistQueue.next(song, rows) }
+    androidx.compose.ui.window.Dialog(onDismissRequest = actions.closeOffer) {
+        Column(Modifier.clip(corners).background(panelTint).padding(24.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Аудио недоступно", color = cream, fontSize = 22.sp)
+            Text(song.artist + " — " + song.title, color = quiet, maxLines = 2)
+            TvControl("Проверить клип", Modifier.focusRequester(first)) { actions.requestClip(song, rows) }
+            if (next != null) TvControl("Следующая") { actions.chart(next, rows) }
+            TvControl("Закрыть", onClick = actions.closeOffer)
+        }
+        TvWindowFocus(first, song)
     }
 }
