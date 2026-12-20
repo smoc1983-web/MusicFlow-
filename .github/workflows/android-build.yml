@@ -1,0 +1,157 @@
+name: Android checks
+on:
+  workflow_call:
+    inputs:
+      phone:
+        type: string
+        required: true
+      tv:
+        type: string
+        required: true
+      candidate:
+        type: string
+        default: ''
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: musicflow-check-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+jobs:
+  native:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BUILD_TV: ${{ inputs.tv }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Configure preinstalled Android SDK and NDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          manager="$sdk/cmdline-tools/latest/bin/sdkmanager"
+          if [[ ! -x "$manager" ]]; then
+            manager="$(find "$sdk/cmdline-tools" -type f -path '*/bin/sdkmanager' | sort -V | tail -n 1)"
+          fi
+          test -x "$manager"
+          echo "ANDROID_HOME=$sdk" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$sdk" >> "$GITHUB_ENV"
+          echo "$(dirname "$manager")" >> "$GITHUB_PATH"
+          echo "$sdk/platform-tools" >> "$GITHUB_PATH"
+          "$manager" --sdk_root="$sdk" "platforms;android-36" "build-tools;36.0.0" "ndk;28.2.13676358"
+          test -d "$sdk/ndk/28.2.13676358/toolchains/llvm/prebuilt/linux-x86_64"
+          echo "ANDROID_NDK_HOME=$sdk/ndk/28.2.13676358" >> "$GITHUB_ENV"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.26.11'
+          cache: true
+          cache-dependency-path: torrent-engine/go.mod
+      - name: Build independent Anacrolix Android engine
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -d "$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64"
+          export PATH="$(go env GOPATH)/bin:$PATH"
+          cd torrent-engine
+          go mod tidy
+          test "$(go list -m -f '{{.Version}}' github.com/go-llsqlite/adapter)" = "v0.0.0-20241003145527-dc5cf169267a"
+          test -f "$(go list -m -f '{{.Dir}}' github.com/go-llsqlite/adapter)/LICENSE"
+          go get golang.org/x/mobile/bind@v0.0.0-20261117202452-47699113848a
+          go install golang.org/x/mobile/cmd/gomobile@v0.0.0-20261117202452-47699113848a
+          go install golang.org/x/mobile/cmd/gobind@v0.0.0-20261117202452-47699113848a
+          # Binding tools can upgrade transitive module versions after tidy.
+          go mod download all
+          go test -mod=mod -tags=purego ./...
+          go mod verify
+          export GOFLAGS="-mod=mod"
+          mkdir -p ../app/libs
+          targets=android/arm64,android/amd64
+          pairs="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android"
+          if [[ "$BUILD_TV" == true ]]; then
+            targets+=,android/arm,android/386
+            pairs+=" armeabi-v7a:arm-linux-androideabi x86:i686-linux-android"
+          fi
+          gomobile bind -tags=purego -ldflags="-s -w -checklinkname=0 -extldflags=-Wl,-z,max-page-size=16384" -target="$targets" -androidapi=26 -o ../app/libs/mfengine.aar .
+          unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/arm64-v8a/libgojni.so
+          unzip -Z1 ../app/libs/mfengine.aar | grep -Fx jni/x86_64/libgojni.so
+          # Go JNI links against the NDK C++ runtime. Package the matching
+          # runtime for all supported ABIs.
+          sysroot="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/sysroot/usr/lib"
+          strip="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-strip"
+          test -x "$strip"
+          for pair in $pairs; do
+            abi="${pair%%:*}"
+            triple="${pair#*:}"
+            mkdir -p "../app/src/main/jniLibs/$abi"
+            install -m 644 "$sysroot/$triple/libc++_shared.so" "../app/src/main/jniLibs/$abi/libc++_shared.so"
+            "$strip" --strip-unneeded "../app/src/main/jniLibs/$abi/libc++_shared.so"
+            stat -c "%n %s bytes" "../app/src/main/jniLibs/$abi/libc++_shared.so"
+          done
+          go mod verify
+          go list -m all > ../app/libs/mfengine-dependencies.txt
+          cp go.mod ../app/libs/mfengine-go.mod
+          cp go.sum ../app/libs/mfengine-go.sum
+          go list -m -json all > ../app/libs/mfengine-modules.json
+          python3 ../scripts/collect-go-license-evidence.py ../app/libs/mfengine-modules.json ../app/libs/mfengine-license-evidence
+          cp NOTICE.md ../app/libs/mfengine-license-evidence/NOTICE.md
+          for pair in $pairs; do
+            abi="${pair%%:*}"
+            unzip -p ../app/libs/mfengine.aar "jni/$abi/libgojni.so" > "/tmp/mfengine-$abi.so"
+            go version -m "/tmp/mfengine-$abi.so" > "../app/libs/mfengine-license-evidence/linked-$abi.txt"
+          done
+          python3 ../scripts/collect-linked-license-notices.py ../app/libs/mfengine-license-evidence ../app/src/main/assets/third_party/torrent-engine
+          for pair in $pairs; do
+            abi="${pair%%:*}"
+            [[ "$abi" == arm64-v8a || "$abi" == x86_64 ]] || continue
+            for so in "/tmp/mfengine-$abi.so" "../app/src/main/jniLibs/$abi/libc++_shared.so"; do
+              python3 ../scripts/check-torrent-elf.py "$so"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-${{ github.sha }}
+          retention-days: 3
+          if-no-files-found: error
+          path: |
+            app/libs/
+            app/src/main/jniLibs/
+            app/src/main/assets/third_party/torrent-engine/
+  phone:
+    needs: native
+    if: inputs.phone == 'true'
+    uses: ./.github/workflows/android-target.yml
+    with:
+      target: phone
+      candidate: ${{ inputs.candidate }}
+  tv:
+    needs: native
+    if: inputs.tv == 'true'
+    uses: ./.github/workflows/android-target.yml
+    with:
+      target: tv
+  required:
+    if: always()
+    needs: [native, phone, tv]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Require every planned target
+        env:
+          EXPECTED: ${{ inputs.candidate }}
+          ACTUAL: ${{ needs.phone.outputs.candidate }}
+        run: test "$EXPECTED" = "$ACTUAL"
+      - name: Reject skipped targets
+        run: >-
+          python3 scripts/ci/checks.py gate
+          success '${{ inputs.phone }}' '${{ inputs.tv }}'
+          '${{ needs.native.result }}' '${{ needs.phone.result }}' '${{ needs.tv.result }}'

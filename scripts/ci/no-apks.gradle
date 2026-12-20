@@ -1,0 +1,9 @@
+// Fail before task execution if a plugin adds an APK dependency to a checks-only graph.
+gradle.taskGraph.whenReady { graph ->
+    def packaging = graph.allTasks.findAll {
+        it.project.path == ':app' && it.name ==~ /package(Debug|Release)(AndroidTest)?/
+    }
+    if (!packaging.empty) {
+        throw new GradleException("Unexpected APK packaging in verification: " + packaging)
+    }
+}

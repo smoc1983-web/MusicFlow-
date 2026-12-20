@@ -74,7 +74,7 @@ with zipfile.ZipFile(apk) as az, tempfile.TemporaryDirectory() as tmp:
         for notice in ndk_notices:
             z.write(notice, "runtime/ndk/"+notice.name)
         z.write(ndk/"source.properties","runtime/ndk/source.properties")
-        adapter = subprocess.check_output(["git","archive", "--format=zip",source_sha,"torrent-engine","scripts/check-torrent-elf.py",".github/workflows/release-signed-musicflow.yml"])
+        adapter = subprocess.check_output(["git","archive", "--format=zip",source_sha,"torrent-engine","scripts/check-torrent-elf.py",".github/workflows/release-signed-musicflow.yml",".github/workflows/android-build.yml",".github/workflows/android-target.yml"])
         z.writestr("musicflow-tested-adapter-source.zip",adapter,compress_type=zipfile.ZIP_STORED)
         z.writestr("module-source-manifest.json",json.dumps(manifest,indent=2)+"\n")
         z.writestr("README.txt","Corresponding source modules for MusicFlow official compact release.\nExact tested revision: "+source_sha+"\nGo runtime source: https://go.dev/dl/go1.26.11.src.tar.gz\nAndroid NDK r28c: https://developer.android.com/ndk/downloads\nUpstream module archives are unmodified; licenses and notices within them remain applicable. MPL-covered source is provided here under its original license. The separate MusicFlow application is not relicensed by this bundle.\n")
