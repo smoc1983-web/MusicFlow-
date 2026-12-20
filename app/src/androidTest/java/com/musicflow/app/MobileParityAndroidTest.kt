@@ -128,6 +128,41 @@ class MobileParityAndroidTest {
             file.delete()
         }
     }
+    @Test fun emptySearchFindsFilmBeyondVisibleHome() {
+        val shelves = (1..5).map { CinemaRutubeShelf("По жанрам","Жанр $it","https://rutube.ru/api/tags/video/$it/") }
+        val movie = CinemaTitle("b".repeat(32),"starter-rutube","Ёлки — Новая глава",CinemaKind.MOVIE,
+            2025,"",null,"Комедия",null,emptyList(),"Каталог")
+        val unrelated = movie.copy(id="a".repeat(32),title="Рассвет",description=movie.title)
+        val promo = movie.copy(id="c".repeat(32),title="Ёлки. Новая глава. Трейлер")
+        val reads = java.util.concurrent.atomic.AtomicInteger()
+        val directory = TvCinemaDirectory(feed = { shelves }, find = { _,_ -> emptyList() },
+            page = { shelf,_ ->
+                if (shelf == shelves.last()) {
+                    reads.incrementAndGet()
+                    CinemaRutubePage(listOf(movie,movie,promo),null)
+                } else CinemaRutubePage(listOf(unrelated),null)
+            })
+        val cache = File(app.cacheDir,"tv-cinema-home.json")
+        cache.delete()
+        try {
+            ui.runOnIdle {
+                ui.activity.setContent {
+                    MaterialTheme { CinemaLabScreen(Modifier.fillMaxSize(),tvDirectory = directory) }
+                }
+            }
+            ui.waitUntil(10000) { cache.length() > 0 }
+            assertEquals(0,reads.get())
+            ui.onNode(hasSetTextAction()).performTextInput("елки новая глава")
+            ui.onNode(hasSetTextAction()).performImeAction()
+            ui.waitUntil(10000) { ui.onAllNodesWithText(movie.title).fetchSemanticsNodes().isNotEmpty() }
+            ui.onNodeWithText("Найдено: 1").assertExists()
+            ui.onNodeWithText(promo.title).assertDoesNotExist()
+            ui.onNodeWithText(unrelated.title).assertDoesNotExist()
+            assertEquals(1,reads.get())
+            capture("shelf")
+        } finally { cache.delete() }
+    }
+
     @Test fun cinemaKeepsResultsOnDeniedRefresh() {
         val calls = java.util.concurrent.atomic.AtomicInteger()
         val shelf = CinemaRutubeShelf("Главная","Фильмы","https://rutube.ru/api/tags/video/1/")

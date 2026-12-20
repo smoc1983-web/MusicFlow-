@@ -56,7 +56,9 @@ class CatalogRelevanceAndroidTest {
             val rows = CinemaRutubeCatalog.loadShelf(shelf,"source").films
             val movie = rows.firstOrNull { it.title.length in 2..90 }
             if (movie != null) {
-                val found = CinemaRutubeCatalog.search(movie.title,"source",listOf(shelf))
+                val found = MobileCinemaSearch(TvCinemaDirectory()).search(movie.title,"source") {
+                    TvCinemaSnapshot(listOf(shelf),emptyMap())
+                }
                 Log.i("MF_CATALOG","shelf=${rows.size} found=${found.size} exact=${found.any { it.id == movie.id }}")
                 assertFalse(found.any { CinemaPromotion.marked(it.title) })
             } else Log.i("MF_CATALOG","shelf=empty")

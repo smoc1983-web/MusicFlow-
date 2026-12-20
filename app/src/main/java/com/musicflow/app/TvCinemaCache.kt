@@ -149,18 +149,25 @@ internal class TvCinemaDirectory(
     fun previous(term: String, source: String): List<CinemaTitle> =
         if (lastKey == (source to term)) lastResults else emptyList()
 
-    suspend fun search(term: String, source: String): List<CinemaTitle> {
-        val rows = tvCatalogRequest { find(term,source) }
+    suspend fun search(
+        term: String, source: String, onEmpty: suspend () -> List<CinemaTitle> = { emptyList() }
+    ): List<CinemaTitle> {
+        val direct = tvCatalogRequest { find(term,source) }
+        currentCoroutineContext().ensureActive()
+        val rows = direct.ifEmpty { onEmpty() }
         currentCoroutineContext().ensureActive()
         lastKey = source to term
         lastResults = rows
         return rows
     }
 
+    fun homeShelves(shelves: List<CinemaRutubeShelf>) =
+        (shelves.filter { it.section == "Главная" }.take(3) +
+            shelves.filter { it.section == "По жанрам" }.take(4)).ifEmpty { shelves.take(3) }
+
     suspend fun home(source: String, show: (TvCinemaSnapshot) -> Unit): TvCinemaSnapshot {
         val shelves = tvCatalogRequest { feed() }.distinctBy { it.url }
-        val wanted = (shelves.filter { it.section == "Главная" }.take(3) +
-            shelves.filter { it.section == "По жанрам" }.take(4)).ifEmpty { shelves.take(3) }
+        val wanted = homeShelves(shelves)
         var failure: Exception? = null
         val pages = linkedMapOf<String,CinemaRutubePage>()
         for (pair in wanted.chunked(2)) {

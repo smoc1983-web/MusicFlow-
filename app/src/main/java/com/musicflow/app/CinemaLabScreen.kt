@@ -44,6 +44,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 private val CinemaPurple: Color
     @Composable get() = seasonalColor(Color(0xFFBB9BFF), Color(0xFFFFB45E))
@@ -183,6 +184,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         }
     }
 
+    val mobileSearch = remember(tvDirectory,firstSource?.id,refresh) { MobileCinemaSearch(tvDirectory) }
     val catalogFilter = CinemaCatalogFilter(section, selectedShelf, displayMedia, query.trim())
     LaunchedEffect(query, firstSource?.id, selectedSource, selectedShelf?.url, repeatSearch) {
         searchError = null
@@ -193,7 +195,13 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
         searchBusy = true
         try {
             delay(550)
-            val hits = tvDirectory.search(text,firstSource.id)
+            val hits = if (tv) tvDirectory.search(text,firstSource.id)
+            else mobileSearch.search(text,firstSource.id) {
+                // A query can finish before the first home page. Never start a second feed.
+                snapshotFlow { !loading || shelves.isNotEmpty() }.first { it }
+                val pending = if (loading) tvDirectory.homeShelves(shelves) else emptyList()
+                TvCinemaSnapshot(if (loadError == null) shelves - pending.toSet() else emptyList(),shelfCache)
+            }
             searched = hits
                 .distinctBy { it.key }
                 .sortedWith(compareBy<CinemaTitle> {
@@ -472,10 +480,18 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     val activeSelected = selectedShelf
     val selectedTitles = if (displayMedia) activeSelected?.let { shelfCache[it.url]?.films }.orEmpty()
         else otherCatalogs[selectedSource].orEmpty()
-    val matches = if (catalogFilter.globalSearch && searched.isEmpty())
-        tvCachedMatches(query,shelfCache.values.flatMap { it.films }) else searched
+    val matches = remember(catalogFilter.globalSearch,searched,query,shelfCache,firstSource?.id,tv) {
+        when {
+            !catalogFilter.globalSearch || searched.isNotEmpty() -> searched
+            tv -> tvCachedMatches(query,shelfCache.values.flatMap { it.films })
+            else -> mobileTitleMatches(query,firstSource?.id.orEmpty(),shelfCache.values.flatMap { it.films })
+        }
+    }
+    val missingCatalog = !tv && catalogFilter.globalSearch && !searchBusy &&
+        searchError == null && matches.isEmpty() && loadError != null
     val categoryTitles = catalogFilter.results(allItems, selectedTitles, matches, favorites)
     val visibleProblem = when {
+        missingCatalog -> loadError
         catalogFilter.globalSearch -> searchError?.let { tvCatalogError(it,matches.isNotEmpty()) }
         activeSelected != null -> shelfError
         displayMedia -> loadError
@@ -483,6 +499,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
     }
     fun reload() {
         when {
+            missingCatalog -> { refresh++; repeatSearch++ }
             catalogFilter.globalSearch -> repeatSearch++
             activeSelected != null && failedContinuation == activeSelected.url -> requestNextShelf(activeSelected)
             activeSelected != null -> retryShelf++
@@ -756,6 +773,7 @@ internal fun CinemaLabScreen(modifier: Modifier = Modifier,
                         Text(when {
                             catalogFilter.needsGenre -> "Выберите жанр выше"
                             query.isNotBlank() && activeSelected != null -> "В загруженной части подборки совпадений нет."
+                            !tv && catalogFilter.globalSearch -> "В доступных подборках совпадений нет. Попробуйте другое название."
                             query.isNotBlank() -> "Фильмы и серии не найдены. Попробуйте другое название."
                             else -> "В этой подборке пока нет доступных видео."
                         },

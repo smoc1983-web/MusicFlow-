@@ -157,7 +157,7 @@ jobs:
           grep -F 'leanback-launchable-activity:' tv-package.txt
           sha256sum "$apk"
       - name: Verify the ARM64 phone against the emulator package
-        if: github.ref_name == 'feature/mobile-v0.8.6'
+        if: github.ref_name == 'feature/mobile-v0.8.7'
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
@@ -171,7 +171,7 @@ jobs:
           "$tools/apksigner" verify --verbose --print-certs phone.apk
           "$tools/zipalign" -c -P 16 4 phone.apk
           "$tools/aapt" dump badging phone.apk > phone.txt
-          grep -F "name='com.musicflow.preview.dev' versionCode='806' versionName='0.8.6-dev'" phone.txt
+          grep -F "name='com.musicflow.preview.dev' versionCode='807' versionName='0.8.7-dev'" phone.txt
           grep -F "native-code: 'arm64-v8a'" phone.txt
           sha256sum phone.apk
           mkdir -p app/build/outputs/apk/androidTest/debug
@@ -187,27 +187,27 @@ jobs:
 
       # This development APK is near the single-file transfer limit of the review client.
       - name: Prepare verifiable review parts
-        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.7'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
-          if [[ "$GITHUB_REF_NAME" == feature/mobile-v0.8.6 ]]; then apk=phone.apk; fi
+          if [[ "$GITHUB_REF_NAME" == feature/mobile-v0.8.7 ]]; then apk=phone.apk; fi
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.7'
         with:
           name: review-aa
           path: review-aa
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.6'
+        if: github.ref_name == 'feature/android-tv-v0.8.5' || github.ref_name == 'feature/mobile-v0.8.7'
         with:
           name: review-ab
           path: review-ab
           retention-days: 2
       - name: Save tested app and instrumentation together
-        if: github.ref_name == 'feature/mobile-v0.8.6'
+        if: github.ref_name == 'feature/mobile-v0.8.7'
         uses: actions/upload-artifact@v4
         with:
           name: mobile-instrumentation
@@ -245,7 +245,7 @@ jobs:
           name: TV-gallery
           path: tv-gallery
       - name: Check music playback and vinyl rendering
-        if: github.ref_name != 'feature/android-tv-v0.8.5' && github.ref_name != 'feature/mobile-v0.8.6'
+        if: github.ref_name != 'feature/android-tv-v0.8.5' && github.ref_name != 'feature/mobile-v0.8.7'
         env:
           VINYL_FRAMES: ${{ github.ref_name == 'feature/musicflow-v0.7.92-vinyl' }}
         uses: reactivecircus/android-emulator-runner@v2
@@ -321,7 +321,7 @@ jobs:
 
   phone:
     needs: build
-    if: github.ref_name == 'feature/mobile-v0.8.6'
+    if: github.ref_name == 'feature/mobile-v0.8.7'
     runs-on: ubuntu-latest
     timeout-minutes: 22
     strategy:
