@@ -1,7 +1,11 @@
 package com.musicflow.app
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.Assert.*
 import org.junit.Test
 import java.net.SocketTimeoutException
@@ -35,6 +39,33 @@ class MusicSearchRetryTest {
         assertEquals(2,attempts)
         assertEquals(first.id,items.single().id)
         assertEquals(listOf(other.stream),items.single().alternatives.map { it.uri })
+    }
+
+    @Test fun retryTargetsTransientFailuresOnly() {
+        assertTrue(retryableMusicFailure(SocketTimeoutException()))
+        assertTrue(retryableMusicFailure(ProviderHttpException(503)))
+        assertTrue(retryableMusicFailure(ProviderHttpException(408)))
+        for (code in listOf(401, 403, 404, 429)) assertFalse(retryableMusicFailure(ProviderHttpException(code)))
+        assertFalse(retryableMusicFailure(javax.net.ssl.SSLException("certificate")))
+        assertFalse(retryableMusicFailure(IllegalArgumentException()))
+    }
+
+    @Test fun lateResponseFromCancelledSearchIsDiscarded() = runBlocking {
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        var updates = 0
+        val query = launch {
+            searchMusicProviders(mapOf("mailru" to {
+                started.complete(Unit)
+                withContext(NonCancellable) { finish.await() }
+                listOf(other)
+            }), "Зима") { _, _, _ -> updates++ }
+        }
+        started.await()
+        query.cancel()
+        finish.complete(Unit)
+        query.join()
+        assertEquals(0, updates)
     }
 
     @Test fun cancelledOrReplacedQueryCannotDeliverLateRows() = runBlocking {

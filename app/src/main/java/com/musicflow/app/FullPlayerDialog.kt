@@ -80,6 +80,7 @@ internal fun FullPlayerDialog(
     canPause: Boolean,
     playbackStatus: String?,
     positionMs: Long,
+    bufferedMs: Long,
     durationMs: Long,
     favorite: Boolean,
     onFavorite: () -> Unit,
@@ -661,7 +662,7 @@ internal fun FullPlayerDialog(
                         val end = durationMs.coerceAtLeast(1L)
                         val shown = if (sliderDragging || seekPending) sliderPositionMs
                             else positionMs
-                        val buffered = musicBufferFraction(player.bufferedPosition,durationMs,shown,
+                        val buffered = musicBufferFraction(bufferedMs, durationMs, shown,
                             isLocal,player.isCurrentMediaItemLive)
                         Slider(
                             value = shown.coerceIn(0L, end).toFloat(),

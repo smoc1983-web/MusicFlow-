@@ -63,6 +63,7 @@ import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -280,6 +281,7 @@ private fun MusicScreen(
     val resultListState = rememberLazyListState()
     val context = LocalContext.current
     val focusManager = LocalFocusManager.current
+    var failedSources by remember { mutableStateOf<Map<String, Boolean>>(emptyMap()) }
     var searchJob by remember { mutableStateOf<Job?>(null) }
     val homeSequence = remember { AtomicInteger(0) }
     var tvSelection by remember { mutableStateOf<Job?>(null) }
@@ -334,6 +336,7 @@ private fun MusicScreen(
         currentMediaId, playing && trackTitle.isNotBlank() &&
             !currentMediaId.startsWith("radio:") && !currentMediaId.startsWith("ruvideo:")
     )
+    var bufferedMs by remember { mutableLongStateOf(0L) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(torrentReturn) {
@@ -352,38 +355,50 @@ private fun MusicScreen(
     }
 
     val musicSearchHistory = rememberSearchHistory(SearchSection.MUSIC)
-    fun fetch(query: String = "") {
+    fun fetch(query: String = "", retry: Boolean = false) {
         val requested = query.trim()
+        val only = if (retry) failedSources.filterValues { it }.keys else null
+        if (retry && (busy || requested != appliedSearch || only.isNullOrEmpty())) return
         searchJob?.cancel()
-        // Reset the next LazyColumn measurement, not only the old list layout.
-        if (tab == 1) resultListState.requestScrollToItem(0)
-        tracks = emptyList()
-        appliedSearch = requested
+        if (!retry) {
+            if (tab == 1) resultListState.requestScrollToItem(0)
+            tracks = emptyList()
+            failedSources = emptyMap()
+            appliedSearch = requested
+        }
         problem = null
         busy = requested.isNotEmpty()
         if (!busy) return
-        musicSearchHistory.record(requested)
+        if (!retry) musicSearchHistory.record(requested)
         searchJob = scope.launch {
-            var failures = 0
-            AppDiagnostics.info("Search", "request started")
-            searchMusic(requested) { source, found, error ->
+            val failures = failedSources.toMutableMap()
+            var receivedTracks = false
+            AppDiagnostics.info("Search", if (retry) "retry sources=" + only?.size else "request started")
+            searchMusic(requested, only = only) { source, found, error ->
                 if (error != null) {
-                    failures++
+                    failures[source] = retryableMusicFailure(error)
                     AppDiagnostics.failure("Search", "source=$source", error)
                 } else {
-                    tracks = combineMusicTracks(tracks, found.orEmpty())
+                    failures.remove(source)
+                    if (!found.isNullOrEmpty()) {
+                        tracks = combineMusicTracks(tracks, found)
+                        receivedTracks = true
+                    }
                     AppDiagnostics.info("Search", "source=$source matches=" + found.orEmpty().size)
                 }
             }
+            ensureActive()
+            failedSources = failures
             busy = false
-            if (failures > 0) {
-                problem = if (tracks.isEmpty()) "Результаты недоступны. Проверьте подключение и повторите поиск."
-                else "Часть источников временно недоступна."
+            if (failures.isNotEmpty()) {
+                problem = if (tracks.isEmpty()) "Не удалось получить результаты поиска."
+                else "Часть источников недоступна."
             }
-            if (tracks.isNotEmpty()) {
+            if (receivedTracks) {
                 val batch = tracks
                 try {
                     val enriched = AlbumCatalog.enrichTracks(context, batch, requested)
+                    ensureActive()
                     tracks = combineMusicTracks(tracks, enriched)
                 } catch (cancel: CancellationException) {
                     throw cancel
@@ -455,6 +470,7 @@ private fun MusicScreen(
         // React to Media3 transitions immediately. The old polling-only path
         // could display the previous title/cover for up to 650 ms.
         if (currentMediaId != item?.mediaId) {
+            bufferedMs = 0L
             positionMs = 0L
             durationMs = 0L
             playerStatus = null
@@ -473,7 +489,8 @@ private fun MusicScreen(
             active.playerError != null -> "Поток недоступен"
             active.playbackState == androidx.media3.common.Player.STATE_ENDED -> "Воспроизведение завершено"
             !active.playWhenReady -> "На паузе"
-            active.playbackState == androidx.media3.common.Player.STATE_BUFFERING -> "Подключение…"
+            active.playbackState == androidx.media3.common.Player.STATE_BUFFERING ->
+                if (active.currentPosition > 0L) "Буферизация…" else "Подключение…"
             active.isPlaying -> "Сейчас играет"
             else -> null
         }
@@ -542,6 +559,7 @@ private fun MusicScreen(
     LaunchedEffect(player) {
         while (player != null) {
             radioShuffleEnabled = player.shuffleModeEnabled
+            if (expandedPlayer) bufferedMs = player.bufferedPosition
             positionMs = player.currentPosition.coerceAtLeast(0)
             durationMs = player.duration.coerceAtLeast(0)
             delay(650)
@@ -665,9 +683,10 @@ private fun MusicScreen(
         tvSelection?.cancel()
         val selection = scope.launch {
             val candidate = if (explicitClip) null else try {
-                val lookup = PlaybackService.tvSongs
-                if (lookup != null) lookup.first(ChartPlaylistQueue.Lookup(song.artist,song.title))
-                else findRecording(song.artist, song.title).firstOrNull()
+                val lookup = PlaybackService.tvSongs ?: TvSongLookup(scope) { key, emit ->
+                    findRecording(key.artist, key.title, key.durationSec, emit)
+                }
+                lookup.first(ChartPlaylistQueue.Lookup(song.artist, song.title))
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (failure: Exception) {
@@ -682,7 +701,14 @@ private fun MusicScreen(
                 return@launch
             }
             if (candidate == null) homePlaybackMessage = "Проверка клипа…"
-            val playable = candidate ?: ChartClipSource.fallback(context, song.artist, song.title)
+            val playable = candidate ?: try {
+                ChartClipSource.fallback(context, song.artist, song.title)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (error: Exception) {
+                AppDiagnostics.failure("Charts", "clip lookup", error)
+                null
+            }
             if (request != homeSequence.get()) return@launch
             pendingHomeSong = null
             val chartQueue = ChartPlaylistQueue.build(song, chartSection, playable)
@@ -762,7 +788,7 @@ private fun MusicScreen(
                 canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
                     isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle),
             actions = TvSelection(
-                search = ::fetch, play = { rows, index -> queueAndPlay(rows, index) },
+                search = { fetch(it) }, play = { rows, index -> queueAndPlay(rows, index) },
                 chart = { song, rows -> playChartSong(song, rows) }, song = ::playHomeSong,
                 station = { station, shown ->
                     val (ordered, index) = RadioQueuePolicy.playlist(station, shown)
@@ -1064,9 +1090,10 @@ private fun MusicScreen(
         if (busy && tab != 2) LinearProgressIndicator(Modifier.fillMaxWidth())
         problem?.let {
             Text(it, color = Color(0xFFFFB3A8), modifier = Modifier.padding(vertical = 10.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = { fetch(search) }) {
-                    Text("Повторить")
+            val retryCount = failedSources.count { it.value }
+            if (tab == 1 && search.trim() == appliedSearch && retryCount > 0 && !busy) {
+                TextButton(onClick = { fetch(search, retry = true) }) {
+                    Text(if (retryCount == 1) "Повторить для одного источника" else "Повторить для всех недоступных источников")
                 }
             }
         }
@@ -1369,13 +1396,18 @@ private fun MusicScreen(
         }
     }, close = { showClipSettings = false })
     clipOffer?.let { (song, rows) ->
+        val next = ChartPlaylistQueue.next(song, rows)
         AlertDialog(onDismissRequest = { clipOffer = null },
             title = { Text("Аудио недоступно") },
             text = { Text(song.artist + " — " + song.title) },
             confirmButton = {
                 TextButton(onClick = { playChartSong(song, rows, explicitClip = true) }) { Text("Проверить клип") }
             },
-            dismissButton = { TextButton(onClick = { clipOffer = null }) { Text("Закрыть") } })
+            dismissButton = {
+                TextButton(onClick = {
+                    if (next != null) playChartSong(next, rows) else clipOffer = null
+                }) { Text(if (next != null) "Следующая" else "Закрыть") }
+            })
     }
     if (showAboutDialog) {
         MusicFlowAboutDialog(onDismiss = { showAboutDialog = false })
@@ -1398,6 +1430,7 @@ private fun MusicScreen(
             canPause = canPause,
             playbackStatus = playbackStatus,
             positionMs = positionMs,
+            bufferedMs = bufferedMs,
             durationMs = durationMs,
             favorite = if (currentMediaId.startsWith("radio:"))
                 isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId },

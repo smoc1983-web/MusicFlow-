@@ -91,7 +91,11 @@ class MobileParityAndroidTest {
             file.delete()
         }
     }
-    @Test fun missingAudioReachesClipOnceAndSkipsSafely() {
+    @Test fun missingAudioReachesClipOnceAndSkipsSafely() = verifyMissingAudio(ChartClipPolicy.AUTO, 1)
+    @Test fun manualModeSkipsUnavailableAudioWithoutClipSearch() = verifyMissingAudio(ChartClipPolicy.MANUAL, 0)
+    @Test fun audioOnlySkipsUnavailableAudioWithoutClipSearch() = verifyMissingAudio(ChartClipPolicy.AUDIO, 0)
+
+    private fun verifyMissingAudio(mode: ChartClipPolicy, expectedClips: Int) {
         val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.Main)
         val audio = java.util.concurrent.atomic.AtomicInteger()
         val clips = java.util.concurrent.atomic.AtomicInteger()
@@ -111,7 +115,7 @@ class MobileParityAndroidTest {
         }
         try {
             ui.runOnUiThread {
-                player.addListener(MusicPlaybackRecovery(player,scope,app,songs,clipMode = { ChartClipPolicy.AUTO }) { _,_,_ ->
+                player.addListener(MusicPlaybackRecovery(player,scope,app,songs,clipMode = { mode }) { _,_,_ ->
                     clips.incrementAndGet()
                     null
                 })
@@ -121,7 +125,7 @@ class MobileParityAndroidTest {
             }
             await { player.currentMediaItemIndex == 1 && player.isPlaying }
             assertEquals(1,audio.get())
-            assertEquals(1,clips.get())
+            assertEquals(expectedClips, clips.get())
         } finally {
             ui.runOnUiThread { player.release() }
             scope.cancel()

@@ -10,6 +10,13 @@ class ChartPlaylistQueueTest {
         TopSong("Последний", "Другой", 60L)
     )
 
+    @Test fun nextSkipsDuplicateWithoutWrappingOrJumpingToUnrelatedSong() {
+        val rows = listOf(songs[0], songs[0], songs[1])
+        assertEquals(songs[1], ChartPlaylistQueue.next(songs[0], rows))
+        assertNull(ChartPlaylistQueue.next(songs[1], rows))
+        assertNull(ChartPlaylistQueue.next(songs[2], rows))
+    }
+
     @Test fun chartQueueKeepsOrderAndStartsSelectedIndex() {
         val playable = Track(
             "zaycev:456", "Тест & музыка", "Дуэт / певец", null,

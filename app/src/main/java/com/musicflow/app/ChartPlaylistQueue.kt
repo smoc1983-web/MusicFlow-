@@ -42,6 +42,13 @@ internal object ChartPlaylistQueue {
         Lookup(artist, title, seconds)
     }.getOrNull()
 
+    internal fun next(selected: TopSong, chartSection: List<TopSong>): TopSong? {
+        val unique = chartSection.distinctBy(::key)
+        val selectedKey = key(selected)
+        val index = unique.indexOfFirst { key(it) == selectedKey }
+        return if (index < 0) null else unique.getOrNull(index + 1)
+    }
+
     internal fun build(
         selected: TopSong,
         chartSection: List<TopSong>,

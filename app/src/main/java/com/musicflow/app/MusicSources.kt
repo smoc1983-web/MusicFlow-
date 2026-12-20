@@ -3,6 +3,7 @@ package com.musicflow.app
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
@@ -72,6 +73,13 @@ internal fun relevantMusic(track: Track, query: String): Boolean {
     }
 }
 
+internal fun retryableMusicFailure(error: Throwable): Boolean = when (error) {
+    is ProviderHttpException -> error.status == 408 || error.status in 500..599
+    is javax.net.ssl.SSLException -> false
+    is IOException -> true
+    else -> false
+}
+
 private val providers = mapOf<String, suspend (String) -> List<Track>>(
     "zaycev" to ::zaycevTracks,
     "mailru" to ::mailRuTracks
@@ -94,21 +102,37 @@ internal suspend fun searchMusic(
     alternateQuery: String? = null,
     accept: (Track) -> Boolean = { true },
     tvPlayback: Boolean = false,
+    only: Set<String>? = null,
+    onResult: (String, List<Track>?, Throwable?) -> Unit
+) = searchMusicProviders(
+    if (tvPlayback) tvPlaybackProviders else providers, query, alternateQuery, accept, only, onResult
+)
+
+internal suspend fun searchMusicProviders(
+    providers: Map<String, suspend (String) -> List<Track>>,
+    query: String,
+    alternateQuery: String? = null,
+    accept: (Track) -> Boolean = { true },
+    only: Set<String>? = null,
     onResult: (String, List<Track>?, Throwable?) -> Unit
 ) = coroutineScope {
-    (if (tvPlayback) tvPlaybackProviders else providers).forEach { (source, search) ->
+    providers.forEach { (source, search) ->
+        if (only != null && source !in only) return@forEach
         launch {
             val tracks = try {
                 val initial = search(query).filter { relevantMusic(it, query) && accept(it) }
                 if (initial.isEmpty() && !alternateQuery.isNullOrBlank() && alternateQuery != query) {
+                    ensureActive()
                     search(alternateQuery).filter { relevantMusic(it, alternateQuery) && accept(it) }
                 } else initial
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (error: Exception) {
+                ensureActive()
                 onResult(source, null, error)
                 return@launch
             }
+            ensureActive()
             onResult(source, tracks, null)
         }
     }

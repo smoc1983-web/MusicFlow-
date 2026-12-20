@@ -13,8 +13,8 @@ android {
         minSdk = 26
         targetSdk = 35
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
-        versionCode = 807
-        versionName = "0.8.7"
+        versionCode = 808
+        versionName = "0.8.8"
         if (tvBuild) {
             versionCode = 805
             versionName = "0.8.5"
