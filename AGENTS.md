@@ -1,5 +1,25 @@
 # MusicFlow development instructions (persistent)
 
+## Экономный выпуск Android-обновлений
+
+Постоянное правило владельца от 20.12.2026. При расхождении с прежними инструкциями по сборке, тестовым каналам или формату ответа применяй этот раздел. Он не даёт дополнительного разрешения на публикацию. Если существующий CI создаёт отдельный тестовый APK или публикует до обязательных проверок, не запускай такой сценарий без устранения конфликта. Сохрани все обязательные проверки.
+
+Работай в режиме экономного выпуска Android-обновлений. Цель: меньше расходовать лимиты Codex и GitHub Actions, не снижая качество. Не создавай и не публикуй отдельное тестовое приложение или тестовый APK. Проверяй тот же подписанный APK, который после успешных проверок выйдет в основном канале обновлений.
+
+1. Читай только нужное. Начни с AGENTS.md, последних записей журнала проекта, git status и изменений по текущей задаче. Открывай только затронутые файлы и их ближайшие зависимости. При ошибке читай упавший шаг CI и относящиеся к нему строки лога, а не весь прогон. Не перечитывай всю историю без причины. Не запускай параллельных агентов и дублирующих проверок без необходимости.
+
+2. Сначала дешёвые проверки. Делай небольшие правки, запускай адресные тесты и нужные статические проверки. Затем запускай существующий релизный CI для готового коммита. Объединяй связанные правки в один выпуск, используй настроенный кэш Gradle. Не запускай полную сборку на каждую мелочь и не повторяй зелёный прогон без изменений. Если CI упал, сначала найди и исправь причину, а затем перезапусти затронутую проверку. Не отключай тесты ради экономии.
+
+3. Собирай один релизный APK на готовый коммит. Не создавай отдельный applicationId, тестовый релиз или новый ключ. Используй действующий ключ подписи именно этого приложения и существующий канал обновлений. Основная версия — та, которую уже получают пользователи, даже если её ветка или пакет называются preview. Не путай телефонную и TV-версии; другие приложения и каналы не трогай.
+
+4. Перед публикацией проверь applicationId, увеличение versionCode, совпадение сертификата с последним рабочим релизом и запуск приложения. Проверь изменённую функцию и обновление поверх предыдущей версии без удаления данных. Для изменений базы, настроек или обновлятора обязательно проверь соответствующий сценарий миграции. Для TV проверяй навигацию пультом, если менялось управление. Не выдавай эмулятор за проверку на реальном устройстве.
+
+5. Если все обязательные проверки прошли и задача разрешает выпуск, опубликуй именно проверенный APK в основном канале без повторной сборки и без промежуточного тестового релиза. Сверь доступность файла, его контрольную сумму и то, что штатный обновлятор видит новую версию. Если подпись не совпала, нет доступа к ключу или обязательная проверка не прошла — не публикуй. Не обходи ошибку новым ключом, другим пакетом или выгрузкой непроверенного файла. Секреты не выводи и в Git не сохраняй.
+
+6. В журнале оставь короткую запись: что изменено, версия, коммит, какие проверки прошли, ссылка на CI и релиз. В ответе сообщи только результат, ссылку на обновление или конкретную причину, по которой выпуск остановлен. Если текущая задача прямо запрещает публикацию, соблюдай это ограничение.
+
+MusicFlow для телефона (`com.musicflow.preview`) и MusicFlow TV (`com.musicflow.preview.tv.dev`) выпускаются независимо. Сверяй пакет и подпись с последним рабочим выпуском выбранного приложения. Правила TEST ниже относятся к истории отдельных каналов и не требуют выпуска тестового приложения. Подробные результаты проверок оставляй в журнале или CI.
+
 Project: MusicFlow Android / Kotlin Compose / Media3
 Permanent skill: **ub-mode** from https://github.com/unclebob/ub-mode
 Installed copies for Codex and other agents: `.agents/skills/ub-mode/SKILL.md` and `.claude/skills/ub-mode/SKILL.md` (MIT, attribution retained).
@@ -21,7 +41,7 @@ Installed copies for Codex and other agents: `.agents/skills/ub-mode/SKILL.md` a
 
 13. **PERMANENT SIGNING KEY LOCATIONS (OWNER CONFIRMED 2026-11-27):** Before EVERY main or TEST signing/release, read `docs/SIGNING_KEYS_REGISTRY_RU.md` FIRST. Official encrypted JKS backup lives at `.github/signing/MusicFlow_signing_release.jks.enc.b64`; its two private parameter/passphrase files live under ChatGPT Library `/MusicFlow_Private_OfficialSigning/`. Stable TEST encrypted P12 and its private credentials JSON live under ChatGPT Library `/MusicFlow_Private_TestSigning/`. Both decrypt with OpenSSL AES-256-CBC + PBKDF2 350000 iterations, after base64 decoding. Do not guess another key, lose the file locations, expose passwords or insert private keys in git; verify official or TEST SHA-256 certificate and APK version before release. The full filenames, expected fingerprints, verified workflow and recovery procedure are in the registry. Every action, error and outcome MUST be appended to `DEVELOPMENT_JOURNAL.md`.
 
-## Report format
+## Report format for internal checks
 - Behavior verified, tests run, failures found and corrected.
 - Source branches and commit IDs.
 - Which CRAP, duplication and mutation tools ran, or why they could not.
