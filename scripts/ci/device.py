@@ -38,7 +38,11 @@ def run(serial, pkg, test, **params):
     opts = [s for k,v in params.items() for s in ('-e', k, str(v))]
     output = adb(serial, 'shell','am','instrument','-w','-r',*opts,'-e','class',test,
                  pkg+'.test/androidx.test.runner.AndroidJUnitRunner')
-    require(passing(output), 'Failed, skipped or missing Android test: '+test)
+    if not passing(output):
+        failures = re.findall(r'(?m)(?:^|Caused by: |stack=)([\w$.]+(?:Exception|Error))', output)
+        frames = re.findall(r'at com\.musicflow\.app\.([\w.$<>]+\([\w.:-]+\))', output)
+        print('Android failure:', failures[:4], frames[:5], flush=True)
+        raise ValueError('Failed, skipped or missing Android test: '+test)
 
 
 def installed(serial, pkg):

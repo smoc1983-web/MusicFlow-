@@ -65,8 +65,8 @@ jobs:
     with:
       phone: ${{ needs.plan.outputs.phone }}
       tv: ${{ needs.plan.outputs.tv }}
-      candidate: ${{ vars.MUSICFLOW_ARM_LAB == 'ready' && needs.plan.outputs.candidate || '' }}
-      tv_candidate: ${{ vars.MUSICFLOW_ARM_LAB == 'ready' && needs.plan.outputs.tv_candidate || '' }}
+      candidate: ${{ (vars.MUSICFLOW_ARM_LAB == 'ready' || startsWith(github.event.head_commit.message, '[emulator-release] ')) && needs.plan.outputs.candidate || '' }}
+      tv_candidate: ${{ (vars.MUSICFLOW_ARM_LAB == 'ready' || startsWith(github.event.head_commit.message, '[emulator-release] ')) && needs.plan.outputs.tv_candidate || '' }}
   required:
     if: always() && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository)
     needs: [plan, targets]

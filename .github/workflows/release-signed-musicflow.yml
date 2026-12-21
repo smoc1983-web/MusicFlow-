@@ -12,15 +12,19 @@ jobs:
 
   device:
     needs: checks
-    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && vars.MUSICFLOW_ARM_LAB == 'ready' && (needs.checks.outputs.candidate != '' || needs.checks.outputs.tv_candidate != '')
-    runs-on: [self-hosted, linux, musicflow-arm-lab]
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push' && (vars.MUSICFLOW_ARM_LAB == 'ready' || startsWith(github.event.head_commit.message, '[emulator-release] ')) && (needs.checks.outputs.candidate != '' || needs.checks.outputs.tv_candidate != '')
+    runs-on: ${{ fromJSON(startsWith(github.event.head_commit.message, '[emulator-release] ') && '["ubuntu-latest"]' || '["self-hosted","linux","musicflow-arm-lab"]') }}
+    env:
+      HOSTED: ${{ startsWith(github.event.head_commit.message, '[emulator-release] ') }}
+      PHONE: ${{ needs.checks.outputs.candidate }}
+      TV: ${{ needs.checks.outputs.tv_candidate }}
     timeout-minutes: 100
     concurrency:
       group: musicflow-arm-install
       cancel-in-progress: false
     outputs:
-      phone: ${{ steps.verify.outputs.phone }}
-      tv: ${{ steps.verify.outputs.tv }}
+      phone: ${{ steps.verify.outputs.phone || steps.emulated.outputs.phone }}
+      tv: ${{ steps.verify.outputs.tv || steps.emulated.outputs.tv }}
       artifact: ${{ steps.save.outputs.artifact-id }}
     steps:
       - uses: actions/checkout@v4
@@ -28,8 +32,77 @@ jobs:
           persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
-          pattern: preflight-*-${{ github.sha }}
+          pattern: "{preflight,harness,notices}-*-${{ github.sha }}"
+      - name: Collect matching files from this run only
+        run: |
+          for target in phone tv; do
+            folder="preflight-$target-$GITHUB_SHA"
+            if [[ -d "$folder" ]]; then
+              mv "harness-$target-$GITHUB_SHA/runner.apk" "$folder/"
+              mv "notices-$target-$GITHUB_SHA/"*.zip "$folder/"
+            fi
+          done
+      - if: env.HOSTED == 'true'
+        name: Open a single-use offline signing request
+        run: |
+          sudo chmod a+rw /dev/kvm
+          python3 -m pip install --quiet --disable-pip-version-check PyNaCl==1.6.2
+          python3 scripts/ci/emulator_delivery.py init
+      - if: env.HOSTED == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: request-${{ github.run_id }}-${{ github.run_attempt }}
+          path: request.json
+          retention-days: 1
+      - if: env.HOSTED == 'true'
+        id: restore
+        name: Match original certificates and download exact previous versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          python3 scripts/ci/emulator_delivery.py restore
+      - if: env.HOSTED == 'true' && env.PHONE != ''
+        name: Phone upgrade, media, sources and torrent engine
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          script: python3 scripts/ci/emulator_delivery.py test phone
+      - if: "!cancelled() && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
+        name: Android TV upgrade and D-pad controls
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86
+          target: android-tv
+          profile: tv_1080p
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          script: python3 scripts/ci/emulator_delivery.py test tv
+      - if: "!cancelled() && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
+        name: TV ARM64 engine on a 64-bit Android image
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-boot-timeout: 420
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
+          script: |
+            adb shell wm size 1920x1080
+            adb shell wm density 320
+            python3 scripts/ci/emulator_delivery.py test tv-engine
+      - if: env.HOSTED == 'true'
+        id: emulated
+        run: python3 scripts/ci/emulator_delivery.py finish
       - id: verify
+        if: env.HOSTED != 'true'
         name: Sign on the isolated lab, upgrade in place and verify installed bytes
         env:
           GH_TOKEN: ${{ github.token }}
@@ -52,6 +125,9 @@ jobs:
             export MUSICFLOW_PHONE_STORE_PASSWORD="$STORE_PASSWORD" MUSICFLOW_PHONE_KEY_PASSWORD="$KEY_PASSWORD"
           fi
           python3 scripts/ci/lab.py
+      - if: always() && env.HOSTED == 'true'
+        name: Remove ephemeral signing responses and test-only modules
+        run: rm -f "$RUNNER_TEMP/recipient" phone-runner.apk tv-runner.apk
       - id: save
         uses: actions/upload-artifact@v4
         with:
