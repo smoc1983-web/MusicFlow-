@@ -13,8 +13,9 @@ jobs:
   device:
     needs: checks
     if: github.ref == 'refs/heads/main' && github.event_name == 'push' && (vars.MUSICFLOW_ARM_LAB == 'ready' || startsWith(github.event.head_commit.message, '[emulator-release] ')) && (needs.checks.outputs.candidate != '' || needs.checks.outputs.tv_candidate != '')
-    runs-on: ${{ fromJSON(startsWith(github.event.head_commit.message, '[emulator-release] ') && '["ubuntu-latest"]' || '["self-hosted","linux","musicflow-arm-lab"]') }}
+    runs-on: ${{ fromJSON(startsWith(github.event.head_commit.message, '[emulator-release] resume 50723168729 native-arm ') && '["ubuntu-24.04-arm"]' || startsWith(github.event.head_commit.message, '[emulator-release] ') && '["ubuntu-latest"]' || '["self-hosted","linux","musicflow-arm-lab"]') }}
     env:
+      NATIVE_ARM: ${{ startsWith(github.event.head_commit.message, '[emulator-release] resume 50723168729 native-arm ') }}
       SOURCE_SHA: ${{ needs.checks.outputs.source || github.sha }}
       HOSTED: ${{ startsWith(github.event.head_commit.message, '[emulator-release] ') }}
       PHONE: ${{ needs.checks.outputs.candidate }}
@@ -45,10 +46,13 @@ jobs:
               mv "notices-$target-$SOURCE_SHA/"*.zip "$folder/"
             fi
           done
+      - if: env.NATIVE_ARM == 'true'
+        name: Prepare desktop SDK verifiers on ARM
+        run: bash scripts/ci/arm-host.sh sdk
       - if: env.HOSTED == 'true'
         name: Open a single-use offline signing request
         run: |
-          sudo chmod a+rw /dev/kvm
+          if [[ "$NATIVE_ARM" != true ]]; then sudo chmod a+rw /dev/kvm; fi
           python3 -m pip install --quiet --disable-pip-version-check PyNaCl==1.6.2
           python3 scripts/ci/emulator_delivery.py init
       - if: env.HOSTED == 'true'
@@ -63,9 +67,31 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          if [[ "$NATIVE_ARM" != true ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
           python3 scripts/ci/emulator_delivery.py restore
-      - if: env.HOSTED == 'true' && env.PHONE != ''
+      - if: env.NATIVE_ARM == 'true'
+        name: Validate the prior Android TV step against this exact file
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/emulator_delivery.py prior-tv
+      - if: env.NATIVE_ARM == 'true'
+        id: boot
+        name: Disposable Android 14 ARM64 on localhost
+        run: bash scripts/ci/arm-host.sh boot
+      - if: env.NATIVE_ARM == 'true'
+        name: Native phone upgrade, media, sources and torrent engine
+        run: python3 scripts/ci/emulator_delivery.py test phone
+      - if: "!cancelled() && env.NATIVE_ARM == 'true' && steps.boot.outcome == 'success'"
+        name: Native Android TV package and ARM64 engine
+        run: |
+          adb shell wm size 1920x1080
+          adb shell wm density 320
+          python3 scripts/ci/emulator_delivery.py test tv-engine
+      - if: always() && env.NATIVE_ARM == 'true'
+        run: docker rm -f mf-android || true
+      - if: env.NATIVE_ARM != 'true' && env.HOSTED == 'true' && env.PHONE != ''
         name: Phone upgrade, media, sources and torrent engine
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -76,7 +102,7 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
           script: python3 scripts/ci/emulator_delivery.py test phone
-      - if: "!cancelled() && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
+      - if: "!cancelled() && env.NATIVE_ARM != 'true' && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
         name: Android TV upgrade and D-pad controls
         uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -87,7 +113,7 @@ jobs:
           emulator-boot-timeout: 420
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -camera-back none -memory 3072 -cores 2
           script: python3 scripts/ci/emulator_delivery.py test tv
-      - if: "!cancelled() && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
+      - if: "!cancelled() && env.NATIVE_ARM != 'true' && env.HOSTED == 'true' && env.TV != '' && steps.restore.outcome == 'success'"
         name: TV ARM64 engine on a 64-bit Android image
         uses: reactivecircus/android-emulator-runner@v2
         with:

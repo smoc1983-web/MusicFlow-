@@ -7,7 +7,7 @@ import subprocess as sp
 
 from release import api, require
 
-ALLOWED = {'.github/workflows/android-apk.yml', '.github/workflows/release-signed-musicflow.yml'}
+ALLOWED = {'scripts/ci/arm-host.sh', '.github/workflows/android-apk.yml', '.github/workflows/release-signed-musicflow.yml'}
 ALLOWED.update('scripts/ci/'+name+'.py' for name in (
     'emulator_delivery', 'resume', 'test_resume', 'workflow_matrix', 'publish_channels',
     'release', 'television', 'device'))

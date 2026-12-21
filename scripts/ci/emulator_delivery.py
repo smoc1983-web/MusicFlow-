@@ -122,7 +122,13 @@ def filename(target,version):
 
 def test(platform):
     serial = sp.check_output(['adb','get-serialno'],text=True).strip()
-    require(serial.startswith('emulator-'),'Disposable emulator only')
+    if os.getenv('NATIVE_ARM') == 'true':
+        require(serial=='127.0.0.1:5555' and os.environ['RUNNER_ENVIRONMENT']=='github-hosted'
+                and os.uname().machine=='aarch64' and platform in ('phone','tv-engine')
+                and adb(serial,'shell','getprop','ro.product.cpu.abi')=='arm64-v8a',
+                'Expected disposable native ARM container')
+    else:
+        require(serial.startswith('emulator-'),'Disposable emulator only')
     tv = platform != 'phone'
     target = 'tv' if tv else 'phone'
     channel = television if tv else release
@@ -165,7 +171,8 @@ def test(platform):
             run(serial,pkg,case)
         except (ValueError,sp.SubprocessError):
             failed.append(case)
-            crash = adb(serial,'logcat','-b','crash','-d','-v','raw')
+            crash = sp.run(['adb','-s',serial,'logcat','-b','crash','-d','-v','raw'],
+                           text=True,capture_output=True,timeout=12).stdout
             print('Failed',case, re.findall(r'SIG[A-Z]+|[\w.]+(?:Exception|Error)|lib\w+\.so',crash)[:10],flush=True)
         finally:
             if platform=='tv' and case.endswith('#launcherAtTvResolution'):
@@ -176,6 +183,34 @@ def test(platform):
     require(not failed,'Failed Android checks: '+str(failed))
     require(installed_sha()==digest,'APK changed')
     Path(platform+'.proof').write_text(digest)
+
+
+def prior_tv_proof(job, report, digest):
+    checks = [s for s in job['steps'] if s['name']=='Android TV upgrade and D-pad controls']
+    require(job['name']=='device' and job['head_sha']=='46802427c056d0183ca11d64e5673fcc174c1c5d'
+            and job['run_id']==50726616808 and len(checks)==1 and checks[0]['conclusion']=='success',
+            'Original Android TV job or D-pad step missing')
+    start='tv upgrade, history, updater passed '+digest
+    require(report.count(start)==1, 'Android TV installed a different file')
+    section=report.split(start)[1]
+    expected=cases('tv')
+    end='tv passed '+str(len(expected))+' of '+str(len(expected))
+    require(end in section, 'Incomplete Android TV coverage')
+    body=section.split(end)[0]
+    require('Failed com.musicflow' not in body and all(body.count(c)==1 for c in expected),
+            'Missing or duplicate remote case')
+
+
+def prior_tv():
+    # The TV-only x86 bridge checks passed in a different step of the failed device job.
+    # This evidence is scoped to the original build and cannot be used with a future APK.
+    require(os.environ['SOURCE_SHA']=='d3c0467759bcb74541bc2a7fdfc0b1c1eea7174d','Different build')
+    digest=sha(Path('verified/tv')/filename('tv',television.source()))
+    path='actions/jobs/156531074187'
+    report=sp.check_output(['gh','api','repos/smoc1983-web/MusicFlow-/'+path+'/logs'],text=True)
+    prior_tv_proof(release.api(path),report,digest)
+    Path('tv.proof').write_text(digest)
+    print('All Android TV controls and in-place upgrade confirmed on identical APK',digest)
 
 
 def finish():
@@ -195,4 +230,4 @@ if __name__ == '__main__':
     if cmd == 'test':
         test(sys.argv[2])
     else:
-        {'init':initialize,'restore':restore,'finish':finish}[cmd]()
+        {'init':initialize,'restore':restore,'finish':finish,'prior-tv':prior_tv}[cmd]()

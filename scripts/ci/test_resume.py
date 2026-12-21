@@ -42,3 +42,18 @@ class Continuation(TestCase):
         ancestor.side_effect=sp.CalledProcessError(1,'git')
         with self.assertRaises(sp.CalledProcessError):
             same_source(*hashes)
+
+    def test_exact_tv_proof(self):
+        from emulator_delivery import cases,prior_tv_proof
+        job=dict(name='device',head_sha='46802427c056d0183ca11d64e5673fcc174c1c5d',run_id=50726616808,
+                 steps=[dict(name='Android TV upgrade and D-pad controls',conclusion='success')])
+        tests=cases('tv')
+        report='tv upgrade, history, updater passed '+'a'*64+'\n'+'\n'.join(tests)+'\ntv passed 15 of 15'
+        prior_tv_proof(job,report,'a'*64)
+        for invalid in [report[:-1],report.replace(tests[1],''),report.replace('a'*64,'b'*64),
+                        report.replace(tests[1],tests[0])]:
+            with self.assertRaises(ValueError):
+                prior_tv_proof(job,invalid,'a'*64)
+        job['steps'][0]['conclusion']='skipped'
+        with self.assertRaises(ValueError):
+            prior_tv_proof(job,report,'a'*64)
