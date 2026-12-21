@@ -46,7 +46,7 @@ def initialize():
     message = json.loads(Path(os.environ['GITHUB_EVENT_PATH']).read_text())['head_commit']['message']
     require(requested(os.environ['GITHUB_EVENT_NAME'],os.environ['GITHUB_REF'],message),'Not approved')
     require(os.environ['GITHUB_REPOSITORY']=='smoc1983-web/MusicFlow-', 'Wrong repository')
-    info = dict(key=bytes(private.public_key).hex(), sha=os.environ['GITHUB_SHA'],
+    info = dict(key=bytes(private.public_key).hex(), sha=os.environ.get('SOURCE_SHA') or os.environ['GITHUB_SHA'],
                 run=os.environ['GITHUB_RUN_ID'], attempt=os.environ['GITHUB_RUN_ATTEMPT'])
     files = {}
     for target in ('phone','tv'):
@@ -68,13 +68,13 @@ def restore():
     branch = 'delivery/response-'+request['run']+'-'+request['attempt']
     for i in range(90):
         result = sp.run(['gh','api','repos/smoc1983-web/MusicFlow-/contents/response.bin?ref='+branch,
-                         '-H','Accept: application/vnd.github.raw+json'],capture_output=True)
-        if result.returncode == 0:
+                         '--jq','.content'],capture_output=True)
+        if result.returncode == 0 and result.stdout.strip():
             break
         time.sleep(10)
     else:
         raise TimeoutError('No matching offline signatures received')
-    response = json.loads(box.decrypt(result.stdout))
+    response = json.loads(box.decrypt(base64.b64decode(b''.join(result.stdout.split()),validate=True)))
     require(response['request'] == request, 'Wrong recipient or version')
     for target, sources in request['files'].items():
         channel = television if target=='tv' else release

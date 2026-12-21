@@ -6,6 +6,8 @@ import tempfile
 import release
 import television
 
+commit = os.environ.get('SOURCE_SHA') or os.environ['GITHUB_SHA']
+
 for target,channel in [('PHONE',release), ('TV',television)]:
     version = os.environ[target]
     if not version:
@@ -16,7 +18,7 @@ for target,channel in [('PHONE',release), ('TV',television)]:
     stage = Path('verified') / target.lower()
     stage.rename('out')
     try:
-        channel.publish(version,os.environ['GITHUB_SHA'])
+        channel.publish(version,commit)
         name = television.filename(version) if target == 'TV' else f'MusicFlow_{version}.apk'
         tag = 'v'+version+('-tv' if target == 'TV' else '')
         with tempfile.TemporaryDirectory() as tmp:

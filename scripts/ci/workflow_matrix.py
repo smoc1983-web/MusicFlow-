@@ -23,6 +23,11 @@ def run(job,**env):
 states=['success','skipped','cancelled','failure']
 for phone,tv,res in itertools.product(['true','false'],['true','false'],states):
     assert run(a['jobs']['required'],PLAN='success',PHONE=phone,TV=tv,BUILDS=res)==(res==('skipped' if phone==tv=='false' else 'success'))
+resume=dict(PLAN='success',PHONE='true',TV='true',BUILDS='skipped', REUSE='123',SOURCE='a'*40,
+            MOBILE_VERSION='0.8.8',TV_VERSION='0.8.6')
+assert run(a['jobs']['required'],**resume)
+for bad in [dict(SOURCE=''),dict(PLAN='failure'),dict(BUILDS='failure'),dict(TV_VERSION=''),dict(PHONE='false')]:
+    assert not run(a['jobs']['required'],**{**resume,**bad})
 assert 'vars.MUSICFLOW_ARM_LAB' in r['jobs']['device']['if']
 assert 'vars.MUSICFLOW_ARM_LAB' in a['jobs']['targets']['with']['candidate']
 assert 'vars.MUSICFLOW_ARM_LAB' in a['jobs']['targets']['with']['tv_candidate']

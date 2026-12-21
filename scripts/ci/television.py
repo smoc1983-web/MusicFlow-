@@ -6,7 +6,7 @@ import subprocess as sp
 import sys
 import zipfile
 
-from release import api, code, require, sha, tool
+from release import api, current_head, code, require, sha, tool
 from verify_tv_payload import verify_payload
 
 PACKAGE = 'com.musicflow.preview.tv.dev'
@@ -67,7 +67,7 @@ def publish(version, commit):
     verify(apk, version)
     tag = 'v'+version+'-tv'
     if not any(r['tag_name'] == tag for r in api('releases?per_page=100')):
-        require(code(version) > code(current()) and api('commits/main')['sha'] == commit, 'Stale TV release')
+        require(code(version) > code(current()) and current_head(commit), 'Stale TV release')
         sp.run(['gh','release','create',tag,apk,out/f'MusicFlow_{version}-third-party-sources.zip',
                 out/'SHA256SUMS.txt','--target',commit,'--prerelease','--latest=false',
                 '--title','MusicFlow TV '+version,'--notes','Обновление MusicFlow TV для Android TV.'],check=True)

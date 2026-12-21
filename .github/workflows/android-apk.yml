@@ -7,6 +7,10 @@ on:
     branches: [main]
   workflow_call:
     outputs:
+      source:
+        value: ${{ jobs.plan.outputs.source }}
+      run:
+        value: ${{ jobs.plan.outputs.run }}
       candidate:
         value: ${{ jobs.plan.outputs.candidate }}
       tv_candidate:
@@ -22,6 +26,8 @@ jobs:
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     outputs:
+      source: ${{ steps.resume.outputs.source }}
+      run: ${{ steps.resume.outputs.run }}
       phone: ${{ steps.scope.outputs.phone }}
       tv: ${{ steps.scope.outputs.tv }}
       candidate: ${{ steps.identity.outputs.version }}
@@ -31,10 +37,21 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - id: resume
+        if: github.ref == 'refs/heads/main' && github.event_name == 'push' && startsWith(github.event.head_commit.message, '[emulator-release] resume ')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/ci/resume.py
       - id: scope
         env:
           BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
-        run: python3 scripts/ci/checks.py plan
+          REUSE: ${{ steps.resume.outputs.run }}
+        run: |
+          if [[ -n "$REUSE" ]]; then
+            printf '%s\n' phone=true tv=true release=true tv_release=true >> "$GITHUB_OUTPUT"
+          else
+            python3 scripts/ci/checks.py plan
+          fi
       - if: steps.scope.outputs.phone == 'true' || steps.scope.outputs.tv == 'true'
         run: bash scripts/ci/verify.sh
       - name: Report release lab configuration without starting a device job
@@ -60,7 +77,7 @@ jobs:
 
   targets:
     needs: plan
-    if: needs.plan.outputs.phone == 'true' || needs.plan.outputs.tv == 'true'
+    if: needs.plan.outputs.run == '' && (needs.plan.outputs.phone == 'true' || needs.plan.outputs.tv == 'true')
     uses: ./.github/workflows/android-build.yml
     with:
       phone: ${{ needs.plan.outputs.phone }}
@@ -75,11 +92,22 @@ jobs:
       - name: Require an explicit result, including documents
         env:
           PLAN: ${{ needs.plan.result }}
+          REUSE: ${{ needs.plan.outputs.run }}
+          SOURCE: ${{ needs.plan.outputs.source }}
+          MOBILE_VERSION: ${{ needs.plan.outputs.candidate }}
+          TV_VERSION: ${{ needs.plan.outputs.tv_candidate }}
           PHONE: ${{ needs.plan.outputs.phone }}
           TV: ${{ needs.plan.outputs.tv }}
           BUILDS: ${{ needs.targets.result }}
         run: |
           test "$PLAN" = success
+          if [[ -n "$REUSE" ]]; then
+            [[ "$REUSE" =~ ^[0-9]+$ && "$SOURCE" =~ ^[0-9a-f]{40}$ ]]
+            [[ "$PHONE:$TV" == true:true && -n "$MOBILE_VERSION" && -n "$TV_VERSION" ]]
+            test "$BUILDS" = skipped
+            echo "Both build checks confirmed in run $REUSE for $SOURCE"
+            exit 0
+          fi
           case "$PHONE:$TV" in
             false:false) test "$BUILDS" = skipped; echo 'No Android sources changed' ;;
             true:true|true:false|false:true) test "$BUILDS" = success ;;

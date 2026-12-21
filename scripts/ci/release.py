@@ -97,6 +97,14 @@ def existing(data, version, commit, files):
                 and a['size'] == f.stat().st_size, 'Conflicting or incomplete existing release')
 
 
+def current_head(commit):
+    head = os.environ.get('GITHUB_SHA',commit)
+    if head != commit:
+        from resume import same_source
+        same_source(commit,head)
+    return api('commits/main')['sha'] == head
+
+
 def publish(version, commit):
     out = Path('out')
     apk = out / f'MusicFlow_{version}.apk'
@@ -109,7 +117,7 @@ def publish(version, commit):
     matches = [r for r in api('releases?per_page=100') if r['tag_name'] == tag]
     if not matches:
         require(code(version) > code(current()), 'Version must increase')
-        require(api('commits/main')['sha'] == commit, 'Superseded release')
+        require(current_head(commit), 'Superseded release')
         sp.run(['gh','release','create',tag,*files,'--target',commit,'--latest','--title',
                 'MusicFlow '+version,'--notes','Официальное обновление MusicFlow для Android ARM64.'],check=True)
     existing(api('releases/tags/'+tag), version, commit, files)
