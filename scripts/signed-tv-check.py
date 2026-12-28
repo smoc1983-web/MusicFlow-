@@ -52,7 +52,12 @@ def launch():
 def stop():
     shell('am','force-stop',pkg)
 def write(path,data):
-    adb('exec-in','run-as',pkg,'sh','-c',"'cat > "+path+"'",data=data)
+    # Shell v2 with no PTY propagates the command's status, even for binary input.
+    assert re.fullmatch(r'[a-z0-9_/.]+',path)
+    adb('shell','-T',f"run-as {pkg} sh -c 'cat > {path}'",data=data)
+    raw=adb('exec-out','run-as',pkg,'cat',path)
+    assert raw==data,(path,len(raw),len(data))
+    print("Verified synthetic fixture",path,len(raw),flush=True)
 def prefs(name='musicflow'):
     return ET.fromstring(adb('exec-out','run-as',pkg,'cat','shared_prefs/'+name+'.xml'))
 def read(key):
@@ -105,6 +110,7 @@ try:
     # Synthetic local-only records in the previous install. No reset or uninstall.
     data=prefs()
     data.find("string[@name='ui_theme']").text='OBSIDIAN_GLASS'
+    for previous in data.findall("string[@name='favorites']"):data.remove(previous)
     ET.SubElement(data,'string',name='favorites').text=json.dumps(favorites)
     write('shared_prefs/musicflow.xml',ET.tostring(data))
     write('shared_prefs/musicflow_cinema_user_urls_v4.xml',b'<map><long name="position-97" value="71234" /></map>')
@@ -115,15 +121,18 @@ try:
         sound.writeframes((b'\x00\x01'*16+b'\x00\xff'*16)*30000)
     shell('run-as',pkg,'mkdir','-p','files/logs')
     write('files/logs/demo.wav',buf.getvalue())
+    check_saved()
     launch()
     tap('Избранное')
     node('TV fixture')
     check_saved()
+    print("Previous version displays and retains fixture",flush=True)
     stop()
     install(os.environ['APK'],os.environ['SIGNED_SHA'],'806')
     launch()
     check_saved()
     assert read('tv_performance_mode') is None
+    print('Upgrade retained all records and default mode',flush=True)
     tap('Торренты')
     node('для x86')
     key('BACK')
@@ -138,6 +147,7 @@ try:
         key('DPAD_CENTER')
     expect('LITE')
     node('Активен Lite')
+    print("Lite verified",flush=True)
     shot('lite')
     key('BACK')
     node('Производительность')
