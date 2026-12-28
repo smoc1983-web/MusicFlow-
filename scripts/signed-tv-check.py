@@ -89,9 +89,14 @@ def panel():
     assert focused()=='Настройки'
     key('DPAD_CENTER')
     node('Производительность')
-    assert focused()=='Оформление'
-    key('DPAD_DOWN')
-    assert focused()=='Производительность'
+    start=focused()
+    print('Settings focus',start,flush=True)
+    if start.startswith('Продолжать с места остановки'):
+        key('DPAD_UP')
+    elif start=='Оформление':
+        key('DPAD_DOWN')
+    selected=focused()
+    assert selected=='Производительность',selected
     key('DPAD_CENTER')
     node('Автоматический')
     node('Стандартный')
@@ -165,6 +170,8 @@ try:
     shot('lite')
     key('BACK')
     node('Производительность')
+    restored=focused()
+    assert restored=='Производительность',restored
     key('DPAD_CENTER')
     node('Активен Lite')
     key('DPAD_DOWN')
