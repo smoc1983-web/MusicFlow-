@@ -159,6 +159,7 @@ internal fun CinemaNativeInlinePlayer(
     val cinemaEq = remember(sourceKey, streamUrl, pageUrl) {
         PcmEqAudioProcessor(AudioEqSettings.load(context))
     }
+    val lite = tv && LocalTvLite.current
     val player = remember(sourceKey, streamUrl, pageUrl, torrentFactory) {
         val renderers = object : DefaultRenderersFactory(context) {
             override fun buildAudioSink(
@@ -181,7 +182,7 @@ internal fun CinemaNativeInlinePlayer(
                 if (tvLive != null) setLoadControl(androidx.media3.exoplayer.DefaultLoadControl.Builder()
                     .setBufferDurationsMs(TvPlaybackTuning.MIN_BUFFER_MS, TvPlaybackTuning.MAX_BUFFER_MS,
                         TvPlaybackTuning.START_BUFFER_MS, TvPlaybackTuning.REBUFFER_MS)
-                    .setTargetBufferBytes(TvPlaybackTuning.TARGET_BUFFER_BYTES).build())
+                    .setTargetBufferBytes(if (lite) 32 * 1024 * 1024 else TvPlaybackTuning.TARGET_BUFFER_BYTES).build())
             }
             .setMediaSourceFactory(
                 offlineSource ?: DefaultMediaSourceFactory(torrentFactory ?: DefaultDataSource.Factory(context, http)).apply {
@@ -190,6 +191,7 @@ internal fun CinemaNativeInlinePlayer(
             )
             .build().apply {
                 trackSelectionParameters = trackSelectionParameters.buildUpon()
+                    .apply { if (lite) setMaxVideoSize(1280,720) }
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !subtitlesEnabled).build()
                 if (tv) {
                     setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)

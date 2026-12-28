@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 app=com.musicflow.preview.tv.dev
-compact=app/build/outputs/apk/debug/app-debug.apk
 mkdir -p tv-proof
 adb shell settings put secure show_ime_with_hard_keyboard 1
 abis=$(adb shell getprop ro.product.cpu.abilist)
@@ -35,7 +34,7 @@ check_tv_apk() {
         check_tv_method "$variant" compressedEngineReadsPrivateVideo || failed=1
     fi
     if [[ "$variant" == native ]]; then
-        for method in missingAudioReachesClipOnceAndSkipsSafely measureMusicStartupOnThrottledConnection tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes galleryRendersAllThemesAndFocusDoesNotApply musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
+        for method in performanceRemote missingAudioReachesClipOnceAndSkipsSafely measureMusicStartupOnThrottledConnection tvArtworkAndRetry cinemaKeepsResultsOnDeniedRefresh expiredLiveIsRenewedBeforePlaybackAndOnRetry musicAndThemes galleryRendersAllThemesAndFocusDoesNotApply musicMovieTorrentAndRadio remoteSectionsAndSearch movieRemoteScaleAndResume radioToLiveWithBackupAndFinalFailure; do
             check_tv_method "$variant" "$method" || failed=1
         done
     fi
@@ -47,10 +46,11 @@ check_tv_apk() {
 }
 
 failed=0
-# A runner may advertise ARM only via a translation layer. Test both processes
-# independently so that a crash in one ABI cannot suppress the other report.
-if [[ "$abis" == *arm64-v8a* || "$abis" == *armeabi-v7a* ]]; then
-    check_tv_apk arm "$compact"
+# The signed ARM package has its own upgrade and remote gate before publication.
+# Keep the original ARM instrumentation path for a signed runner on device.
+if [[ -n "${TV_SIGNED_APK:-}" ]]; then
+    check_tv_apk arm "$TV_SIGNED_APK"
+    exit "$failed"
 fi
 if [[ "$abis" == x86* ]]; then
     check_tv_apk native tv-universal.apk

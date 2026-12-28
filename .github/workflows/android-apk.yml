@@ -76,7 +76,7 @@ jobs:
           mkdir -p ../app/libs
           targets=android/arm64,android/amd64
           pairs="arm64-v8a:aarch64-linux-android x86_64:x86_64-linux-android"
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.5 ]]; then
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.6 ]]; then
             targets+=,android/arm,android/386
             pairs+=" armeabi-v7a:arm-linux-androideabi x86:i686-linux-android"
           fi
@@ -115,8 +115,8 @@ jobs:
       - name: Kotlin regression and debug APK
         run: |
           flags=()
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.5 ]]; then flags+=(-PmusicflowTv -PmusicflowTvUniversal); fi
-          gradle --no-daemon "${flags[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.6 ]]; then flags+=(-PmusicflowTv -PmusicflowTvUniversal); fi
+          gradle --build-cache --no-daemon "${flags[@]}" :app:testDebugUnitTest :app:assembleDebug :app:assembleDebugAndroidTest
       - name: Summarize Kotlin test results
         run: |
           python3 - <<'PY'
@@ -124,6 +124,10 @@ jobs:
           files = pathlib.Path("app/build/test-results/testDebugUnitTest").glob("TEST-*.xml")
           cases = [case for path in files for case in ET.parse(path).iter("testcase")]
           assert cases and all(case.find("error") is None and case.find("failure") is None for case in cases)
+          import os
+          if os.environ.get("GITHUB_REF_NAME") == "feature/android-tv-v0.8.6":
+              assert not any(case.find("skipped") is not None for case in cases)
+              assert sum(case.attrib.get("classname","").endswith("TvPerformanceTest") for case in cases) == 3
           print("JUnit cases", len(cases), "skipped", sum(case.find("skipped") is not None for case in cases))
           PY
       - name: Verify debug identity and native ABIs
@@ -132,28 +136,32 @@ jobs:
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
           package=com.musicflow.preview.dev
-          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.5 ]]; then package=com.musicflow.preview.tv.dev; fi
+          if [[ "$GITHUB_REF_NAME" == feature/android-tv-v0.8.6 ]]; then package=com.musicflow.preview.tv.dev; fi
           "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging "$apk" | grep -F "name='$package'"
           unzip -Z1 "$apk" > /tmp/musicflow-apk-entries.txt
           grep -Fx lib/arm64-v8a/libgojni.so /tmp/musicflow-apk-entries.txt
           grep -Fx lib/x86_64/libgojni.so /tmp/musicflow-apk-entries.txt
           if grep -Ei '^lib/.*(libtorrent|libjlibtorrent).*\.so$' /tmp/musicflow-apk-entries.txt; then exit 1; fi
-      - name: Assemble and compare the compact TV APK
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+      - name: Package the ARM payload from the single compilation
+        if: github.ref_name == 'feature/android-tv-v0.8.6'
         shell: bash
         run: |
           set -euo pipefail
           apk=app/build/outputs/apk/debug/app-debug.apk
-          cp "$apk" tv-universal.apk
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mv "$apk" tv-universal.apk
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk tv-tests.apk
-          gradle --no-daemon -PmusicflowTv :app:assembleDebug
+          "$tools/apksigner" verify --verbose tv-universal.apk
+          # Keep the existing native x86 instrumentation on the compiler output.
+          # Strip only the emulator libraries and temporary signing metadata.
+          zip -q tv-universal.apk --out payload.zip -d 'lib/x86/*' 'lib/x86_64/*' 'META-INF/*.SF' 'META-INF/*.RSA' 'META-INF/*.EC' 'META-INF/*.DSA' 'META-INF/MANIFEST.MF'
+          "$tools/zipalign" -P 16 4 payload.zip "$apk"
           python3 scripts/verify-tv-apk.py "$apk" tv-universal.apk
           python3 scripts/verify-tv-scenes.py "$apk"
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          "$tools/apksigner" verify --verbose --print-certs "$apk"
           "$tools/zipalign" -c -P 16 4 "$apk"
           "$tools/aapt" dump badging "$apk" > tv-package.txt
-          grep -F "name='com.musicflow.preview.tv.dev' versionCode='805' versionName='0.8.5-tv'" tv-package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='806' versionName='0.8.6-tv'" tv-package.txt
           grep -F 'leanback-launchable-activity:' tv-package.txt
           sha256sum "$apk"
       - name: Upload APK
@@ -167,20 +175,20 @@ jobs:
 
       # This development APK is near the single-file transfer limit of the review client.
       - name: Prepare verifiable review parts
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.6'
         run: |
           apk=app/build/outputs/apk/debug/app-debug.apk
           split -b 24M "$apk" review-
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.6'
         with:
           name: review-aa
           path: review-aa
           retention-days: 2
 
       - uses: actions/upload-artifact@v4
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.6'
         with:
           name: review-ab
           path: review-ab
@@ -191,7 +199,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
       - name: Verify Leanback launcher, remote focus and actual Media3 playback
-        if: github.ref_name == 'feature/android-tv-v0.8.5'
+        if: github.ref_name == 'feature/android-tv-v0.8.6'
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -213,7 +221,7 @@ jobs:
           name: TV-gallery
           path: tv-gallery
       - name: Check music playback and vinyl rendering
-        if: github.ref_name != 'feature/android-tv-v0.8.5'
+        if: github.ref_name != 'feature/android-tv-v0.8.6'
         env:
           VINYL_FRAMES: ${{ github.ref_name == 'feature/musicflow-v0.7.92-vinyl' }}
         uses: reactivecircus/android-emulator-runner@v2

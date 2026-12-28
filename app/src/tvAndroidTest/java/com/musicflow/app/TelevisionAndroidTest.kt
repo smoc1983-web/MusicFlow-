@@ -35,6 +35,36 @@ import org.junit.Test
 import kotlinx.coroutines.cancel
 
 class TelevisionAndroidTest {
+    @Test fun performanceRemote() {
+        val prefs = app.getSharedPreferences("musicflow",0)
+        val theme = prefs.getString("ui_theme",null)
+        val initial = TvPerformance.read(prefs.getString(TvPerformance.KEY,null))
+        fun enter() {
+            ui.onNodeWithTag("rail-Settings").performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            focusText("Производительность")
+            device.pressDPadCenter()
+            ui.waitForIdle()
+        }
+        enter()
+        ui.onNodeWithTag("performance-" + initial.name).assertIsFocused()
+        for (option in listOf(TvPerformance.AUTO,TvPerformance.LITE,TvPerformance.STANDARD,initial)) {
+            ui.onNodeWithTag("performance-" + option.name).performSemanticsAction(SemanticsActions.RequestFocus)
+            device.pressDPadCenter()
+            await { prefs.getString(TvPerformance.KEY,null) == option.name }
+            ui.waitForIdle()
+            val active = if (TvPerformanceState(app).lite) "Активен Lite" else "Активен стандартный режим"
+            ui.onNodeWithText(active).assertIsDisplayed()
+            assertEquals(theme,prefs.getString("ui_theme",null))
+            device.pressBack()
+            ui.waitForIdle()
+            ui.onNodeWithText("Производительность").assertIsFocused()
+            device.pressDPadCenter()
+            ui.waitForIdle()
+            ui.onNodeWithTag("performance-" + option.name).assertIsFocused()
+        }
+    }
+
     @Test fun musicAndThemes() {
         ui.onNodeWithTag("rail-Music").performSemanticsAction(SemanticsActions.RequestFocus)
         device.pressDPadCenter()

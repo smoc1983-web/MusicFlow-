@@ -327,11 +327,13 @@ private fun MusicScreen(
     var currentMediaId by remember { mutableStateOf("") }
     var trackTitle by remember { mutableStateOf("") }
     var trackArtist by remember { mutableStateOf("") }
+    val tvPerformance = if (context.isMusicFlowTv) remember(context) { TvPerformanceState(context) } else null
     val vinylAngle = rememberVinylAngle(
-        currentMediaId, playing && trackTitle.isNotBlank() &&
+        currentMediaId, playing && tvPerformance?.lite != true && trackTitle.isNotBlank() &&
             !currentMediaId.startsWith("radio:") && !currentMediaId.startsWith("ruvideo:")
     )
-    var positionMs by remember { mutableLongStateOf(0L) }
+    val positionState = remember { mutableLongStateOf(0L) }
+    var positionMs by positionState
     var durationMs by remember { mutableLongStateOf(0L) }
     LaunchedEffect(torrentReturn) {
         if (torrentReturn > 0) {
@@ -750,14 +752,15 @@ private fun MusicScreen(
         save(favorites.toList())
     }
 
-    if (context.isMusicFlowTv) {
+    if (tvPerformance != null) {
         val images = remember(context) { tvImageLoader(context) }
         DisposableEffect(images) { onDispose { images.shutdown() } }
         WatchTvImageConnection()
-        CompositionLocalProvider(LocalTvImages provides images, LocalTvStopAudio provides ::stopMusic) {
+        CompositionLocalProvider(LocalTvLite provides tvPerformance.lite, LocalTvImages provides images, LocalTvStopAudio provides ::stopMusic) {
         TelevisionScreen(
+            performance = tvPerformance,
             now = TvNow(player, currentMediaId, trackTitle, trackArtist, currentArtwork, playing,
-                canPause, positionMs, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
+                canPause, positionState, durationMs, playbackStatus, if (currentMediaId.startsWith("radio:"))
                     isCurrentRadioFavorite() else favorites.any { it.id == currentMediaId }, vinylAngle),
             actions = TvSelection(
                 search = ::fetch, play = { rows, index -> queueAndPlay(rows, index) },

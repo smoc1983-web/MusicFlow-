@@ -5,12 +5,12 @@ internal enum class TvPage(val title: String) {
     Channels("ТВ"), Torrents("Торренты"), Favorites("Избранное"), Settings("Настройки"),
     History("История"), Chart("ТОП песен"), Genres("Жанры"), Local("Моя музыка"),
     Popular("Популярное"), Fresh("Новинки"), Collections("Подборки"), Themes("Оформление"),
-    Queue("Очередь"), Player("Плеер"), Diagnostics("Диагностика");
+    Queue("Очередь"), Player("Плеер"), Diagnostics("Диагностика"), Performance("Производительность");
 
     fun backTo(source: TvPage) = when (this) {
         Queue, Player -> source
         History -> if (source == Music) Music else Settings
-        Themes, Diagnostics -> Settings
+        Themes, Diagnostics, Performance -> Settings
         Genres, Local, Popular, Collections, Fresh -> Music
         else -> Home
     }

@@ -40,7 +40,7 @@ internal fun TvPage.symbol() = when (this) {
     TvPage.Channels -> Icons.Default.Tv
     TvPage.Torrents -> Icons.Default.Download
     TvPage.Favorites -> Icons.Default.FavoriteBorder
-    TvPage.Settings -> Icons.Default.Settings
+    TvPage.Settings, TvPage.Performance -> Icons.Default.Settings
     TvPage.Queue -> Icons.Default.QueueMusic
     TvPage.History -> Icons.Default.History
     TvPage.Collections -> Icons.Default.LibraryMusic
@@ -96,7 +96,7 @@ internal fun TvRail(page: TvPage, fallback: FocusRequester, navigate: (TvPage) -
             }
         }
         TvControl("Настройки", Modifier.fillMaxWidth().testTag("rail-Settings"), TvPage.Settings.symbol(),
-            selected = page == TvPage.Settings || page == TvPage.Themes) { navigate(TvPage.Settings) }
+            selected = page == TvPage.Settings || page == TvPage.Themes || page == TvPage.Performance) { navigate(TvPage.Settings) }
     }
 }
 
@@ -137,9 +137,10 @@ internal fun TvHome(first: FocusRequester, selected: TvPage?, navigate: (TvPage)
 
 internal data class TvNow(
     val controller: Player?, val id: String, val title: String, val artist: String,
-    val art: String?, val playing: Boolean, val canPause: Boolean, val position: Long,
+    val art: String?, val playing: Boolean, val canPause: Boolean, val clock: State<Long>,
     val duration: Long, val status: String?, val liked: Boolean, val angle: State<Float>
 ) {
+    val position: Long get() = clock.value
     fun toggle() {
         val p = controller ?: return
         if (canPause) p.pause() else {

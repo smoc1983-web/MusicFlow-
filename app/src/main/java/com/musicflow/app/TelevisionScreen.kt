@@ -36,6 +36,7 @@ internal data class TvSelection(
 
 @Composable
 internal fun TelevisionScreen(
+    performance: TvPerformanceState,
     now: TvNow, actions: TvSelection, tracks: List<Track>, favorites: List<Track>,
     theme: MusicFlowStyle, chooseTheme: (MusicFlowStyle) -> Unit,
     appliedSearch: String, favoritesVisible: (Boolean) -> Unit, toggleTrack: (Track) -> Unit,
@@ -103,7 +104,7 @@ internal fun TelevisionScreen(
         page = TvPage.Torrents
     }, { TorrentPreferences.setSkipVpnWarning(context, true) })
 
-    val scene = rememberTvScene(theme)
+    val scene = rememberTvScene(theme, if (LocalTvLite.current) 2 else 1)
     Box(Modifier.fillMaxSize()) {
         TvBackdrop(page == TvPage.Home, theme, scene)
         if (playerOpen) {
@@ -187,17 +188,19 @@ internal fun TelevisionScreen(
                             TvPage.Music -> TvMusicMenu(first, selected[page], ::navigate, { utility = it }) {
                                 showDownloads = true
                             }
+                            TvPage.Performance -> PerformanceSettings(performance,first)
                             TvPage.Themes -> TvThemes(first, theme, chooseTheme)
                             TvPage.Collections, TvPage.Fresh, TvPage.Popular ->
                                 TvFeed(page, first, now, actions.song, ::openPlayer)
                             TvPage.Genres -> TvGenres(first,genre,{ genre = it },now,actions.song,::openPlayer)
                             TvPage.Settings -> {
-                                val restore = selected[page]?.takeIf { it in listOf(TvPage.History,TvPage.Diagnostics,TvPage.Themes) }
+                                val restore = selected[page]?.takeIf { it in listOf(TvPage.History,TvPage.Diagnostics,TvPage.Themes,TvPage.Performance) }
                                 fun anchor(target: TvPage?) = if (restore == target) Modifier.focusRequester(first) else Modifier
                                 var resume by remember { mutableStateOf(TrackResumeSettings.enabled(context)) }
                                 Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
                                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                     TvControl("Оформление", anchor(TvPage.Themes), Icons.Default.Palette) { navigate(TvPage.Themes) }
+                                    TvControl("Производительность", anchor(TvPage.Performance), Icons.Default.Settings) { navigate(TvPage.Performance) }
                                     TvControl("Продолжать с места остановки · " + if (resume) "Да" else "Нет",
                                         anchor(null), Icons.Default.Restore) {
                                         resume = !resume
@@ -270,5 +273,41 @@ private fun TvAudioQueue(player: MediaController?, first: FocusRequester, close:
                 }
             }
         }
+    }
+}
+
+internal val LocalTvLite = compositionLocalOf { false }
+
+internal class TvPerformanceState(context: android.content.Context) {
+    private val prefs = context.getSharedPreferences("musicflow",0)
+    private val manager = context.getSystemService(android.app.ActivityManager::class.java)
+    val ram = android.app.ActivityManager.MemoryInfo().also { manager?.getMemoryInfo(it) }.totalMem / 1048576
+    val heap = manager?.memoryClass ?: 0
+    private val lowRam = manager?.isLowRamDevice == true
+    var mode by mutableStateOf(TvPerformance.read(prefs.getString(TvPerformance.KEY,null)))
+        private set
+    val lite get() = mode.lite(lowRam,ram,heap)
+    fun choose(next: TvPerformance) {
+        prefs.edit().putString(TvPerformance.KEY,next.name).apply()
+        mode = next
+    }
+}
+
+@Composable
+private fun PerformanceSettings(profile: TvPerformanceState, first: FocusRequester) {
+    val initial = remember { profile.mode }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        Text(if (profile.lite) "Активен Lite" else "Активен стандартный режим",
+            color = honey, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+        for (option in TvPerformance.entries) {
+            val active = profile.mode == option
+            TvControl(option.title, Modifier.fillMaxWidth().testTag("performance-" + option.name)
+                .then(if (option == initial) Modifier.focusRequester(first) else Modifier),
+                if (active) Icons.Default.Check else null, selected = active) { profile.choose(option) }
+        }
+        Text("Автоматический режим учитывает объём памяти и ограничения Android.", color = cream)
+        Text("Lite уменьшает фон и обложки, останавливает вращение пластинки. При запуске видео предпочтение отдаётся качеству до 720p. Можно выбрать качество вручную.", color = cream)
+        Text("Память устройства · " + profile.ram + " МБ     Лимит приложения · " + profile.heap + " МБ", color = quiet)
     }
 }

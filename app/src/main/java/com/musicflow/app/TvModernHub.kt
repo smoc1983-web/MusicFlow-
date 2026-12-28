@@ -104,24 +104,44 @@ internal fun TvModernHub(
         later = if (id in later) later - id else later + id
         TvHubLibrary.setKeys(context, "later", later)
     }
-    fun programme(channel: TvChannel): TvProgramme? = programmes.firstOrNull {
-        it.channelId.equals(channel.epgId ?: channel.id, true) && it.isNow()
+    val guide by androidx.compose.runtime.key(programmes) {
+        produceState(TvGuideIndex(emptyList())) {
+            if (programmes.isNotEmpty()) value = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                TvGuideIndex(programmes)
+            }
+        }
     }
-    val current = selected?.takeIf { active -> channels.any { it.id == active.id } }
+    val now by produceState(System.currentTimeMillis(),guide) {
+        while (!guide.empty) {
+            value = System.currentTimeMillis()
+            kotlinx.coroutines.delay(60_000L - value % 60_000L)
+        }
+    }
+    fun programme(channel: TvChannel) = guide.current(channel.epgId ?: channel.id,now)
+    val current = remember(selected,channels) { selected?.takeIf { active -> channels.any { it.id == active.id } } }
     val hero = current ?: channels.firstOrNull()
-    val filtered = channels.filter {
-        TvHubLibrary.channelMatchesGenre(it, genre) &&
-            (query.isBlank() || it.title.contains(query.trim(), true) ||
-                it.group.contains(query.trim(), true))
+    val filtered = remember(channels,genre,query) {
+        val term = query.trim()
+        if (genre == "Все" && term.isEmpty()) channels else channels.filter {
+            TvHubLibrary.channelMatchesGenre(it, genre) &&
+                (term.isEmpty() || it.title.contains(term,true) || it.group.contains(term,true))
+        }
     }
-    val starred = TvHubLibrary.favoritesForSource(sourceId, channels, favorites)
-    val saved = channels.filter { key(it) in later }
-    val history = recently.mapNotNull { value ->
-        channels.firstOrNull { key(it) == value }
+    val starred = remember(sourceId,channels,favorites) {
+        if (favorites.isEmpty()) emptyList() else TvHubLibrary.favoritesForSource(sourceId,channels,favorites)
     }
-    val grouped = starred.map { it.group }.toSet()
-    val suggested = (channels.filter { it.group in grouped && key(it) !in favorites } +
-        channels.filter { key(it) !in favorites }).distinctBy { it.id }.take(12)
+    val personal = mode == TvHubMode.PERSONAL
+    val extras = personal || (mode == TvHubMode.OVERVIEW && !showFavoriteChannels)
+    val saved = if (personal && later.isNotEmpty()) remember(sourceId,channels,later) {
+        channels.filter { key(it) in later }
+    } else emptyList()
+    val history = if (extras) remember(sourceId,channels,recently) {
+        tvHistory(channels,recently,::key)
+    } else emptyList()
+    val suggested = if (extras) remember(sourceId,channels,favorites) {
+        val grouped = starred.map { it.group }.toSet()
+        tvRelated(channels,{ it.group in grouped },{ key(it) !in favorites },{ it.id })
+    } else emptyList()
 
     LazyColumn(
         modifier = modifier.fillMaxWidth(),
@@ -228,7 +248,7 @@ internal fun TvModernHub(
                         { key(it) in favorites }, ::favorite)
                 }
                 item(key = "overview-epg") {
-                    TvGuide(channels.take(6), programmes, ::play)
+                    TvGuide(channels.take(6), guide, now, ::play)
                 }
                 if (suggested.isNotEmpty()) item(key = "overview-suggested") {
                     TvCarousel("Рекомендации по категориям", suggested, ::play,
@@ -253,7 +273,7 @@ internal fun TvModernHub(
                     TvCarousel("Быстрый доступ · избранное", starred, ::play,
                         { true }, ::favorite)
                 }
-                item(key = "live-epg") { TvGuide(channels, programmes, ::play) }
+                item(key = "live-epg") { TvGuide(channels, guide, now, ::play) }
                 item(key = "live-heading") {
                     TvHeader("Сейчас в эфире · " + filtered.size + " каналов")
                 }
@@ -394,9 +414,9 @@ private fun TvCarousel(
             Text(emptyText, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         } else {
-            Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            androidx.compose.foundation.lazy.LazyRow(Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                channels.take(30).forEach { channel ->
+                items(channels.take(30), key = { it.id }) { channel ->
                     Surface(Modifier.width(120.dp).tvHighlight().clickable { onPlay(channel) },
                         color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(15.dp)) {
@@ -488,24 +508,21 @@ internal fun TvLogo(channel: TvChannel, size: Dp) {
 @Composable
 private fun TvGuide(
     channels: List<TvChannel>,
-    programmes: List<TvProgramme>,
+    guide: TvGuideIndex,
+    now: Long,
     onPlay: (TvChannel) -> Unit
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
         TvHeader("Телепрограмма (EPG)")
-        if (programmes.isEmpty()) {
+        if (guide.empty) {
             Text("Источник не предоставляет EPG. Для расписания добавьте ТВ-плагин с XMLTV.",
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 style = MaterialTheme.typography.bodySmall)
         } else {
-            val now = System.currentTimeMillis()
             val format = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
             channels.take(30).forEach { channel ->
                 val id = channel.epgId ?: channel.id
-                val shows = programmes.filter {
-                    it.channelId.equals(id, true) && it.endMillis > now &&
-                        it.startMillis < now + 8 * 3_600_000L
-                }.take(3)
+                val shows = guide.next(id,now)
                 if (shows.isNotEmpty()) {
                     Row(Modifier.fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))

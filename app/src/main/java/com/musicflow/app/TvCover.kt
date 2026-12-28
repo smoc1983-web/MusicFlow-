@@ -92,10 +92,11 @@ internal val LocalTvImages = staticCompositionLocalOf<coil.ImageLoader?> { null 
 private fun tvPainter(url: String, group: TvArt, pixels: Int): AsyncImagePainter? {
     val context = LocalContext.current
     val loader = LocalTvImages.current ?: context.imageLoader
+    val target = if (LocalTvLite.current) (pixels / 2).coerceIn(96,400) else pixels
     var attempt by remember { mutableIntStateOf(0) }
     val painter = key(attempt) {
-        val request = remember(url,pixels) {
-            ImageRequest.Builder(context).data(url).size(pixels).allowHardware(false)
+        val request = remember(url,target) {
+            ImageRequest.Builder(context).data(url).size(target).allowHardware(false)
                 .apply {
                     if (url.startsWith("https://")) {
                         setHeader("User-Agent","Mozilla/5.0 (Linux; Android TV) MusicFlow/0.8.3")

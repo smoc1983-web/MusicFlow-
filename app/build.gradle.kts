@@ -16,8 +16,8 @@ android {
         versionCode = 798
         versionName = "0.7.98"
         if (tvBuild) {
-            versionCode = 805
-            versionName = "0.8.5"
+            versionCode = 806
+            versionName = "0.8.6"
         }
     }
     // Signed releases use one persistent key stored in GitHub Actions secrets.

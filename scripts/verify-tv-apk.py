@@ -15,7 +15,9 @@ def verify(arm_path, universal_path):
         assert abis == set(ARM), f"unexpected native architectures {sorted(abis)}"
         assert "lib/x86/libgojni.so" in universal.namelist(), "missing emulator engine"
         expected = {name for name in universal.namelist()
-                    if not name.startswith(("lib/x86/", "lib/x86_64/"))}
+                    if not name.startswith(("lib/x86/", "lib/x86_64/"))
+                    and not (name.startswith("META-INF/") and
+                             (name == "META-INF/MANIFEST.MF" or name.endswith((".SF",".RSA",".EC",".DSA"))))}
         assert names == expected, f"unexpected payload changes: {names ^ expected}"
         for abi, (bits, machine) in ARM.items():
             for lib in REQUIRED:

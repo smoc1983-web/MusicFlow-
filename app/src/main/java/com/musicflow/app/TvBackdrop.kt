@@ -62,7 +62,12 @@ internal fun TvBackdrop(home: Boolean, style: MusicFlowStyle, image: ImageBitmap
         // At 1920x1080 this occupies 1651x929 pixels within the 1672x941 master.
         Image(image, null, Modifier.align(Alignment.TopEnd).fillMaxWidth(.86f)
             .aspectRatio(16f / 9f).testTag("tv-scene-" + style.scene),
-            contentScale = ContentScale.Fit, filterQuality = FilterQuality.High)
+            contentScale = ContentScale.Fit, filterQuality = if (LocalTvLite.current) FilterQuality.Low else FilterQuality.High)
+        if (LocalTvLite.current) {
+            Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(
+                listOf(base, base.copy(alpha = if (home) .42f else .82f)))))
+            return@Box
+        }
         Box(Modifier.fillMaxSize()
             .background(Brush.horizontalGradient(
                 .18f to base, .38f to base.copy(alpha = .88f),

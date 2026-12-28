@@ -270,18 +270,6 @@ internal fun RuVideoHubTvScreen(
 
     LaunchedEffect(Unit) { refresh() }
 
-    val groups = listOf("Все", "Музыка") + channels
-        .map { it.group }
-        .filter { it != "Все" && it != "Музыка" }
-        .distinct()
-    val filtered = channels.filter { channel ->
-        (group == "Все" || (group == "Музыка" && channel.isMusic) ||
-            channel.group == group) &&
-            (query.isBlank() ||
-                channel.title.contains(query.trim(), ignoreCase = true) ||
-                channel.group.contains(query.trim(), ignoreCase = true))
-    }
-
     val tvStopAudio = LocalTvStopAudio.current
     fun playChannel(channel: TvChannel) {
         if (context.isMusicFlowTv) {
@@ -419,6 +407,17 @@ internal fun RuVideoHubTvScreen(
                 modifier = Modifier.weight(1f)
             )
         } else {
+            val groups = remember(channels) {
+                listOf("Все", "Музыка") + channels.asSequence().map { it.group }
+                    .filter { it != "Все" && it != "Музыка" }.distinct().toList()
+            }
+            val filtered = remember(channels,group,query) {
+                val term = query.trim()
+                if (group == "Все" && term.isEmpty()) channels else channels.filter { channel ->
+                    (group == "Все" || (group == "Музыка" && channel.isMusic) || channel.group == group) &&
+                        (term.isEmpty() || channel.title.contains(term,true) || channel.group.contains(term,true))
+                }
+            }
             Column(Modifier.weight(1f)) {
         Spacer(Modifier.height(8.dp))
         Row(
