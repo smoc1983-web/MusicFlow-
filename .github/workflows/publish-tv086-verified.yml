@@ -1,0 +1,104 @@
+name: Publish verified 0.8.6 TV prerelease only
+on:
+  push:
+    branches: [delivery/tv-v0.8.6-verified]
+    paths: ['.github/workflows/publish-tv086-verified.yml', 'scripts/signed-tv-check.py']
+concurrency:
+  group: publish-musicflow-tv
+  cancel-in-progress: false
+permissions:
+  contents: write
+  actions: read
+jobs:
+  publish:
+    if: github.repository == 'smoc1983-web/MusicFlow-' && github.ref_name == 'delivery/tv-v0.8.6-verified'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      SOURCE_SHA: 83ec0045c0d8302e3f93c037050f10e241d8ac01
+      SIGNED_SHA: 2e17398aeea097a759f3eb0408726701d75c3fd725958eb298a64a13f537001c
+      ORIGINAL: da160cdda957d7cb21ea35a4f53480969d960fb6f394f510cc5d8f7ed8fdd6be
+      PREVIOUS_SHA: 9871abcb20a669e150bca266806e472178aebb72efdbfc844990cc73ffc9b814
+      APK: MusicFlow-TV_0.8.6.apk
+      TAG: v0.8.6-tv
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Require the successful TV run and its exact APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$SOURCE_SHA" HEAD
+          ! git show-ref --verify --quiet "refs/tags/$TAG" || exit 1
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/52354318408" | jq -e --arg sha "$SOURCE_SHA" '.head_sha == $sha and .conclusion == "success" and .head_branch == "feature/android-tv-v0.8.6"'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18074108300" | jq -e '.name == "MusicFlow-apk" and .workflow_run.id == 52354318408 and .expired == false'
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/18074108300/zip" > build.zip
+          unzip -p build.zip app-debug.apk > compact.apk
+          echo "$ORIGINAL  compact.apk" | sha256sum -c -
+          base64 -d .github/release-assets/tv086/signed-delta.b64 > delta.zst
+          zstd -qd --long=28 --patch-from=compact.apk delta.zst -o "$APK"
+          echo "$SIGNED_SHA  $APK" | sha256sum -c -
+      - name: Require permanent TV signature and ARM Leanback package
+        shell: bash
+        run: |
+          set -euo pipefail
+          export JAVA_HOME="$JAVA_HOME_17_X64"
+          export PATH="$JAVA_HOME/bin:$PATH"
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          if ! test -x "$tools/apksigner"; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "build-tools;36.0.0"
+          fi
+          "$tools/apksigner" verify --verbose --print-certs "$APK" | tee cert.txt
+          grep -Fx 'Signer #1 certificate SHA-256 digest: a08d130ce58140602906c31eea316f517bfe7c28399b0ba6db874b763ac55b50' cert.txt
+          grep -Fx 'Number of signers: 1' cert.txt
+          grep -F 'v2 scheme (APK Signature Scheme v2): true' cert.txt
+          grep -F 'v3 scheme (APK Signature Scheme v3): true' cert.txt
+          "$tools/aapt" dump badging "$APK" > package.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='806' versionName='0.8.6-tv'" package.txt
+          grep -F "native-code: 'arm64-v8a' 'armeabi-v7a'" package.txt
+          grep -F 'leanback-launchable-activity:' package.txt
+          "$tools/zipalign" -c -P 16 4 "$APK"
+          curl --retry 3 -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/v0.8.5-tv/MusicFlow-TV_0.8.5.apk" -o previous.apk
+          echo "$PREVIOUS_SHA  previous.apk" | sha256sum -c -
+          "$tools/apksigner" verify --print-certs previous.apk | grep -Fx 'Signer #1 certificate SHA-256 digest: a08d130ce58140602906c31eea316f517bfe7c28399b0ba6db874b763ac55b50'
+          "$tools/aapt" dump badging previous.apk > prev.txt
+          grep -F "name='com.musicflow.preview.tv.dev' versionCode='805' versionName='0.8.5-tv'" prev.txt
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Signed TV upgrade, remote, data and playback on the exact candidate
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          emulator-build: 15507667
+          target: android-tv
+          arch: x86
+          profile: tv_1080p
+          disable-animations: true
+          emulator-options: -no-window -gpu lavapipe -no-snapshot -noaudio -no-boot-anim
+          script: python3 -u scripts/signed-tv-check.py
+      - uses: actions/upload-artifact@v4
+        if: always() && hashFiles('signed-proof/*') != ''
+        with:
+          name: signed-tv-proof
+          path: signed-proof
+          retention-days: 7
+      - name: Publish only a new TV prerelease and verify asset and update feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "$SIGNED_SHA  $APK" | sha256sum -c -
+          if gh release view "$TAG" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then exit 1; fi
+          official=$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)
+          gh release create "$TAG" "$APK" -R "$GITHUB_REPOSITORY" --target "$SOURCE_SHA" --prerelease --latest=false --title 'MusicFlow TV 0.8.6 · режим Lite' --notes-file .github/release-assets/tv086/notes.md
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" | jq -e --arg digest "sha256:$SIGNED_SHA" --arg url "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" '.prerelease and (.draft == false) and (.assets | length == 1) and .assets[0].digest == $digest and .assets[0].browser_download_url == $url'
+          test "$(gh api "repos/$GITHUB_REPOSITORY/releases/latest" --jq .tag_name)" = "$official"
+          curl -fsSL --retry 3 "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$APK" -o public.apk
+          echo "$SIGNED_SHA  public.apk" | sha256sum -c -
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=30" | jq -e --arg tag "$TAG" --arg digest "sha256:$SIGNED_SHA" 'any(.[]; .tag_name==$tag and .prerelease and (.draft|not) and .assets[0].digest==$digest)'
