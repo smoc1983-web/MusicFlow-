@@ -72,13 +72,30 @@ def check_saved():
     assert json.loads(read('favorites'))==favorites
     assert prefs('musicflow_cinema_user_urls_v4').find("long[@name='position-97']").get('value')=='71234'
     assert prefs('musicflow_tv_hub_v1').findtext("set[@name='favorites']/string")=='local|demo'
+def focused():
+    for item in dump().iter('node'):
+        if item.get('focused')=='true' and item.get('package')==pkg:
+            return ' '.join(n.get('text','') for n in item.iter('node')).strip()
+    return ''
 def panel():
-    tap('Настройки')
-    # Re-enter non-touch mode, then use the remote to activate the profile screen.
+    # A tap leaves Android in touch mode. Move fully into the left rail before
+    # navigating to Settings. Never press OK until the intended item has focus.
+    for _ in range(3):key('DPAD_LEFT')
+    rail=['Главная','Поиск','Музыка','Радио','Кино','ТВ','Торренты','Избранное','Настройки']
+    current=focused()
+    print('Rail focus',current,flush=True)
+    assert current in rail,current
+    for _ in range(rail.index(current),len(rail)-1):key('DPAD_DOWN')
+    assert focused()=='Настройки'
+    key('DPAD_CENTER')
     node('Производительность')
-    tap('Производительность')
+    assert focused()=='Оформление'
+    key('DPAD_DOWN')
+    assert focused()=='Производительность'
+    key('DPAD_CENTER')
     node('Автоматический')
     node('Стандартный')
+    print('Profile focus',focused(),flush=True)
 def media():
     tap('Избранное')
     node('TV fixture')
@@ -138,13 +155,10 @@ try:
     key('BACK')
     node('Открыть чарт')
     panel()
-    # Focus is requested on the selected row on entry. If touch mode does not
-    # retain focus, the first DPAD action re-enters it.
+    assert focused()=='Автоматический'
     key('DPAD_DOWN')
+    assert focused()=='Lite'
     key('DPAD_CENTER')
-    if read('tv_performance_mode')=='AUTO':
-        key('DPAD_DOWN')
-        key('DPAD_CENTER')
     expect('LITE')
     node('Активен Lite')
     print("Lite verified",flush=True)
@@ -166,7 +180,9 @@ try:
     panel()
     node('Активен Lite')
     expect('LITE')
-    tap('Автоматический')
+    assert focused()=='Lite'
+    key('DPAD_UP')
+    key('DPAD_CENTER')
     expect('AUTO')
     check_saved()
     media()
